@@ -79,27 +79,60 @@ vec4 draw(vec2 pixel) {
         float ny = (p.y-rootLine)/max(0.002,height);
         // Skip stunted crowns whose stacked branches collapse into horizontal dashes.
         if ((ny>1.0 || ny<0.0 || height<0.6*stepX) && p.y>bank) { continue; }
+        // Work in bending branch coordinates. The bark, spray and cornices
+        // ride with their bough, rather than scrolling with the camera.
         float nx = fract(x)-0.5;
-        nx += 0.042*wind*sin(13.0*seed+ph)*max(0.0,ny);
-        vec3 needles = field(vec2(p.x+pan,p.y)*vec2(5.1,9.5)+vec2(k)).rgb;
-        float twig = field(vec2(nx*1.3,ny*2.8)+vec2(k)).r;
-        float tier = ny*(11.0+4.0*seed)+abs(nx)*(1.4+0.96*seed)+1.41*needles.r+0.42*twig;
-        float fringe = fract(tier);
-        float branch = (0.039+0.29*fringe+0.18*needles.r+0.076*needles.b+0.091*twig)*(1.0-ny);
-        float cover = 1.0-smoothstep(branch-0.023,branch+0.023,abs(nx));
-        cover *= smoothstep(0.0,0.06,ny);
-        float bole = 0.028*(1.0-ny);
-        cover = max(cover,1.0-smoothstep(bole-0.008,bole+0.008,abs(nx)));
-        cover *= 1.0-smoothstep(0.943,1.0,ny);
-        vec3 dark = vec3(0.001,0.005,0.016);
-        float white = smoothstep(0.54,0.91,fringe)*smoothstep(0.31,0.59,needles.r);
+        nx += 0.042*wind*sin(13.0*seed+ph)*clamp(ny,0.0,1.0);
+        float cover = 1.0;
+        vec3 tree = vec3(0.001,0.005,0.016);
+        vec3 frostTint = mix(vec3(0.055,0.146,0.257),vec3(0.099,0.317,0.343),0.38*power);
         if (p.y<bank) {
-            cover = 1.0;
-            float hummock = field(vec2(side*1.5,p.y*2.8)+vec2(k)).r;
-            white = (0.31+1.38*needles.x)*exp(-17.0*(bank-p.y))*(0.42+hummock);
-            white += 0.52*smoothstep(0.42,0.62,hummock);
+            vec2 surface = vec2(side*1.5,p.y*2.8)+vec2(k);
+            vec3 hummock = field(surface).rgb;
+            vec3 powder = field(surface*4.2).rgb;
+            float edge = bank-p.y;
+            float shelf = 0.47+0.75*powder.x;
+            float white = shelf*exp(-23.0*edge)*(0.27+hummock.r);
+            white += 0.49*smoothstep(0.42,0.62,hummock.r+0.13*(powder.r-0.50));
+            float rim = exp(-205.0*edge);
+            tree += frostTint*(white+0.59*rim)/(1.1+k);
+            tree += vec3(0.023,0.047,0.059)*powder.b*white;
+        } else {
+            vec2 limb = vec2(nx,ny);
+            vec3 twig = field(limb*vec2(1.41,3.24)+vec2(seed,k)).rgb;
+            vec3 spray = field(limb*vec2(3.16,6.87)+vec2(k,seed)).rgb;
+            float lateral = abs(nx);
+            float taper = max(0.008,1.0-ny);
+            float outwards = lateral/(0.111+taper);
+            float heightPx = aa/max(height,aa);
+            float filterWidth = aa/stepX;
+            // Offset the left and right whorls. Each branch bends under its
+            // snow load, then lifts at the slender, unladen tip.
+            float sidePhase = smoothstep(-0.032,0.032,nx);
+            float order = 12.1+4.62*seed;
+            float bend = (2.76-2.30*outwards)*outwards;
+            float along = ny*order+0.24*sidePhase+1.02*(twig.r-0.5)+bend*(0.69+0.43*seed);
+            along += 0.64*(spray.r-0.5)+0.077*wind*sin(ph*2.0+ny*12.0)*outwards;
+            float row = floor(along);
+            float tuft = hashCell(vec2(row+1.0,idx+91.0+28.0*k));
+            float angle = fract(along)-0.48;
+            float plume = 1.0-smoothstep(0.04,0.51,abs(angle));
+            float fringe = 0.206*(spray.r-0.48)+0.094*(twig.r-0.46);
+            float reach = 0.107+0.094*tuft+0.159*plume+fringe;
+            float outer = (reach+0.061*spray.b)*taper;
+            // Make the spray irregular without clipping it to the cell.
+            outer = min(outer,0.47-abs(nx-(fract(x)-0.5)));
+            float crown = smoothstep(-filterWidth,filterWidth,outer-lateral);
+            float lower = smoothstep(0.034,0.079,ny+0.023*twig.r);
+            float spine = 1.0-smoothstep(-filterWidth,filterWidth,lateral-0.022*taper-0.003);
+            cover = max(crown*lower,spine)*(1.0-smoothstep(1.0-heightPx*1.4,1.0,ny));
+            float frost = smoothstep(0.014,0.214,angle)*(1.0-smoothstep(0.31,0.48,angle));
+            float powder = frost*smoothstep(0.30,0.64,0.5*spray.r+0.5*twig.r);
+            float towards = smoothstep(-0.12,0.11,-nx*sign(baseX+pan));
+            float rim = exp(-34.0*abs(lateral-outer))*towards*lower;
+            float white = (0.37+0.93*towards)*powder+rim*(0.18+0.49*plume);
+            tree += frostTint*(0.035+white)*(0.67+0.84*twig.r)/(1.0+0.61*k);
         }
-        vec3 tree = dark+vec3(0.066,0.196,0.30)*white/(1.0+k);
         col = mix(col,tree,cover);
         if (cover>0.5) { dist=3.67-1.02*k; }
     }
@@ -126,6 +159,17 @@ vec4 draw(vec2 pixel) {
             float blur = 0.005*abs(1.0/z-1.0/(0.63+focus*8.0));
             float r2 = size*size+blur*blur+aa*aa*0.48;
             float energy = exp(-dot(delta,delta)/r2)*size*size/r2;
+            // Resolve a faceted ice crystal only when it spans several pixels
+            // near the focus plane. Out-of-focus flakes keep their soft halo.
+            if (z<1.24 && size>2.1*aa && energy>0.0002) {
+                float angle = ph*(1.0+floor(2.9*jitter.x))+42.0*seed;
+                vec2 axis = vec2(cos(angle),sin(angle));
+                vec2 local = abs(vec2(dot(delta,axis),dot(delta,vec2(-axis.y,axis.x))));
+                float spoke = min(local.y,abs(0.8660254*local.x-0.5*local.y));
+                float line = 1.0-smoothstep(0.0,aa+0.45*blur+0.12*size,spoke);
+                float weight = smoothstep(2.1,3.8,size/aa)*(1.0-smoothstep(0.31,1.13,blur/size));
+                energy *= 1.0+weight*(1.91*line-0.54);
+            }
             energy *= 0.75+0.24*sin(3.0*ph+seed*400.0);
             energy *= smoothstep(0.0,0.02,0.164*snow-seed)*smoothstep(0.0,0.7,dist-z);
             col += vec3(1.14,2.24,2.82)*energy;

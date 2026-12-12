@@ -94,10 +94,31 @@ fn night(p: vec2f, uv: vec2f) -> vec3f {
         var relief: f32 = field(atlas*0.083+vec2f(0.4,0.6)).r;
         var light: f32 = dot(normal,normalize(vec3f(-0.83,-0.36,-0.31)));
         var shelf: f32 = smoothstep(0.375,0.52,0.52*relief+0.48*crater.r);
-        var day: f32 = max(0.0,light+0.26*(crater.r-0.48));
-        var earthshine: vec3f = vec3f(0.014,0.056,0.115)*(0.38+0.46*shelf+0.49*crater.r);
-        var lunar: vec3f = earthshine+vec3f(3.25,3.35,2.86)*sqrt(day)*(0.16+0.57*shelf+0.44*crater.r+0.12*crater.b);
+        // Project crater bowls onto the sphere, so rims narrow towards
+        // the limb. The sunward lip and the far interior catch opposite light.
+        var rimLight: f32 = 0.0;
+        for (var j: i32 = 0; j<2; j++) {
+            var k: f32 = f32(j);
+            var grid: vec2f = atlas*(3.69+6.5*k)+vec2f(7.83,18.15);
+            var tile: vec2f = floor(grid);
+            var rock: f32 = hashCell(tile);
+            var center: vec2f = vec2f(hashCell(tile+vec2f(58.0)),hashCell(tile+vec2f(124.0)));
+            var rel: vec2f = fract(grid)-0.5-0.26*(center-0.5);
+            var size: f32 = 0.071+0.212*rock;
+            var range: f32 = length(rel);
+            var d: f32 = (range-size)/size;
+            var facing: f32 = dot(rel,vec2f(-0.918,-0.396))/max(0.001,range);
+            var ridge: f32 = exp(-23.0*d*d)-0.79*exp(-14.0*(d+0.44)*(d+0.44));
+            rimLight += ridge*facing*(0.22-0.092*k)*smoothstep(0.03,0.21,rock);
+        }
+        var maria: f32 = smoothstep(0.27,0.71,0.36*crater.r+0.64*relief);
+        var day: f32 = max(0.0,light+smoothstep(-0.14,0.09,light)*(rimLight+0.27*(crater.r-0.48)));
+        var mineral: f32 = 0.095+0.36*maria+0.14*shelf+0.31*crater.r+0.08*crater.b;
+        var earthshine: vec3f = vec3f(0.025,0.094,0.172)*max(0.04,mineral+0.38*rimLight);
+        var lunar: vec3f = earthshine+vec3f(2.92,3.02,2.61)*sqrt(day)*mineral;
         lunar += vec3f(0.34,0.54,0.64)*exp(-8.0*normal.z);
+        // Keep a fraction of the foreground veil across the shadowed face.
+        lunar += 0.066*atmosphere(uv).rgb;
         sky = mix(lunar,sky,smoothstep(0.058,0.061,r));
     }
     // A brief meteor shower. The luminous head travels down the same
@@ -133,7 +154,11 @@ fn draw(pixel: vec2f) -> vec4f {
     var skyFog: vec3f = vec3f(0.105,0.335,0.47);
     var mist: f32 = field(p*vec2f(0.6,3.0)+vec2f(0.05*cos(ph),0.06*sin(ph))).r;
     // Slicing successive ridges gives sharp parallax and fine backlit edges.
-    for (var i: i32 = 0; i<5; i++) {
+    // March the nearest ridges first. Only another antialiased silhouette
+    // can contribute once a mountain fills the ray.
+    var transmittance: f32 = 1.0;
+    var terrain: vec3f = vec3f(0.0);
+    for (var i: i32 = 4; i>=0; i--) {
         var k: f32 = f32(i);
         var x: f32 = p.x/(0.93+0.026*k*uniforms.approach)+(uniforms.travel-0.5)*(0.107+0.068*k);
         var y: f32 = p.y+0.004*k*uniforms.altitude;
@@ -160,9 +185,15 @@ fn draw(pixel: vec2f) -> vec4f {
         face += ice*0.48*exp(-290.0*deep);
         var haze: f32 = 0.42*exp(-0.72*k)+0.78*exp(-y*16.0)*(0.28+mist*0.87);
         face += skyFog*haze*(1.12-0.18*k);
-        col = mix(col,face,1.0-smoothstep(h-0.0015,h+0.0015,y));
-        dist = 160.0-31.0*k;
+        var cover: f32 = 1.0-smoothstep(h-0.0015,h+0.0015,y);
+        var rim: f32 = exp(-60.0*deep)*max(0.0,0.62-0.14*k);
+        face += vec3f(0.09,0.32,0.32)*uniforms.power*rim*min(1.0,col.g);
+        terrain += face*(cover*transmittance);
+        if (cover>0.0 && dist>400.0) { dist = 160.0-31.0*k; }
+        transmittance *= 1.0-cover;
+        if (transmittance<=0.0) { break; }
     }
+    col = terrain+col*transmittance;
     // Amber beacons mark another settlement against the far waterline.
     if (p.y < 0.044) {
         var x: f32 = p.x+0.26*(uniforms.travel-0.5);

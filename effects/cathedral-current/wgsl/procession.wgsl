@@ -106,6 +106,8 @@ fn membrane(p: vec2f, t: f32, side: f32, aa: f32, flex: f32) -> vec4f {
     var crest: f32 = exp(-35.0*abs(1.0-edge));
     var ribs: f32 = 0.5+0.5*cos(a);
     var radial: f32 = max(0.0,1.0-h*h);
+    // Limit fine pattern frequencies where the meridians converge.
+    var resolved: f32 = smoothstep(2.3*aa,12.0*aa,abs(z)*radial);
     var vein: f32 = exp(-14.0*abs(sin(a*0.5)))*radial;
     var hairs: f32 = square(0.5+0.5*cos(a*4.0+1.4*sin(14.0*h+az*4.0)))*radial;
     var nodes: f32 = square(0.5+0.5*cos(107.0*h+5.0*sin(a)+3.0*t));
@@ -116,8 +118,8 @@ fn membrane(p: vec2f, t: f32, side: f32, aa: f32, flex: f32) -> vec4f {
     var blue: vec3f = vec3f(0.063,0.44,0.92);
     var col: vec3f = vec3f(0.024,0.009,0.078)+vec3f(0.28,0.019,0.099)*ribs*(0.33+s);
     col += amber*(0.2+0.9*s)*square(ribs)*(0.13+0.53*signal);
-    col += pearl*vein*(0.4+1.9*signal+2.8*nodes);
-    col += blue*hairs*(0.055+0.3*signal+0.18*nodes);
+    col += pearl*vein*(0.4+1.9*signal+2.8*nodes*resolved);
+    col += blue*hairs*resolved*(0.055+0.3*signal+0.18*nodes);
     col += mix(amber,pearl,ribs)*(rim*(1.1+4.3*s*s)+0.75*lip);
     col += (0.42+0.72*sin(angle)*sin(angle))*crest*(0.92*pearl+blue);
     // Bioluminescent pores sit on the moving radial tissue.
@@ -126,7 +128,7 @@ fn membrane(p: vec2f, t: f32, side: f32, aa: f32, flex: f32) -> vec4f {
     id.x -= 96.0*floor(id.x/96.0);
     var spot: vec2f = fract(pore)-vec2f(0.5)-0.57*(vec2f(hashCell(id),hashCell(id+vec2f(35.0,1.0)))-vec2f(0.5));
     var grain: f32 = (1.0-smoothstep(0.036,0.24,length(spot)))*hashCell(id+vec2f(19.0,23.0));
-    col += mix(blue,pearl,ribs)*(0.41+2.2*signal)*grain*radial;
+    col += mix(blue,pearl,ribs)*(0.41+2.2*signal)*grain*radial*resolved;
     // Branching radial canals. A travelling contraction catches the
     // combs of hair on either side of the luminous vessel.
     if (aa<0.022 && side>0.0) {
@@ -141,7 +143,7 @@ fn membrane(p: vec2f, t: f32, side: f32, aa: f32, flex: f32) -> vec4f {
         var arclets: f32 = square(square(0.5+0.5*cos(arc*2.0-3.8*abs(q))));
         var comb: f32 = arclets*exp(-4.2*abs(q))*radial;
         var opal: vec3f = mix(vec3f(0.042,0.69,1.2),vec3f(1.44,0.38,0.112),ribs*ribs);
-        col += detail*opal*(0.16*tracer+0.33*comb)*(0.26+5.1*excitation);
+        col += detail*resolved*opal*(0.16*tracer+0.33*comb)*(0.26+5.1*excitation);
         col += detail*vec3f(0.43,0.97,1.35)*excitation*(0.12*radial+0.78*grain+0.47*vein);
         // Fold reflected surface light over the bell. Sample the actual
         // caustic field so moving beams and highlights agree.
@@ -150,6 +152,28 @@ fn membrane(p: vec2f, t: f32, side: f32, aa: f32, flex: f32) -> vec4f {
         var light: vec3f = waterAt(reflection);
         var fresnel: f32 = square(1.0-normal.z);
         col += detail*light*(0.15+1.05*fresnel)*(0.28+0.72*ribs);
+
+        // A curved canal forks as it approaches the skirt. Light races
+        // outward along the paired branches and pools in the end bulbs.
+        var lobe: f32 = abs(q);
+        var fork: f32 = 0.16+0.66*square(1.0-smoothstep(0.06,0.81,h));
+        var branch: f32 = abs(lobe-fork);
+        var filterWidth: f32 = 0.036+4.4*aa/max(0.18,abs(z));
+        var edgeLight: f32 = exp(-branch/filterWidth)*(0.053/filterWidth);
+        var bulb: f32 = exp(-490.0*square(h-0.121)-95.0*branch*branch);
+        var spark: f32 = square(square(0.5+0.5*cos(13.0*h+5.0*t+sin(az*5.0))));
+        var trace: vec3f = mix(vec3f(0.04,0.83,1.12),vec3f(1.15,0.47,0.12),ribs);
+        col += trace*detail*resolved*radial*(0.52*edgeLight+1.08*bulb)*(0.34+2.86*spark);
+
+        // The optical path through a thin film changes across each fold.
+        // Slide the grazing reflection as the camera crosses the jelly.
+        var film: f32 = 14.0*normal.z+2.8*ribs+1.8*s+0.66*sin(t+az)+2.6*uniforms.travel;
+        var iridescence: vec3f = vec3f(0.44,0.38,0.56)+vec3f(0.34,0.34,0.41)*cos(vec3f(0.0,2.094,4.189)+vec3f(film));
+        var fringe: f32 = exp(-49.0*square(normal.z-0.32));
+        var reflected: f32 = smoothstep(0.05,0.65,local.y+0.23*local.x);
+        col += detail*iridescence*(0.09+0.91*reflected)*(0.095+0.67*fringe)*(0.52+uniforms.sunlight);
+        col += vec3f(0.21,1.0,1.12)*detail*(0.14+signal)*lip*(0.49+1.5*ribs);
+        col *= 0.74+0.26*smoothstep(0.0,0.71,ribs+0.58*crest);
     }
     var sheen: f32 = exp(-25.0*square(local.x-0.39)-51.0*square(local.y-0.72));
     col += vec3f(0.37,0.9,1.1)*sheen*(0.75+1.6*ribs);
@@ -177,6 +201,29 @@ fn medusa(bg: vec4f, screen: vec2f, center: vec2f, radius: f32, depth: f32, t: f
     var mask: f32 = max(front.a,back.a);
     var heart: f32 = exp(-3.42*(p.x*p.x+1.94*square(p.y+0.12)));
     color += vec3f(0.76,0.13,0.039)*heart*(0.42+uniforms.radiance);
+    // The bell encloses a ring of folded, translucent horseshoe organs.
+    // Project them in the same pitched plane as the contracting skirt.
+    if (depth<6.0 && abs(p.x)<0.61 && p.y>0.01 && p.y<0.56) {
+        var rise: f32 = 0.256+0.05*flex;
+        var pitch: f32 = 0.34+0.077*sin(t);
+        var uv: vec2f = vec2f(p.x,(p.y-rise)/pitch);
+        var r: f32 = length(uv);
+        var scale: f32 = 0.9-0.075*flex;
+        if (r<0.61*scale) {
+            var folded: vec2f = abs(spin(uv/scale,0.24*cos(t)));
+            var local: vec2f = vec2f(folded.x+folded.y,folded.x-folded.y)*0.70710678;
+            local.x -= 0.323;
+            var angle: f32 = atan2(local.y,local.x+0.000001);
+            var arc: f32 = length(local)-0.158+0.019*sin(6.0*angle+2.0*t);
+            var opening: f32 = smoothstep(-0.159,-0.064,local.x);
+            var hem: f32 = exp(-square(arc*38.0))*opening;
+            var pearls: f32 = square(square(0.5+0.5*cos(angle*15.0+5.0*t)));
+            var fill: f32 = (1.0-smoothstep(-0.06,0.04,arc))*opening;
+            var visible: f32 = (1.0-smoothstep(0.50,0.61,r/scale))*smoothstep(0.0,0.042,min(folded.x,folded.y));
+            color = mix(color,vec3f(0.42,0.047,0.137),visible*0.60*fill);
+            color += visible*hem*(0.3+uniforms.radiance)*(vec3f(0.91,0.35,0.105)+vec3f(0.67,0.92,1.17)*pearls);
+        }
+    }
     if (p.y < 0.29 && p.y > -3.5) {
         var y: f32 = -p.y;
         var sway: f32 = 0.14*sin(t*2.0-2.3*y)+0.44*(uniforms.tide-0.5)+0.071*cos(3.0*t-4.1*y);
@@ -228,7 +275,13 @@ fn medusa(bg: vec4f, screen: vec2f, center: vec2f, radius: f32, depth: f32, t: f
                     var silk: vec3f = mix(pigment,vec3f(0.29,0.92,1.26),0.52+0.39*cos(helix));
                     color += silk*fibre*opacity*min(1.0,0.005/aa)*(0.19+beads*(0.39+0.96*impulse));
                 }
-                color += vec3f(0.37,0.92,1.18)*impulse*opacity*(0.28*glow+1.8*line*dots)*uniforms.radiance;
+                // A pulse travels into the loose ends, tinting the filament
+                // in its wake and lighting individual transparent vesicles.
+                var crest: f32 = square(square(impulse));
+                var wake: vec3f = mix(vec3f(0.092,0.88,1.13),vec3f(0.68,0.18,1.22),id);
+                pigment = mix(pigment,wake,smoothstep(0.18,0.91,f)*(0.26+0.49*impulse));
+                var pearl: f32 = exp(-square(d/(aa+0.011+0.009*id)))*dots*crest;
+                color += vec3f(0.37,0.92,1.18)*opacity*(impulse*(0.34*glow+1.8*line*dots)+2.25*pearl)*uniforms.radiance;
                 color += pigment*(line*(0.43+0.85*id+0.61*dots+2.1*flash)+0.34*glow)*opacity*(0.3+uniforms.radiance);
                 mask = max(mask,line*opacity);
             }
@@ -258,7 +311,9 @@ fn medusa(bg: vec4f, screen: vec2f, center: vec2f, radius: f32, depth: f32, t: f
                 var frill: f32 = exp(-21.0*abs(abs(u)-embroidery));
                 var beats: f32 = square(square(0.5+0.5*sin(8.0*y-5.0*t+a)));
                 fiber += vec3f(0.28,0.78,0.94)*frill*(0.16+0.93*beats);
-                fiber *= 0.71+0.29*square(cos(g+4.2*u))+0.27*beats;
+                var grooves: f32 = square(0.5+0.5*cos(u*18.0+1.25*sin(g)+1.93*a));
+                fiber *= 0.54+0.12*grooves+0.37*square(cos(g+4.2*u))+0.24*beats;
+                fiber += vec3f(0.06,0.29,0.33)*grooves*beats*lace;
                 var density: f32 = lace*r*0.74*smoothstep(-0.13,0.08,y);
                 color = mix(color,fiber*(0.55+uniforms.radiance),density);
                 mask = max(mask,density);
@@ -267,10 +322,71 @@ fn medusa(bg: vec4f, screen: vec2f, center: vec2f, radius: f32, depth: f32, t: f
     }
     color = mix(color,front.rgb,front.a);
     var transmission: f32 = exp(-0.141*(depth-4.0));
-    var fog: vec3f = mix(color,color*vec3f(0.082,0.76,1.1),1.0-transmission);
-    var finalColor: vec3f = mix(bg.rgb,fog,transmission);
+    // Water attenuates the contribution at this depth. Carry the existing
+    // background through the transparent gaps exactly, even in overlaps.
+    var fog: vec3f = mix(vec3f(0.082,0.76,1.1),vec3f(1.0),transmission);
+    var finalColor: vec3f = bg.rgb+(color-bg.rgb)*fog*transmission;
     if (mask > 0.34) { return vec4f(finalColor,depth); }
     return vec4f(finalColor,bg.a);
+}
+
+// A banked ray passes above the shoal. Wing chord narrows into the
+// swept tip. The leading edge rises before the rest of the fin.
+fn manta(bg: vec4f, p: vec2f, cam: vec2f, t: f32, k: f32, px: f32) -> vec4f {
+    var depth: f32 = 25.4+5.3*k;
+    var drift: f32 = 0.073*k+0.038*sin(t+1.38*k);
+    var scale: f32 = 0.167-0.064*k;
+    var q: vec2f = p+cam/depth;
+    q.y -= 0.295+0.038*sin(2.0*t-0.64)+drift;
+    if (abs(q.y)>1.48*scale) { return bg; }
+    // Give the trailing ray and both whips room to leave even a panoramic
+    // frame before the loop restarts. Bank with the tangent of the path.
+    var path: f32 = max(2.91,uniforms.resolution.x/uniforms.resolution.y+1.08);
+    q.x += path*(0.5-fract(uniforms.time))-0.025+0.26*k;
+    if (q.x< -2.24*scale || q.x>0.98*scale) { return bg; }
+    var beat: f32 = 6.0*t+1.53*k;
+    var vertical: f32 = 0.076*cos(2.0*t-0.64)+0.038*cos(t+1.38*k);
+    var bank: f32 = 0.047*sin(3.0*t+0.9*k)-atan(6.2831853*vertical/path);
+    q = spin(q/scale,bank);
+    var aa: f32 = 1.47*px/scale;
+    var body: f32 = length((q-vec2f(0.049,0.0))*vec2f(0.248,1.0))-0.128;
+    var fin: f32 = min(abs(q.y-0.068+0.49*square(q.x-0.641)),abs(q.y+0.056-0.41*square(q.x-0.627)));
+    var horn: f32 = max(fin-0.023,abs(q.x-0.54)-0.119);
+    var whip: f32 = q.y+0.014-0.068*sin(3.94*q.x+beat)*smoothstep(0.32,1.63,-q.x);
+    var tail: f32 = max(abs(whip)-0.006-0.012*smoothstep(-1.75,-0.39,q.x),abs(q.x+1.05)-0.704);
+    var cover: f32 = 1.0-smoothstep(-aa,aa,min(min(body,horn),tail));
+    var foil: f32 = 0.0;
+    var silver: f32 = 0.0;
+    for (var j: i32 = 0; j<2; j++) {
+        var side: f32 = f32(j);
+        var stroke: f32 = beat-0.56*side;
+        var lift: f32 = 0.44-0.79*side+0.52*sin(stroke);
+        // When an edge turns toward the eye, fade out its projected area
+        // before the signed span changes sides or approaches a singularity.
+        if (abs(lift)<=0.035) { continue; }
+        var sweep: f32 = 0.81+0.19*cos(stroke)+0.21*side;
+        var span: f32 = q.y/lift;
+        var u: f32 = clamp(span,0.0,1.0);
+        var bend: f32 = u*(1.0-u)*cos(stroke);
+        var chord: f32 = q.x+sweep*u*(0.52+0.48*u)+0.26*bend;
+        var lead: f32 = chord-(1.0-u)*(0.44+0.32*u);
+        var trail: f32 = -chord-0.47*square(1.0-u)-0.13*u*(1.0-u);
+        var edge: f32 = max(lead,trail);
+        var wing: f32 = max(max(-span,span-1.0)*abs(lift),edge*max(0.22,abs(lift))/sweep);
+        var visible: f32 = (1.0-smoothstep(-aa,aa,wing))*smoothstep(0.035,0.16,abs(lift));
+        var contour: f32 = exp(-21.0*abs(lead));
+        silver += visible*contour*(0.48+0.42*cos(stroke-1.5*u));
+        var spots: f32 = square(square(0.5+0.5*cos(58.0*u+6.3*side)));
+        silver += visible*exp(-145.0*square(lead+0.17))*(0.12+0.44*spots);
+        foil += visible*square(0.5+0.5*cos(stroke-1.8*u))*(0.31+0.49*u);
+        cover = max(cover,visible);
+    }
+    var gills: f32 = square(0.5+0.5*cos(76.0*q.x-4.1*q.y));
+    gills *= exp(-56.0*square(q.x-0.15)-540.0*square(q.y+0.071));
+    var skin: vec3f = vec3f(0.003,0.022,0.048)+vec3f(0.016,0.065,0.084)*foil;
+    skin += vec3f(0.024,0.18,0.24)*(silver+0.21*gills)*(0.34+uniforms.sunlight);
+    var haze: f32 = (0.69-0.22*k)*cover;
+    return vec4f(mix(bg.rgb,skin,haze),mix(bg.a,depth,step(0.5,cover)));
 }
 
 // A shoal slips through the light shafts behind the nearest bell.
@@ -334,6 +450,8 @@ fn draw(pixel: vec2f) -> vec4f {
     var px: f32 = max(1.0/uniforms.resolution.y,1.16/uniforms.resolution.x);
     var cam: vec2f = eyeShift();
     var col: vec4f = vec4f(waterAt(pixel/uniforms.resolution),100.0);
+    col = manta(col,p,cam,t,1.0,px);
+    col = manta(col,p,cam,t,0.0,px);
     for (var i: i32 = 0; i<9; i++) {
         var k: f32 = f32(i);
         var side: f32 = 1.0-2.0*(k-2.0*floor(0.5*k));

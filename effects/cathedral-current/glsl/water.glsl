@@ -85,6 +85,15 @@ vec4 draw(vec2 pixel) {
     float ripples = waveField(q*1.8,t);
     float shine = 0.04+0.22*ripples+exp(-21.0*abs(ripples-0.69))+exp(-43.0*abs(ripples-1.08));
     c += smoothstep(0.21,0.51,p.y)*vec3(0.12,0.83,1.15)*shine*bright*7.0;
+    // Nested caustic folds sweep through the upper water. The same
+    // projection is sampled by the bell's grazing reflection.
+    if (p.y>0.085) {
+        float lens = ripples+0.21*sin(q.x*5.41+1.8*q.y+2.0*t)+0.094*cos(q.y*6.6-q.x*2.1+t);
+        float cell = min(abs(lens-0.64),abs(lens-0.99));
+        float line = exp(-24.0*cell)+0.35*exp(-8.0*cell);
+        float flash = square(smoothstep(0.085,0.48,p.y))*(0.29+bright*1.95);
+        c += vec3(0.071,0.81,0.92)*flash*line;
+    }
     c *= 0.43+0.98*sunlight;
     for (int i = 0; i<3; i++) {
         float k = float(i);
@@ -94,7 +103,10 @@ vec4 draw(vec2 pixel) {
         ridge += (noise2(vec2(x*13.9,0.6*k))-0.65)*0.077+noise2(vec2(x*133.0,k))*0.035;
         ridge += 0.079*abs(x);
         vec3 blue = vec3(0.002,0.041,0.094)*(1.1-0.43*k)*(0.45+bright+0.65*fog);
-        c = mix(c,blue,1.0-smoothstep(0.0,0.016,distanceY-ridge));
+        float summit = distanceY-ridge;
+        float rim = exp(-46.0*abs(summit));
+        blue += vec3(0.005,0.083,0.113)*rim*(0.19+0.48*fog+0.67*bright)*sunlight;
+        c = mix(c,blue,1.0-smoothstep(0.0,0.016,summit));
     }
     return vec4(c,100.0);
 }

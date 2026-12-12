@@ -50,6 +50,8 @@ vec4 draw(vec2 uv) {
     p.x += 0.08*(travel-0.5);
     vec3 sky = mix(vec3(0.10,0.30,0.43),vec3(0.004,0.01,0.058),smoothstep(0.0,0.54,p.y));
     float ph = phaseAngle();
+    // Only the portion above the fjord enters the mountain composite.
+    if (p.y < -0.012) { return vec4(sky,1.0); }
     vec3 light = vec3(0.0);
     int column = int(uv.x*float(textureSize(sheetTex,0).x));
     for (int i = 0; i < 72; i++) {
@@ -64,6 +66,20 @@ vec4 draw(vec2 uv) {
     float veil = field(vec2(p.x*0.23,p.y*1.78)+0.04*drift).r;
     float streak = field(vec2(p.x*0.68,p.y*3.4)+0.08*drift).r;
     sky += vec3(0.12,0.18,0.25)*smoothstep(0.43,0.85,0.74*veil+0.26*streak);
+    // Resolve separated rays and a pink lower edge at the front of the
+    // curtain. Fan rays towards a common magnetic zenith above the frame.
+    vec4 nearFold = texelFetch(sheetTex,ivec2(column,0),0);
+    if (nearFold.w>0.5) { nearFold = texelFetch(sheetTex,ivec2(column,71),0); }
+    float dy = p.y-nearFold.x;
+    float rayX = p.x*(1.0-0.17*p.y)+0.057*sin(ph)+0.031*p.y;
+    vec2 fibre = field(vec2(rayX*3.36+0.018*cos(ph*2.0),0.62+0.016*sin(ph))).rg;
+    float ray = smoothstep(0.33,0.87,0.24*fibre.x+0.76*fibre.y);
+    float hem = exp(-205.0*abs(dy+0.006));
+    float fall = smoothstep(-0.007,0.017,dy)*exp(-10.0*max(0.0,dy));
+    float density = 0.4+min(1.31,nearFold.z);
+    light *= 0.77+0.93*ray;
+    light += density*vec3(0.93,0.061,0.48)*hem*(0.22+0.92*ray);
+    light += density*mix(vec3(0.09,0.92,0.56),vec3(0.53,0.14,0.87),smoothstep(0.0,0.19,dy))*fall*ray;
     sky += (0.12+0.95*power)*light;
     return vec4(sky,1.0);
 }

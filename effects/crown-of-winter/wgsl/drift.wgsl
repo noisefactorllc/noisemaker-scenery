@@ -78,27 +78,60 @@ fn draw(pixel: vec2f) -> vec4f {
         var ny: f32 = (p.y-rootLine)/max(0.002,height);
         // Skip stunted crowns whose stacked branches collapse into horizontal dashes.
         if ((ny>1.0 || ny<0.0 || height<0.6*stepX) && p.y>bank) { continue; }
+        // Work in bending branch coordinates. The bark, spray and cornices
+        // ride with their bough, rather than scrolling with the camera.
         var nx: f32 = fract(x)-0.5;
-        nx += 0.042*uniforms.wind*sin(13.0*seed+ph)*max(0.0,ny);
-        var needles: vec3f = field(vec2f(p.x+pan,p.y)*vec2f(5.1,9.5)+vec2f(k)).rgb;
-        var twig: f32 = field(vec2f(nx*1.3,ny*2.8)+vec2f(k)).r;
-        var tier: f32 = ny*(11.0+4.0*seed)+abs(nx)*(1.4+0.96*seed)+1.41*needles.r+0.42*twig;
-        var fringe: f32 = fract(tier);
-        var branch: f32 = (0.039+0.29*fringe+0.18*needles.r+0.076*needles.b+0.091*twig)*(1.0-ny);
-        var cover: f32 = 1.0-smoothstep(branch-0.023,branch+0.023,abs(nx));
-        cover *= smoothstep(0.0,0.06,ny);
-        var bole: f32 = 0.028*(1.0-ny);
-        cover = max(cover,1.0-smoothstep(bole-0.008,bole+0.008,abs(nx)));
-        cover *= 1.0-smoothstep(0.943,1.0,ny);
-        var dark: vec3f = vec3f(0.001,0.005,0.016);
-        var white: f32 = smoothstep(0.54,0.91,fringe)*smoothstep(0.31,0.59,needles.r);
+        nx += 0.042*uniforms.wind*sin(13.0*seed+ph)*clamp(ny,0.0,1.0);
+        var cover: f32 = 1.0;
+        var tree: vec3f = vec3f(0.001,0.005,0.016);
+        var frostTint: vec3f = mix(vec3f(0.055,0.146,0.257),vec3f(0.099,0.317,0.343),0.38*uniforms.power);
         if (p.y<bank) {
-            cover = 1.0;
-            var hummock: f32 = field(vec2f(side*1.5,p.y*2.8)+vec2f(k)).r;
-            white = (0.31+1.38*needles.x)*exp(-17.0*(bank-p.y))*(0.42+hummock);
-            white += 0.52*smoothstep(0.42,0.62,hummock);
+            var surface: vec2f = vec2f(side*1.5,p.y*2.8)+vec2f(k);
+            var hummock: vec3f = field(surface).rgb;
+            var powder: vec3f = field(surface*4.2).rgb;
+            var edge: f32 = bank-p.y;
+            var shelf: f32 = 0.47+0.75*powder.x;
+            var white: f32 = shelf*exp(-23.0*edge)*(0.27+hummock.r);
+            white += 0.49*smoothstep(0.42,0.62,hummock.r+0.13*(powder.r-0.50));
+            var rim: f32 = exp(-205.0*edge);
+            tree += frostTint*(white+0.59*rim)/(1.1+k);
+            tree += vec3f(0.023,0.047,0.059)*powder.b*white;
+        } else {
+            var limb: vec2f = vec2f(nx,ny);
+            var twig: vec3f = field(limb*vec2f(1.41,3.24)+vec2f(seed,k)).rgb;
+            var spray: vec3f = field(limb*vec2f(3.16,6.87)+vec2f(k,seed)).rgb;
+            var lateral: f32 = abs(nx);
+            var taper: f32 = max(0.008,1.0-ny);
+            var outwards: f32 = lateral/(0.111+taper);
+            var heightPx: f32 = aa/max(height,aa);
+            var filterWidth: f32 = aa/stepX;
+            // Offset the left and right whorls. Each branch bends under its
+            // snow load, then lifts at the slender, unladen tip.
+            var sidePhase: f32 = smoothstep(-0.032,0.032,nx);
+            var order: f32 = 12.1+4.62*seed;
+            var bend: f32 = (2.76-2.30*outwards)*outwards;
+            var along: f32 = ny*order+0.24*sidePhase+1.02*(twig.r-0.5)+bend*(0.69+0.43*seed);
+            along += 0.64*(spray.r-0.5)+0.077*uniforms.wind*sin(ph*2.0+ny*12.0)*outwards;
+            var row: f32 = floor(along);
+            var tuft: f32 = hashCell(vec2f(row+1.0,idx+91.0+28.0*k));
+            var angle: f32 = fract(along)-0.48;
+            var plume: f32 = 1.0-smoothstep(0.04,0.51,abs(angle));
+            var fringe: f32 = 0.206*(spray.r-0.48)+0.094*(twig.r-0.46);
+            var reach: f32 = 0.107+0.094*tuft+0.159*plume+fringe;
+            var outer: f32 = (reach+0.061*spray.b)*taper;
+            // Make the spray irregular without clipping it to the cell.
+            outer = min(outer,0.47-abs(nx-(fract(x)-0.5)));
+            var crown: f32 = smoothstep(-filterWidth,filterWidth,outer-lateral);
+            var lower: f32 = smoothstep(0.034,0.079,ny+0.023*twig.r);
+            var spine: f32 = 1.0-smoothstep(-filterWidth,filterWidth,lateral-0.022*taper-0.003);
+            cover = max(crown*lower,spine)*(1.0-smoothstep(1.0-heightPx*1.4,1.0,ny));
+            var frost: f32 = smoothstep(0.014,0.214,angle)*(1.0-smoothstep(0.31,0.48,angle));
+            var powder: f32 = frost*smoothstep(0.30,0.64,0.5*spray.r+0.5*twig.r);
+            var towards: f32 = smoothstep(-0.12,0.11,-nx*sign(baseX+pan));
+            var rim: f32 = exp(-34.0*abs(lateral-outer))*towards*lower;
+            var white: f32 = (0.37+0.93*towards)*powder+rim*(0.18+0.49*plume);
+            tree += frostTint*(0.035+white)*(0.67+0.84*twig.r)/(1.0+0.61*k);
         }
-        var tree: vec3f = dark+vec3f(0.066,0.196,0.30)*white/(1.0+k);
         col = mix(col,tree,cover);
         if (cover>0.5) { dist=3.67-1.02*k; }
     }
@@ -125,6 +158,17 @@ fn draw(pixel: vec2f) -> vec4f {
             var blur: f32 = 0.005*abs(1.0/z-1.0/(0.63+uniforms.focus*8.0));
             var r2: f32 = size*size+blur*blur+aa*aa*0.48;
             var energy: f32 = exp(-dot(delta,delta)/r2)*size*size/r2;
+            // Resolve a faceted ice crystal only when it spans several pixels
+            // near the focus plane. Out-of-focus flakes keep their soft halo.
+            if (z<1.24 && size>2.1*aa && energy>0.0002) {
+                var angle: f32 = ph*(1.0+floor(2.9*jitter.x))+42.0*seed;
+                var axis: vec2f = vec2f(cos(angle),sin(angle));
+                var local: vec2f = abs(vec2f(dot(delta,axis),dot(delta,vec2f(-axis.y,axis.x))));
+                var spoke: f32 = min(local.y,abs(0.8660254*local.x-0.5*local.y));
+                var line: f32 = 1.0-smoothstep(0.0,aa+0.45*blur+0.12*size,spoke);
+                var weight: f32 = smoothstep(2.1,3.8,size/aa)*(1.0-smoothstep(0.31,1.13,blur/size));
+                energy *= 1.0+weight*(1.91*line-0.54);
+            }
             energy *= 0.75+0.24*sin(3.0*ph+seed*400.0);
             energy *= smoothstep(0.0,0.02,0.164*uniforms.snow-seed)*smoothstep(0.0,0.7,dist-z);
             col += vec3f(1.14,2.24,2.82)*energy;

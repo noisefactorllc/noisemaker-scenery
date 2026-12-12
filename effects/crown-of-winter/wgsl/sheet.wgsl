@@ -52,13 +52,20 @@ fn draw(uv: vec2f) -> vec4f {
     var a: f32 = 5.8*u+ph+0.9*sin(8.0*u-2.0*ph);
     var x: f32 = u+0.076*warp*sin(2.6*(a-ph)+5.0*ph)+0.19*sin(ph);
     var baseY: f32 = 0.20+0.15*uniforms.curtain+0.092*sin(a)+0.043*sin(14.0*u-2.0*ph)+0.019*sin(29.0*u+ph)+0.036*field(vec2f(u*0.63,0.09*sin(ph))).r;
+    // Low folds curl back on themselves. At a grazing angle several sheets
+    // focus onto the same line, producing a narrow, travelling hem.
+    var pleat: f32 = sin(28.0*u+2.0*ph+2.1*sin(a+ph));
+    baseY += 0.028*warp*pleat+0.007*warp*sin(55.0*u-3.0*ph);
     var origin: f32 = baseY+0.58*s;
     var fold: f32 = origin+0.083+0.058*sin((a-ph)*1.55+2.0*ph+1.7);
     var ray: f32 = field(vec2f(x*1.41+0.025*cos(ph),0.08*x+0.013*sin(ph))).r;
     var striation: f32 = field(vec2f(4.2*x+0.018*sin(2.0*ph),0.44)).r;
     var thread: f32 = field(vec2f(x*12.2,0.16*cos(2.0*ph))).r;
     var energy: f32 = (0.11+3.15*ray*ray)*(0.17+2.23*striation*striation);
-    energy *= 0.44+1.17*thread;
+    energy *= 0.24+1.42*thread;
+    energy *= 0.86+0.29*sin(21.0*x+3.0*ph+2.0*ray);
+    var filament: f32 = field(vec2f(x*5.06+0.036*sin(ph),0.28)).g;
+    energy *= 0.48+1.05*filament;
     return vec4f(origin,fold,energy*exp(-5.2*s),s);
 }
 

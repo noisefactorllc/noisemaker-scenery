@@ -95,10 +95,31 @@ vec3 night(vec2 p, vec2 uv) {
         float relief = field(atlas*0.083+vec2(0.4,0.6)).r;
         float light = dot(normal,normalize(vec3(-0.83,-0.36,-0.31)));
         float shelf = smoothstep(0.375,0.52,0.52*relief+0.48*crater.r);
-        float day = max(0.0,light+0.26*(crater.r-0.48));
-        vec3 earthshine = vec3(0.014,0.056,0.115)*(0.38+0.46*shelf+0.49*crater.r);
-        vec3 lunar = earthshine+vec3(3.25,3.35,2.86)*sqrt(day)*(0.16+0.57*shelf+0.44*crater.r+0.12*crater.b);
+        // Project crater bowls onto the sphere, so rims narrow towards
+        // the limb. The sunward lip and the far interior catch opposite light.
+        float rimLight = 0.0;
+        for (int j = 0; j<2; j++) {
+            float k = float(j);
+            vec2 grid = atlas*(3.69+6.5*k)+vec2(7.83,18.15);
+            vec2 tile = floor(grid);
+            float rock = hashCell(tile);
+            vec2 center = vec2(hashCell(tile+vec2(58.0)),hashCell(tile+vec2(124.0)));
+            vec2 rel = fract(grid)-0.5-0.26*(center-0.5);
+            float size = 0.071+0.212*rock;
+            float range = length(rel);
+            float d = (range-size)/size;
+            float facing = dot(rel,vec2(-0.918,-0.396))/max(0.001,range);
+            float ridge = exp(-23.0*d*d)-0.79*exp(-14.0*(d+0.44)*(d+0.44));
+            rimLight += ridge*facing*(0.22-0.092*k)*smoothstep(0.03,0.21,rock);
+        }
+        float maria = smoothstep(0.27,0.71,0.36*crater.r+0.64*relief);
+        float day = max(0.0,light+smoothstep(-0.14,0.09,light)*(rimLight+0.27*(crater.r-0.48)));
+        float mineral = 0.095+0.36*maria+0.14*shelf+0.31*crater.r+0.08*crater.b;
+        vec3 earthshine = vec3(0.025,0.094,0.172)*max(0.04,mineral+0.38*rimLight);
+        vec3 lunar = earthshine+vec3(2.92,3.02,2.61)*sqrt(day)*mineral;
         lunar += vec3(0.34,0.54,0.64)*exp(-8.0*normal.z);
+        // Keep a fraction of the foreground veil across the shadowed face.
+        lunar += 0.066*atmosphere(uv).rgb;
         sky = mix(lunar,sky,smoothstep(0.058,0.061,r));
     }
     // A brief meteor shower. The luminous head travels down the same
@@ -134,7 +155,11 @@ vec4 draw(vec2 pixel) {
     vec3 skyFog = vec3(0.105,0.335,0.47);
     float mist = field(p*vec2(0.6,3.0)+vec2(0.05*cos(ph),0.06*sin(ph))).r;
     // Slicing successive ridges gives sharp parallax and fine backlit edges.
-    for (int i = 0; i<5; i++) {
+    // March the nearest ridges first. Only another antialiased silhouette
+    // can contribute once a mountain fills the ray.
+    float transmittance = 1.0;
+    vec3 terrain = vec3(0.0);
+    for (int i = 4; i>=0; i--) {
         float k = float(i);
         float x = p.x/(0.93+0.026*k*approach)+(travel-0.5)*(0.107+0.068*k);
         float y = p.y+0.004*k*altitude;
@@ -161,9 +186,15 @@ vec4 draw(vec2 pixel) {
         face += ice*0.48*exp(-290.0*deep);
         float haze = 0.42*exp(-0.72*k)+0.78*exp(-y*16.0)*(0.28+mist*0.87);
         face += skyFog*haze*(1.12-0.18*k);
-        col = mix(col,face,1.0-smoothstep(h-0.0015,h+0.0015,y));
-        dist = 160.0-31.0*k;
+        float cover = 1.0-smoothstep(h-0.0015,h+0.0015,y);
+        float rim = exp(-60.0*deep)*max(0.0,0.62-0.14*k);
+        face += vec3(0.09,0.32,0.32)*power*rim*min(1.0,col.g);
+        terrain += face*(cover*transmittance);
+        if (cover>0.0 && dist>400.0) { dist = 160.0-31.0*k; }
+        transmittance *= 1.0-cover;
+        if (transmittance<=0.0) { break; }
     }
+    col = terrain+col*transmittance;
     // Amber beacons mark another settlement against the far waterline.
     if (p.y < 0.044) {
         float x = p.x+0.26*(travel-0.5);

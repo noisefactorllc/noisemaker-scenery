@@ -58,12 +58,15 @@ vec4 draw(vec2 pixel) {
     float px = max(1.0/resolution.y,1.16/resolution.x);
     vec4 col = texelFetch(sceneTex,ivec2(pixel),0);
     // Polyps and feather corals bend with the tide in the foreground.
+    // Reject pixels above the tallest frond before evaluating the bank.
     for (int layer = 0; layer<4; layer++) {
         float k = float(layer);
         float z = 3.45-0.61*k;
         float x = p.x+cam.x/z;
         float h = p.y+0.49+0.066*k+0.36*cam.y/z;
-        h -= 0.114*noise2(vec2(x*5.1,k*13.0))+0.17*smoothstep(0.33,0.94,abs(p.x));
+        h -= 0.17*smoothstep(0.33,0.94,abs(p.x));
+        if (h>0.384) { continue; }
+        h -= 0.114*noise2(vec2(x*5.1,k*13.0));
         if (h>0.27) { continue; }
         float drift = 0.4*sin(8.0*h+t*2.0+x*9.0)+0.27*sin(13.0*h+t+11.7*x)+0.61*(tide-0.5);
         float zoom = 28.0-5.1*k;
@@ -94,14 +97,26 @@ vec4 draw(vec2 pixel) {
             branch *= smoothstep(-0.15,0.15,v)*(1.0-smoothstep(0.73,0.92,v));
             float opacity = max(stem,branch)*smoothstep(-0.32,-0.03,u)*(1.0-0.35*k/3.0);
             vec3 pigment = mix(vec3(0.005,0.132,0.149),vec3(0.13,0.015,0.061),smoothstep(0.53,0.81,b));
-            vec3 tissue = pigment*(0.12+0.61*u)*thickness*(0.35+0.49*branch)*(1.0-0.21*k);
+            vec3 tissue = pigment*(0.16+0.88*u)*thickness*(0.35+0.62*branch)*(1.0-0.21*k);
+            // The brighter side of the plume faces the opening overhead.
+            float rim = exp(-49.0*abs(d-w*0.69))*smoothstep(-0.12,0.64,u);
+            tissue += vec3(0.039,0.182,0.185)*rim*(0.29+0.69*sunlight);
             col = vec4(mix(col.rgb,tissue,opacity),col.a);
             vec3 ember = mix(vec3(0.084,0.78,0.93),vec3(1.63,0.16,0.046),smoothstep(0.31,0.64,c));
             float flame = coral*(0.035+0.96*square(sin(13.0*seed+2.0*t)))*b;
             float distanceTip = length(vec2(d,(u-1.0)*size*zoom));
             float tip = 1.0-smoothstep(0.015,0.067+0.07*b,distanceTip);
             float sparks = branch*square(smoothstep(0.03,0.52,abs(d)));
-            col = vec4(col.rgb+ember*flame*(tip+0.19*exp(-8.0*distanceTip)+0.61*sparks),col.a);
+            float glow = tip+0.24*exp(-8.0*distanceTip)+0.61*sparks;
+            // Pin lights fold around the stem, firing in waves from root
+            // to tip. Backlit lobes glow through the nearer forest.
+            float wave = 0.5+0.5*cos(8.2*u-4.0*t+2.2*x+5.0*seed);
+            float impulse = square(square(wave));
+            float bud = exp(-square((abs(d)-0.76*span)/0.10)-square(lobes/0.17));
+            float fade = smoothstep(0.08,0.24,v)*(1.0-smoothstep(0.64,0.86,v));
+            float flare = (0.85*bud+0.11*branch)*fade*(0.091+1.02*impulse);
+            vec3 spores = mix(vec3(0.063,0.55,0.72),vec3(1.06,0.177,0.11),smoothstep(0.24,0.61,c));
+            col = vec4(col.rgb+ember*flame*glow+spores*coral*flare*(0.66+0.23*b),col.a);
             cover = max(cover,opacity);
         }
         if (cover>0.57) { col.a = z; }

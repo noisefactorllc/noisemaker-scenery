@@ -107,6 +107,8 @@ vec4 membrane(vec2 p, float t, float side, float aa, float flex) {
     float crest = exp(-35.0*abs(1.0-edge));
     float ribs = 0.5+0.5*cos(a);
     float radial = max(0.0,1.0-h*h);
+    // Limit fine pattern frequencies where the meridians converge.
+    float resolved = smoothstep(2.3*aa,12.0*aa,abs(z)*radial);
     float vein = exp(-14.0*abs(sin(a*0.5)))*radial;
     float hairs = square(0.5+0.5*cos(a*4.0+1.4*sin(14.0*h+az*4.0)))*radial;
     float nodes = square(0.5+0.5*cos(107.0*h+5.0*sin(a)+3.0*t));
@@ -117,8 +119,8 @@ vec4 membrane(vec2 p, float t, float side, float aa, float flex) {
     vec3 blue = vec3(0.063,0.44,0.92);
     vec3 col = vec3(0.024,0.009,0.078)+vec3(0.28,0.019,0.099)*ribs*(0.33+s);
     col += amber*(0.2+0.9*s)*square(ribs)*(0.13+0.53*signal);
-    col += pearl*vein*(0.4+1.9*signal+2.8*nodes);
-    col += blue*hairs*(0.055+0.3*signal+0.18*nodes);
+    col += pearl*vein*(0.4+1.9*signal+2.8*nodes*resolved);
+    col += blue*hairs*resolved*(0.055+0.3*signal+0.18*nodes);
     col += mix(amber,pearl,ribs)*(rim*(1.1+4.3*s*s)+0.75*lip);
     col += (0.42+0.72*sin(angle)*sin(angle))*crest*(0.92*pearl+blue);
     // Bioluminescent pores sit on the moving radial tissue.
@@ -127,7 +129,7 @@ vec4 membrane(vec2 p, float t, float side, float aa, float flex) {
     id.x -= 96.0*floor(id.x/96.0);
     vec2 spot = fract(pore)-vec2(0.5)-0.57*(vec2(hashCell(id),hashCell(id+vec2(35.0,1.0)))-vec2(0.5));
     float grain = (1.0-smoothstep(0.036,0.24,length(spot)))*hashCell(id+vec2(19.0,23.0));
-    col += mix(blue,pearl,ribs)*(0.41+2.2*signal)*grain*radial;
+    col += mix(blue,pearl,ribs)*(0.41+2.2*signal)*grain*radial*resolved;
     // Branching radial canals. A travelling contraction catches the
     // combs of hair on either side of the luminous vessel.
     if (aa<0.022 && side>0.0) {
@@ -142,7 +144,7 @@ vec4 membrane(vec2 p, float t, float side, float aa, float flex) {
         float arclets = square(square(0.5+0.5*cos(arc*2.0-3.8*abs(q))));
         float comb = arclets*exp(-4.2*abs(q))*radial;
         vec3 opal = mix(vec3(0.042,0.69,1.2),vec3(1.44,0.38,0.112),ribs*ribs);
-        col += detail*opal*(0.16*tracer+0.33*comb)*(0.26+5.1*excitation);
+        col += detail*resolved*opal*(0.16*tracer+0.33*comb)*(0.26+5.1*excitation);
         col += detail*vec3(0.43,0.97,1.35)*excitation*(0.12*radial+0.78*grain+0.47*vein);
         // Fold reflected surface light over the bell. Sample the actual
         // caustic field so moving beams and highlights agree.
@@ -151,6 +153,28 @@ vec4 membrane(vec2 p, float t, float side, float aa, float flex) {
         vec3 light = waterAt(reflection);
         float fresnel = square(1.0-normal.z);
         col += detail*light*(0.15+1.05*fresnel)*(0.28+0.72*ribs);
+
+        // A curved canal forks as it approaches the skirt. Light races
+        // outward along the paired branches and pools in the end bulbs.
+        float lobe = abs(q);
+        float fork = 0.16+0.66*square(1.0-smoothstep(0.06,0.81,h));
+        float branch = abs(lobe-fork);
+        float filterWidth = 0.036+4.4*aa/max(0.18,abs(z));
+        float edgeLight = exp(-branch/filterWidth)*(0.053/filterWidth);
+        float bulb = exp(-490.0*square(h-0.121)-95.0*branch*branch);
+        float spark = square(square(0.5+0.5*cos(13.0*h+5.0*t+sin(az*5.0))));
+        vec3 trace = mix(vec3(0.04,0.83,1.12),vec3(1.15,0.47,0.12),ribs);
+        col += trace*detail*resolved*radial*(0.52*edgeLight+1.08*bulb)*(0.34+2.86*spark);
+
+        // The optical path through a thin film changes across each fold.
+        // Slide the grazing reflection as the camera crosses the jelly.
+        float film = 14.0*normal.z+2.8*ribs+1.8*s+0.66*sin(t+az)+2.6*travel;
+        vec3 iridescence = vec3(0.44,0.38,0.56)+vec3(0.34,0.34,0.41)*cos(vec3(0.0,2.094,4.189)+vec3(film));
+        float fringe = exp(-49.0*square(normal.z-0.32));
+        float reflected = smoothstep(0.05,0.65,local.y+0.23*local.x);
+        col += detail*iridescence*(0.09+0.91*reflected)*(0.095+0.67*fringe)*(0.52+sunlight);
+        col += vec3(0.21,1.0,1.12)*detail*(0.14+signal)*lip*(0.49+1.5*ribs);
+        col *= 0.74+0.26*smoothstep(0.0,0.71,ribs+0.58*crest);
     }
     float sheen = exp(-25.0*square(local.x-0.39)-51.0*square(local.y-0.72));
     col += vec3(0.37,0.9,1.1)*sheen*(0.75+1.6*ribs);
@@ -178,6 +202,29 @@ vec4 medusa(vec4 bg, vec2 screen, vec2 center, float radius, float depth, float 
     float mask = max(front.a,back.a);
     float heart = exp(-3.42*(p.x*p.x+1.94*square(p.y+0.12)));
     color += vec3(0.76,0.13,0.039)*heart*(0.42+radiance);
+    // The bell encloses a ring of folded, translucent horseshoe organs.
+    // Project them in the same pitched plane as the contracting skirt.
+    if (depth<6.0 && abs(p.x)<0.61 && p.y>0.01 && p.y<0.56) {
+        float rise = 0.256+0.05*flex;
+        float pitch = 0.34+0.077*sin(t);
+        vec2 uv = vec2(p.x,(p.y-rise)/pitch);
+        float r = length(uv);
+        float scale = 0.9-0.075*flex;
+        if (r<0.61*scale) {
+            vec2 folded = abs(spin(uv/scale,0.24*cos(t)));
+            vec2 local = vec2(folded.x+folded.y,folded.x-folded.y)*0.70710678;
+            local.x -= 0.323;
+            float angle = atan(local.y,local.x+0.000001);
+            float arc = length(local)-0.158+0.019*sin(6.0*angle+2.0*t);
+            float opening = smoothstep(-0.159,-0.064,local.x);
+            float hem = exp(-square(arc*38.0))*opening;
+            float pearls = square(square(0.5+0.5*cos(angle*15.0+5.0*t)));
+            float fill = (1.0-smoothstep(-0.06,0.04,arc))*opening;
+            float visible = (1.0-smoothstep(0.50,0.61,r/scale))*smoothstep(0.0,0.042,min(folded.x,folded.y));
+            color = mix(color,vec3(0.42,0.047,0.137),visible*0.60*fill);
+            color += visible*hem*(0.3+radiance)*(vec3(0.91,0.35,0.105)+vec3(0.67,0.92,1.17)*pearls);
+        }
+    }
     if (p.y < 0.29 && p.y > -3.5) {
         float y = -p.y;
         float sway = 0.14*sin(t*2.0-2.3*y)+0.44*(tide-0.5)+0.071*cos(3.0*t-4.1*y);
@@ -229,7 +276,13 @@ vec4 medusa(vec4 bg, vec2 screen, vec2 center, float radius, float depth, float 
                     vec3 silk = mix(pigment,vec3(0.29,0.92,1.26),0.52+0.39*cos(helix));
                     color += silk*fibre*opacity*min(1.0,0.005/aa)*(0.19+beads*(0.39+0.96*impulse));
                 }
-                color += vec3(0.37,0.92,1.18)*impulse*opacity*(0.28*glow+1.8*line*dots)*radiance;
+                // A pulse travels into the loose ends, tinting the filament
+                // in its wake and lighting individual transparent vesicles.
+                float crest = square(square(impulse));
+                vec3 wake = mix(vec3(0.092,0.88,1.13),vec3(0.68,0.18,1.22),id);
+                pigment = mix(pigment,wake,smoothstep(0.18,0.91,f)*(0.26+0.49*impulse));
+                float pearl = exp(-square(d/(aa+0.011+0.009*id)))*dots*crest;
+                color += vec3(0.37,0.92,1.18)*opacity*(impulse*(0.34*glow+1.8*line*dots)+2.25*pearl)*radiance;
                 color += pigment*(line*(0.43+0.85*id+0.61*dots+2.1*flash)+0.34*glow)*opacity*(0.3+radiance);
                 mask = max(mask,line*opacity);
             }
@@ -259,7 +312,9 @@ vec4 medusa(vec4 bg, vec2 screen, vec2 center, float radius, float depth, float 
                 float frill = exp(-21.0*abs(abs(u)-embroidery));
                 float beats = square(square(0.5+0.5*sin(8.0*y-5.0*t+a)));
                 fiber += vec3(0.28,0.78,0.94)*frill*(0.16+0.93*beats);
-                fiber *= 0.71+0.29*square(cos(g+4.2*u))+0.27*beats;
+                float grooves = square(0.5+0.5*cos(u*18.0+1.25*sin(g)+1.93*a));
+                fiber *= 0.54+0.12*grooves+0.37*square(cos(g+4.2*u))+0.24*beats;
+                fiber += vec3(0.06,0.29,0.33)*grooves*beats*lace;
                 float density = lace*r*0.74*smoothstep(-0.13,0.08,y);
                 color = mix(color,fiber*(0.55+radiance),density);
                 mask = max(mask,density);
@@ -268,10 +323,71 @@ vec4 medusa(vec4 bg, vec2 screen, vec2 center, float radius, float depth, float 
     }
     color = mix(color,front.rgb,front.a);
     float transmission = exp(-0.141*(depth-4.0));
-    vec3 fog = mix(color,color*vec3(0.082,0.76,1.1),1.0-transmission);
-    vec3 finalColor = mix(bg.rgb,fog,transmission);
+    // Water attenuates the contribution at this depth. Carry the existing
+    // background through the transparent gaps exactly, even in overlaps.
+    vec3 fog = mix(vec3(0.082,0.76,1.1),vec3(1.0),transmission);
+    vec3 finalColor = bg.rgb+(color-bg.rgb)*fog*transmission;
     if (mask > 0.34) { return vec4(finalColor,depth); }
     return vec4(finalColor,bg.a);
+}
+
+// A banked ray passes above the shoal. Wing chord narrows into the
+// swept tip. The leading edge rises before the rest of the fin.
+vec4 manta(vec4 bg, vec2 p, vec2 cam, float t, float k, float px) {
+    float depth = 25.4+5.3*k;
+    float drift = 0.073*k+0.038*sin(t+1.38*k);
+    float scale = 0.167-0.064*k;
+    vec2 q = p+cam/depth;
+    q.y -= 0.295+0.038*sin(2.0*t-0.64)+drift;
+    if (abs(q.y)>1.48*scale) { return bg; }
+    // Give the trailing ray and both whips room to leave even a panoramic
+    // frame before the loop restarts. Bank with the tangent of the path.
+    float path = max(2.91,resolution.x/resolution.y+1.08);
+    q.x += path*(0.5-fract(time))-0.025+0.26*k;
+    if (q.x< -2.24*scale || q.x>0.98*scale) { return bg; }
+    float beat = 6.0*t+1.53*k;
+    float vertical = 0.076*cos(2.0*t-0.64)+0.038*cos(t+1.38*k);
+    float bank = 0.047*sin(3.0*t+0.9*k)-atan(6.2831853*vertical/path);
+    q = spin(q/scale,bank);
+    float aa = 1.47*px/scale;
+    float body = length((q-vec2(0.049,0.0))*vec2(0.248,1.0))-0.128;
+    float fin = min(abs(q.y-0.068+0.49*square(q.x-0.641)),abs(q.y+0.056-0.41*square(q.x-0.627)));
+    float horn = max(fin-0.023,abs(q.x-0.54)-0.119);
+    float whip = q.y+0.014-0.068*sin(3.94*q.x+beat)*smoothstep(0.32,1.63,-q.x);
+    float tail = max(abs(whip)-0.006-0.012*smoothstep(-1.75,-0.39,q.x),abs(q.x+1.05)-0.704);
+    float cover = 1.0-smoothstep(-aa,aa,min(min(body,horn),tail));
+    float foil = 0.0;
+    float silver = 0.0;
+    for (int j = 0; j<2; j++) {
+        float side = float(j);
+        float stroke = beat-0.56*side;
+        float lift = 0.44-0.79*side+0.52*sin(stroke);
+        // When an edge turns toward the eye, fade out its projected area
+        // before the signed span changes sides or approaches a singularity.
+        if (abs(lift)<=0.035) { continue; }
+        float sweep = 0.81+0.19*cos(stroke)+0.21*side;
+        float span = q.y/lift;
+        float u = clamp(span,0.0,1.0);
+        float bend = u*(1.0-u)*cos(stroke);
+        float chord = q.x+sweep*u*(0.52+0.48*u)+0.26*bend;
+        float lead = chord-(1.0-u)*(0.44+0.32*u);
+        float trail = -chord-0.47*square(1.0-u)-0.13*u*(1.0-u);
+        float edge = max(lead,trail);
+        float wing = max(max(-span,span-1.0)*abs(lift),edge*max(0.22,abs(lift))/sweep);
+        float visible = (1.0-smoothstep(-aa,aa,wing))*smoothstep(0.035,0.16,abs(lift));
+        float contour = exp(-21.0*abs(lead));
+        silver += visible*contour*(0.48+0.42*cos(stroke-1.5*u));
+        float spots = square(square(0.5+0.5*cos(58.0*u+6.3*side)));
+        silver += visible*exp(-145.0*square(lead+0.17))*(0.12+0.44*spots);
+        foil += visible*square(0.5+0.5*cos(stroke-1.8*u))*(0.31+0.49*u);
+        cover = max(cover,visible);
+    }
+    float gills = square(0.5+0.5*cos(76.0*q.x-4.1*q.y));
+    gills *= exp(-56.0*square(q.x-0.15)-540.0*square(q.y+0.071));
+    vec3 skin = vec3(0.003,0.022,0.048)+vec3(0.016,0.065,0.084)*foil;
+    skin += vec3(0.024,0.18,0.24)*(silver+0.21*gills)*(0.34+sunlight);
+    float haze = (0.69-0.22*k)*cover;
+    return vec4(mix(bg.rgb,skin,haze),mix(bg.a,depth,step(0.5,cover)));
 }
 
 // A shoal slips through the light shafts behind the nearest bell.
@@ -335,6 +451,8 @@ vec4 draw(vec2 pixel) {
     float px = max(1.0/resolution.y,1.16/resolution.x);
     vec2 cam = eyeShift();
     vec4 col = vec4(waterAt(pixel/resolution),100.0);
+    col = manta(col,p,cam,t,1.0,px);
+    col = manta(col,p,cam,t,0.0,px);
     for (int i = 0; i<9; i++) {
         float k = float(i);
         float side = 1.0-2.0*(k-2.0*floor(0.5*k));

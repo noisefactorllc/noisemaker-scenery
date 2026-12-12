@@ -54,20 +54,33 @@ fn relay(behind: vec3f, p: vec2f, phase: f32, aa: f32, sun: vec2f) -> vec3f {
     var truss: f32 = max(abs(uv.x+0.08)-0.49,sy-0.047);
     var cabin: f32 = max(abs(uv.x+0.07)-0.304,sy-0.094+0.024*sin(61.0*uv.x));
     var dish: f32 = abs(length((uv-vec2f(-0.54,0.0))*vec2f(2.9,1.0))-0.328)-0.032;
+    // Braced feed arms inside the collector and a pair of gold radiators
+    // on the shaded bus hold the silhouette at an edge-on panel angle.
+    var braces: f32 = max(abs(sy*0.90-uv.x-0.865)-0.009,abs(uv.x+0.70)-0.17);
+    var radiator: f32 = max(abs(uv.x+0.251)-0.071,sy-0.141);
     var axis: f32 = min(min(spine,dish),min(truss,cabin));
+    axis = min(axis,min(braces,radiator));
     var spec: f32 = pow(max(0.0,1.0-abs(uv.y-0.05)*32.0),3.0);
     var tint: vec3f = body+vec3f(0.12,0.26,0.49)*spec;
     tint += solarWhite*exp(-60.0*abs(axis))*smoothstep(-0.08,0.13,uv.y);
+    var facing: f32 = smoothstep(-0.08,0.09,dot(uv,normLight));
+    tint += (vec3f(0.079,0.195,0.31)+solarWhite*0.19*facing)*exp(-sy*16.0);
+    tint += solarWhite*0.34*exp(-44.0*abs(radiator));
     col = mix(col,tint,1.0-smoothstep(-aa,aa,axis));
     var rot: f32 = 0.3+phase*2.0;
     var span: f32 = 0.1+0.51*abs(sin(rot));
     var crossbar: f32 = max(abs(uv.x-0.224)-0.0135,sy-span);
     var panel: f32 = max(abs(uv.x-0.22)-0.329,abs(sy-0.59*span)-0.342*span);
-    var fold: f32 = abs(fract((uv.x+0.111)*6.05)-0.5);
-    var line: f32 = max(abs(fract((sy/span-0.22)*9.4)-0.5),fold);
-    var ribs: f32 = smoothstep(0.37,0.48,line);
-    var glint: f32 = pow(max(0.0,cos(rot-0.36)),64.0);
-    var foil: vec3f = mix(vec3f(0.005,0.027,0.082)+solarWhite*glint*0.26,body,ribs);
+    // Filter the transverse electrodes as the collector foreshortens.
+    var cell: f32 = (uv.x+0.109)*6.08;
+    var fold: f32 = abs(fract(cell)-0.5);
+    var row: f32 = abs(fract((sy/span-0.248)*8.77)-0.5);
+    var ribs: f32 = smoothstep(0.378,0.486,fold);
+    ribs = max(ribs,mix(0.13,smoothstep(0.384,0.488,row),smoothstep(13.0,23.0,span/aa)));
+    var glint: f32 = pow(max(0.0,cos(rot-0.36-0.059*floor(cell))),64.0);
+    var interference: f32 = cos(26.0*uv.x-2.0*rot+5.0*sy);
+    var plate: vec3f = mix(vec3f(0.007,0.024,0.051),vec3f(0.038,0.12,0.27),0.5+0.43*interference);
+    var foil: vec3f = mix(plate+solarWhite*glint*0.26,body,ribs);
     foil += (0.12+0.4*glint)*solarWhite*exp(-84.0*abs(panel))*smoothstep(-0.2,0.14,dot(uv,normLight));
     col = mix(col,foil,1.0-smoothstep(-aa,aa,min(crossbar,panel)));
     var hot: f32 = length(uv-vec2f(1.038,0.0));

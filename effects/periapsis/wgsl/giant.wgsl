@@ -126,6 +126,45 @@ fn water(parcel: vec2f) -> f32 {
     return smoothstep(0.39,0.75,billow+0.21*(noise2(8.4*uv)-0.5));
 }
 
+// A warm, persistent storm trapped between the zonal jets. Transport its
+// outer folds with the projected wind, leaving the quiet core coherent.
+fn cyclone(deck: vec3f, chart: vec2f, current: vec2f, phase: f32, sun: f32, occlusion: f32, veil: f32) -> vec3f {
+    var q: vec2f = (chart+vec2f(0.063,-0.402))*vec2f(3.16,5.49);
+    var radius2: f32 = dot(q,q);
+    if (radius2>2.56) { return deck; }
+    // Material at the core turns as a solid body. Outside the eyewall
+    // the projected jet stretches the spiral into breaking cloud streets.
+    var wrack: vec2f = current*smoothstep(0.013,0.52,radius2);
+    var gust: vec2f = vec2f(sin(phase),cos(phase));
+    var bow: f32 = noise2(q*3.1+gust+1.4*wrack);
+    var wind: vec2f = q+0.20*wrack+vec2f(0.13,-0.16)*(bow-0.5);
+    var winding: f32 = (3.51+1.74*uniforms.shear)/(0.68+dot(wind,wind));
+    var curl: vec2f = spin(wind,winding+phase);
+    var eddy: f32 = noise2(curl*4.1+wrack*2.4);
+    var distanceToEye: f32 = length(wind)+0.15*(eddy-0.5);
+    var storm: f32 = 1.0-smoothstep(0.47,1.40,distanceToEye);
+    storm *= 1.0-smoothstep(1.85,2.56,radius2);
+    // Unequal coils wind down into the eyewall. Shadow the inward-facing
+    // sides and keep some translucent blue cloud above the copper deck.
+    var filament: vec2f = curl+0.33*wrack+vec2f(0.11,0.18)*(eddy-0.5);
+    var billow: f32 = turbulence(filament*vec2f(2.46,4.18)+vec2f(12.8,7.5));
+    var vapor: f32 = noise2(filament*vec2f(6.5,11.3)+vec2f(billow));
+    var crests: f32 = smoothstep(0.30,0.74,billow+0.18*(vapor-0.5));
+    var wall: f32 = exp(-11.0*abs(distanceToEye-0.29));
+    var umbra: f32 = smoothstep(0.095,0.245,distanceToEye);
+    var rust: vec3f = mix(vec3f(0.063,0.008,0.013),vec3f(0.76,0.17,0.048),crests);
+    var cap: vec3f = mix(vec3f(1.02,0.46,0.164),vec3f(1.36,0.94,0.68),vapor);
+    var clouds: vec3f = mix(rust,cap,0.73*wall+0.26*crests);
+    var anvil: f32 = smoothstep(0.41,0.82,bow+0.42*(vapor-0.5));
+    clouds = mix(clouds,vec3f(0.52,0.49,0.47),anvil*0.66*crests);
+    clouds *= 0.73+0.47*eddy;
+    var ridge: f32 = smoothstep(-0.12,0.33,q.x+0.46*q.y);
+    clouds *= (0.29+0.64*sun+0.19*ridge)*(1.0-0.68*occlusion);
+    clouds += vec3f(0.18,0.45,0.77)*smoothstep(0.68,0.90,billow)*ridge;
+    clouds = mix(vec3f(0.009,0.008,0.024),clouds,umbra);
+    return mix(deck,clouds,storm*(0.92-0.24*veil));
+}
+
 // Recover sub-texel filaments at the final pixel by following the projected
 // wind upstream. Only the cloud coordinates move. Ring shadows remain fixed.
 fn atmosphere(n: vec3f, axis: vec3f, solar: vec3f, phase: f32) -> vec3f {
@@ -144,7 +183,7 @@ fn atmosphere(n: vec3f, axis: vec3f, solar: vec3f, phase: f32) -> vec3f {
     var jet: vec2f = mix(young,path,vec2f(0.76,0.41+0.30*polar));
     var parcel: vec2f = (jet-vec2f(255.5,63.5))/vec2f(77.0,53.0);
     parcel.y = mix(lat,parcel.y,0.17+0.83*polar);
-    var vortex: vec2f = vec2f(parcel.x+0.36,1.77*(parcel.y-0.34));
+    var vortex: vec2f = vec2f(parcel.x+0.063,1.77*(parcel.y-0.402));
     var swirl: f32 = exp(-11.5*dot(vortex,vortex));
     var uv: vec2f = spin(vortex,(4.5+3.1*uniforms.shear)*swirl)*vec2f(2.1,6.1);
     var eddy: vec2f = (path-young)*vec2f(0.034,0.069);
@@ -190,6 +229,11 @@ fn atmosphere(n: vec3f, axis: vec3f, solar: vec3f, phase: f32) -> vec3f {
     var lower: vec3f = paint*(0.64+0.78*whorl)*(1.0-0.69*veil*cover*(0.42+0.58*day));
     var color: vec3f = mix(lower,upper,0.54*veil*top)*light;
     color += veil*edge*vec3f(0.62,0.81,1.17)*(0.028+day*0.55)*(1.0-occlusion);
+    color = cyclone(color,vec2f(x,lat),eddy,phase,day,occlusion,top*veil);
+    // Near the equator, light from the lit inner ring reaches the dark
+    // hemisphere. Keep the return strongest on the high cirrus.
+    var equator: f32 = 1.0-smoothstep(0.04,0.61,abs(lat));
+    color += vec3f(0.041,0.085,0.151)*equator*(1.0-day)*(0.33+uniforms.ice)*(0.33*paint+vec3f(top*veil));
     // Oblique rays cross more air. Preserve deep blue on the unlit limb
     // and scatter warm light above the evening terminator.
     var twilight: f32 = exp(-7.6*abs(diffuse));
@@ -200,10 +244,19 @@ fn atmosphere(n: vec3f, axis: vec3f, solar: vec3f, phase: f32) -> vec3f {
     var storm: vec2f = cloud*vec2f(3.6,8.0);
     var parcelID: vec2f = floor(storm);
     var birth: f32 = hashCell(parcelID);
-    var pulse: f32 = pow(max(0.0,cos(phase*4.0+41.0*birth)),28.0);
+    var strikeTime: f32 = phase*4.0+41.0*birth;
+    var pulse: f32 = pow(max(0.0,cos(strikeTime)),39.0);
+    pulse += 0.67*pow(max(0.0,cos(strikeTime-0.53)),98.0);
     var center: vec2f = fract(storm)-vec2f(0.5);
     var charge: f32 = pulse*exp(-29.0*dot(center,center))*(1.0-day)*(1.0-top*0.81);
-    color += vec3f(0.092,0.19,0.47)*charge*smoothstep(0.76,0.91,birth);
+    var stormLight: f32 = smoothstep(0.68,0.91,birth)*charge;
+    if (stormLight>0.001) {
+        // Trace pale, forked glimmers through the turbulent veil.
+        var bend: f32 = center.x+0.93*center.y+0.18*(whorl-0.5);
+        var fork: f32 = min(abs(bend),abs(bend-1.73*max(0.0,center.y)));
+        var spark: f32 = exp(-24.0*fork)*smoothstep(0.35,0.70,web);
+        color += vec3f(0.15,0.34,0.66)*stormLight*(0.82+6.6*spark);
+    }
     return color+curtains(n,axis,phase,diffuse);
 }
 
@@ -249,11 +302,21 @@ fn rings(color: vec3f, p: vec2f, tilt: f32, solar: vec3f, shepherd: vec3f, aa: f
     var ridgePhase: f32 = 247.0*gapDistance+3.0*ridge;
     var waves: f32 = cos(ridgePhase)*exp(-7.0*gapDistance);
     density *= 1.0+0.36*waves*(1.0-smoothstep(0.005,0.019,width));
+    // Two streams of magnetically lifted dust rotate through the rings.
+    // Cartesian coordinates keep the spoke field continuous at the azimuth seam.
+    var sweep: vec2f = spin(radial,6.28318530718*fract(uniforms.time));
+    var streak: f32 = noise2(42.0*sweep+vec2f(2.81*orbit,3.21*orbit));
+    var needles: f32 = noise2(138.0*sweep+vec2f(4.67*orbit));
+    var spokes: f32 = smoothstep(0.53,0.88,0.76*streak+0.24*needles);
+    spokes *= smoothstep(1.33,1.68,r)*(1.0-smoothstep(1.82,2.11,r));
+    spokes *= 1.0-smoothstep(0.007,0.027,width);
+    density *= 1.0-0.25*spokes*shadow;
     var grain: f32 = hashCell(floor(plane*418.0));
     var tint: vec3f = mix(vec3f(0.23,0.51,0.78),vec3f(1.0,0.71,0.47),smoothstep(0.22,0.78,coarse));
     var iceLight: vec3f = vec3f(0.008,0.018,0.038)+vec3f(1.84,1.51,1.14)*shadow*(0.51+0.32*p.x/r);
     iceLight += vec3f(0.079,0.14,0.26)*shadow+vec3f(0.41,0.13,0.032)*penumbra;
     iceLight += vec3f(0.9,0.45,0.13)*shadow*pow(grain,15.0)*(1.0-smoothstep(0.003,0.012,width));
+    iceLight += vec3f(0.03,0.076,0.16)*spokes*(1.0-shadow);
     // Increased path through the thin ice sheet at grazing angles.
     var tau: f32 = max(0.0,veil*density)*(0.31+0.63*uniforms.ice);
     var extinction: f32 = 1.0-exp(-tau/(0.093+tilt));
@@ -269,6 +332,23 @@ fn moon(sky: vec3f, q: vec2f, size: f32, sun: vec3f, aa: f32) -> vec3f {
     var s: vec2f = n.xy*4.9+vec2f(1.0,0.3)*n.z;
     var crater: f32 = turbulence(s);
     var relief: f32 = crater-turbulence(s+sun.xy*0.16);
+    // A depression's far wall catches the sun while its near wall faces
+    // inward. Reverse that slope on the raised ejecta lip.
+    var cells: f32 = 2.6+smoothstep(0.08,0.21,size);
+    var tile: vec2f = (xy+0.26*n.z*vec2f(1.0,0.6))*cells;
+    var index: vec2f = floor(tile);
+    var seed: f32 = hashCell(index+vec2f(24.0,17.0));
+    var off: vec2f = fract(tile)-vec2f(0.5)-0.22*(vec2f(seed,hashCell(index))-vec2f(0.5));
+    var bowl: f32 = length(off)/(0.084+0.207*seed);
+    var footprint: f32 = aa*cells/size;
+    var lip: f32 = 1.0-smoothstep(0.78,1.18+0.21*footprint,bowl);
+    var floorLight: f32 = 1.0-smoothstep(0.38,0.91,bowl);
+    var scarp: f32 = smoothstep(0.23,0.74,bowl)*lip;
+    var rim: f32 = (1.0-lip)*(1.0-smoothstep(1.02,1.29,bowl));
+    var attenuation: f32 = 1.0-smoothstep(0.055,0.23,footprint);
+    var slope: f32 = dot(off,sun.xy)/max(length(off),0.002);
+    relief += 0.57*attenuation*slope*(rim-scarp);
+    crater *= 1.0+attenuation*(0.26*rim-0.21*floorLight);
     var beam: f32 = max(dot(n,sun)+0.94*relief,0.0);
     var color: vec3f = (vec3f(0.023,0.058,0.097)+vec3f(2.3,1.57,0.93)*beam)*(0.2+crater*crater);
     color += vec3f(0.11,0.27,0.38)*exp(-56.0*abs(1.0-r));

@@ -57,12 +57,15 @@ fn draw(pixel: vec2f) -> vec4f {
     var px: f32 = max(1.0/uniforms.resolution.y,1.16/uniforms.resolution.x);
     var col: vec4f = textureLoad(sceneTex,vec2i(pixel),0);
     // Polyps and feather corals bend with the tide in the foreground.
+    // Reject pixels above the tallest frond before evaluating the bank.
     for (var layer: i32 = 0; layer<4; layer++) {
         var k: f32 = f32(layer);
         var z: f32 = 3.45-0.61*k;
         var x: f32 = p.x+cam.x/z;
         var h: f32 = p.y+0.49+0.066*k+0.36*cam.y/z;
-        h -= 0.114*noise2(vec2f(x*5.1,k*13.0))+0.17*smoothstep(0.33,0.94,abs(p.x));
+        h -= 0.17*smoothstep(0.33,0.94,abs(p.x));
+        if (h>0.384) { continue; }
+        h -= 0.114*noise2(vec2f(x*5.1,k*13.0));
         if (h>0.27) { continue; }
         var drift: f32 = 0.4*sin(8.0*h+t*2.0+x*9.0)+0.27*sin(13.0*h+t+11.7*x)+0.61*(uniforms.tide-0.5);
         var zoom: f32 = 28.0-5.1*k;
@@ -93,14 +96,26 @@ fn draw(pixel: vec2f) -> vec4f {
             branch *= smoothstep(-0.15,0.15,v)*(1.0-smoothstep(0.73,0.92,v));
             var opacity: f32 = max(stem,branch)*smoothstep(-0.32,-0.03,u)*(1.0-0.35*k/3.0);
             var pigment: vec3f = mix(vec3f(0.005,0.132,0.149),vec3f(0.13,0.015,0.061),smoothstep(0.53,0.81,b));
-            var tissue: vec3f = pigment*(0.12+0.61*u)*thickness*(0.35+0.49*branch)*(1.0-0.21*k);
+            var tissue: vec3f = pigment*(0.16+0.88*u)*thickness*(0.35+0.62*branch)*(1.0-0.21*k);
+            // The brighter side of the plume faces the opening overhead.
+            var rim: f32 = exp(-49.0*abs(d-w*0.69))*smoothstep(-0.12,0.64,u);
+            tissue += vec3f(0.039,0.182,0.185)*rim*(0.29+0.69*uniforms.sunlight);
             col = vec4f(mix(col.rgb,tissue,opacity),col.a);
             var ember: vec3f = mix(vec3f(0.084,0.78,0.93),vec3f(1.63,0.16,0.046),smoothstep(0.31,0.64,c));
             var flame: f32 = uniforms.coral*(0.035+0.96*square(sin(13.0*seed+2.0*t)))*b;
             var distanceTip: f32 = length(vec2f(d,(u-1.0)*size*zoom));
             var tip: f32 = 1.0-smoothstep(0.015,0.067+0.07*b,distanceTip);
             var sparks: f32 = branch*square(smoothstep(0.03,0.52,abs(d)));
-            col = vec4f(col.rgb+ember*flame*(tip+0.19*exp(-8.0*distanceTip)+0.61*sparks),col.a);
+            var glow: f32 = tip+0.24*exp(-8.0*distanceTip)+0.61*sparks;
+            // Pin lights fold around the stem, firing in waves from root
+            // to tip. Backlit lobes glow through the nearer forest.
+            var wave: f32 = 0.5+0.5*cos(8.2*u-4.0*t+2.2*x+5.0*seed);
+            var impulse: f32 = square(square(wave));
+            var bud: f32 = exp(-square((abs(d)-0.76*span)/0.10)-square(lobes/0.17));
+            var fade: f32 = smoothstep(0.08,0.24,v)*(1.0-smoothstep(0.64,0.86,v));
+            var flare: f32 = (0.85*bud+0.11*branch)*fade*(0.091+1.02*impulse);
+            var spores: vec3f = mix(vec3f(0.063,0.55,0.72),vec3f(1.06,0.177,0.11),smoothstep(0.24,0.61,c));
+            col = vec4f(col.rgb+ember*flame*glow+spores*uniforms.coral*flare*(0.66+0.23*b),col.a);
             cover = max(cover,opacity);
         }
         if (cover>0.57) { col.a = z; }

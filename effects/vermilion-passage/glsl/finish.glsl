@@ -160,6 +160,8 @@ vec3 leaves(vec3 bg, vec2 p, float phase, float aa, float mask, float nearMask) 
         vec2 uv = vec2(dot(r,axis),dot(r,vec2(-axis.y,axis.x)))/size;
         uv.y += 0.19*(uv.x*uv.x-0.31)*sin(3.0*phase+a*16.0);
         float d = length(vec2(uv.x,uv.y*(1.74+1.09*abs(sin(phase*5.0+31.0*a)))))-0.8+0.24*uv.x;
+        // A paired cleft at the outer tip of each plum petal.
+        d += 0.21*stroke(abs(uv.y),0.089,0.073)*smoothstep(0.24,0.56,uv.x);
         float coverage = stroke(d*size,0.0,aa+blur)*smoothstep(seed,seed+0.07,petals*0.73);
         coverage *= size*size/(size*size+blur*blur+0.18*aa*aa);
         if (k<2.0) { coverage *= 1.0-mask; }
@@ -170,6 +172,144 @@ vec3 leaves(vec3 bg, vec2 p, float phase, float aa, float mask, float nearMask) 
         c = mix(c,tint,coverage*(0.61+0.36*z));
     }
     return c;
+}
+
+// A pair of koi circles below the print's surface. Bend the spine with a
+// travelling wave, then cut the fins, scales and forked tail in that frame.
+vec3 carp(vec3 bg, vec2 p, float phase, float k, float aa, float wave) {
+    float orbit = phase+0.92*k;
+    float rangeX = 0.50+0.054*k;
+    vec2 pond = vec2(rangeX*cos(orbit)-0.076-0.46*(travel-0.5),
+                     0.093+0.032*sin(orbit)+0.005*k);
+    vec2 v = p-pond;
+    if (abs(v.x)>0.18 || abs(v.y)>0.090) { return bg; }
+    vec2 swimDir = normalize(vec2(-rangeX*sin(orbit),0.182*cos(orbit)));
+    v.y *= 2.11;
+    float size = 0.099-0.025*k;
+    float px = aa/size;
+    float depth = 0.5+0.5*cos(phase*2.0+k*3.41);
+    float shine = 0.1+0.84*depth;
+    vec2 q = vec2(dot(v,swimDir),dot(v,vec2(-swimDir.y,swimDir.x)))/size;
+    vec2 wake = q-vec2(0.65,0.0);
+    float cycle = fract(phase*0.63661977237+0.27*k+0.29);
+    float crest = length(wake+vec2(0.74*cycle,0.0))+0.105*wave;
+    float arcs = stroke(abs(crest-0.22-cycle),0.017,px*2.0);
+    arcs += 0.6*stroke(abs(crest-0.37-cycle),0.019,px*2.0);
+    arcs *= 4.0*cycle*(1.0-cycle)*smoothstep(-0.9,0.68,wake.x);
+    float edge = stroke(abs(crest-0.183-cycle),0.025,px*1.76)*cycle*(1.0-cycle)*3.6;
+    vec3 c = mix(bg,vec3(0.101,0.247,0.241),0.49*shine*edge);
+    c = mix(c,vec3(1.0,0.948,0.759),shine*0.91*arcs);
+    if (abs(q.x)>1.40 || abs(q.y)>1.12) { return c; }
+    float beat = phase*(8.0+k)+3.1*k;
+    float tail = smoothstep(-0.21,1.28,-q.x);
+    q.y += (0.045+0.31*tail)*sin(beat+3.1*q.x)+0.065*wave;
+    float x = q.x;
+    float y = abs(q.y);
+    float spine = max(x,0.76*x);
+    float body = length(vec2((spine-0.075)*0.388,q.y))-0.245-0.114*x;
+    float root = length(vec2(0.35*(x+0.49),q.y))-0.067;
+    body = min(body,root);
+    float split = clamp((-x-0.42)*1.27,0.0,1.0);
+    float fork = abs(y-0.294*split*split)-0.044-0.084*sin(split*3.14159265);
+    fork = max(fork,max(x+0.38,-x-1.19));
+    float fin = length(vec2((x-0.22+0.81*y)*1.19,(y-0.243)*0.67))-0.136;
+    float silhouette = min(body,min(fork,fin));
+    vec3 inkBlue = vec3(0.044,0.136,0.155);
+    vec3 rice = vec3(1.0,0.934,0.745);
+    float opacity = (0.63+0.25*depth)*stroke(abs(wave),0.41,0.26);
+    c = mix(c,inkBlue,stroke(silhouette,0.037,px*1.7)*opacity);
+    float rays = 0.72+0.27*cos(46.0*(0.6*x-y));
+    c = mix(c,rice,stroke(min(fork,fin),0.0,px*1.54)*opacity*rays);
+    float dye = noise2(vec2(x*5.7+6.0*k,8.0*q.y));
+    float inkPatch = max(dye,1.0-2.5*length(q-vec2(0.57,0.0)));
+    vec3 red = vec3(0.974,0.172+0.086*k,0.042);
+    vec3 pigment = mix(rice,red,smoothstep(0.50,0.60,inkPatch));
+    pigment = mix(pigment,inkBlue,smoothstep(0.76,0.82,dye)*stroke(x,0.32,px));
+    pigment *= 0.65+0.35*smoothstep(-0.18,0.04,q.y);
+    // Broken crescent scale impressions follow the curve of the back.
+    float scales = abs(fract(x*8.7+0.5*floor(q.y*12.0))-0.5);
+    float arc = fract(12.0*q.y)+0.92*scales*scales;
+    pigment = mix(pigment,rice,0.29*stroke(abs(arc-0.72),0.06,px*9.0)*stroke(x,0.36,px));
+    float gill = abs(x-0.402-1.31*q.y*q.y);
+    pigment = mix(pigment,inkBlue,0.42*stroke(gill,0.012,px)*smoothstep(0.026,0.13,y));
+    float eye = length(vec2(x-0.61,y-0.15));
+    pigment = mix(pigment,inkBlue,stroke(eye,0.037,px*1.02));
+    return mix(c,pigment,stroke(body,0.0,px*1.31)*opacity);
+}
+
+// A single cut of the gouge tapers from a rounded heel to a sharp point.
+// Mirror the side lobes to make a maple fan, leaving the veins unprinted.
+float lobe(vec2 p, vec2 axis, float span) {
+    float t = dot(p,axis)/span;
+    float across = abs(dot(p,vec2(axis.y,-axis.x)));
+    float w = 0.24*min(0.50+2.0*t,1.0-t);
+    w *= 0.90+0.10*sin(53.0*t);
+    return max(across-w*span,-0.064-t);
+}
+
+vec3 mapleLeaf(vec3 bg, vec2 q, float lengthScale, float angle, float hue, float windPhase, float aa) {
+    if (dot(q,q)>1.16*lengthScale*lengthScale) { return bg; }
+    float turn = angle+0.18*breeze*sin(windPhase+13.0*hue);
+    vec2 axis = vec2(sin(turn),cos(turn));
+    vec2 v = vec2(dot(q,vec2(axis.y,-axis.x)),dot(q,axis))/lengthScale;
+    v.x += 0.081*v.y*v.y*sin(2.0*windPhase+4.0*hue);
+    v.x = abs(v.x)*(1.0+0.41*abs(sin(windPhase+5.0*hue)));
+    float d = lobe(v,vec2(0.0,1.0),1.0);
+    d = min(d,lobe(v,vec2(0.565,0.825),0.86));
+    d = min(d,lobe(v,vec2(0.924,0.382),0.70));
+    d = min(d,lobe(v,vec2(0.969,-0.247),0.42));
+    float px = 0.81*aa/lengthScale;
+    float vein = min(v.x,min(abs(0.825*v.x-0.565*v.y),abs(0.382*v.x-0.924*v.y)));
+    vec3 pigment = mix(vec3(0.61,0.045,0.028),vec3(0.991,0.391,0.049),hue);
+    pigment *= 0.82+0.22*v.y+0.13*v.x;
+    pigment += vec3(0.21,0.155,0.01)*stroke(vein,0.013,px)*stroke(v.y,0.65,0.16);
+    vec3 c = mix(bg,vec3(0.273,0.052,0.018),stroke(d,0.014,px));
+    return mix(c,pigment,stroke(d,-0.004,px));
+}
+
+vec3 maple(vec3 bg, vec2 p, float phase, float aa) {
+    // Pull this close branch clear of the trailing crane as the camera returns.
+    // Portrait paper already separates the two silhouettes vertically.
+    float sweep = 0.85*(travel-0.035)+0.265*(approach-0.56);
+    float narrow = max(0.0,1.778-resolution.x*aa);
+    sweep += 0.49*narrow*approach*(1.0-smoothstep(1.12,1.66,scaleFactor()));
+    vec2 q = vec2(p.x+0.5*resolution.x*aa+sweep,0.5*resolution.y*aa-p.y);
+    q = q/(0.83+0.37*approach);
+    if (q.x>0.52 || q.y>0.29) { return bg; }
+    q.y += 0.082*(altitude-0.5)+0.019*sweep;
+    // The bend travels out along the woody arm before the leaf tips flutter.
+    float gust = 3.0*phase;
+    q.y += 0.11*breeze*q.x*q.x*sin(gust-6.0*q.x);
+    float px = aa/(0.83+0.37*approach);
+    vec2 a = vec2(-0.27,-0.043);
+    vec2 b = vec2(0.051,0.057);
+    vec2 c = vec2(0.112,0.046);
+    vec2 d = vec2(0.236,0.088);
+    vec2 e = vec2(0.336,0.067);
+    vec2 f = vec2(0.422,0.103);
+    vec2 g = vec2(0.117,0.120);
+    vec2 h = vec2(0.226,0.143);
+    vec2 j = vec2(0.295,0.032);
+    vec2 m = vec2(0.18,0.015);
+    float limb = twig(q,a,b,0.024,0.008,px);
+    limb = max(limb,twig(q,b,c,0.009,0.0068,px));
+    limb = max(limb,twig(q,c,d,0.007,0.0037,px));
+    limb = max(limb,twig(q,d,e,0.0046,0.0022,px));
+    limb = max(limb,twig(q,e,f,0.0024,0.00054,px));
+    limb = max(limb,twig(q,b,g,0.0039,0.00061,px));
+    limb = max(limb,twig(q,d,h,0.0029,0.00074,px));
+    limb = max(limb,twig(q,e,j,0.0019,0.0006,px));
+    limb = max(limb,twig(q,c,m,0.003,0.0006,px));
+    vec3 outCol = mix(bg,vec3(0.112,0.069,0.054),limb);
+    outCol = mapleLeaf(outCol,q-c,0.049,-0.18,0.53,gust,px);
+    outCol = mapleLeaf(outCol,q-g,0.066,-0.42,0.18,gust,px);
+    outCol = mapleLeaf(outCol,q-g,0.049,0.89,0.65,gust,px);
+    outCol = mapleLeaf(outCol,q-h,0.057,0.36,0.36,gust,px);
+    outCol = mapleLeaf(outCol,q-j,0.038,-1.32,0.57,gust,px);
+    outCol = mapleLeaf(outCol,q-m,0.054,1.18,0.25,gust,px);
+    outCol = mapleLeaf(outCol,q-e,0.057,-0.34,0.067,gust,px);
+    outCol = mapleLeaf(outCol,q-e,0.046,0.99,0.81,gust,px);
+    return mapleLeaf(outCol,q-f,0.044,0.59,0.29,gust,px);
 }
 
 vec4 draw(vec2 pixel) {
@@ -191,6 +331,11 @@ vec4 draw(vec2 pixel) {
         vec3 mirrored = texelFetch(printTex,uv,0).rgb;
         c = mix(mirrored,vec3(0.258,0.419,0.423),0.24+0.55*smoothstep(0.05,0.56,depth));
         c += vec3(waves*0.24);
+        if (depth>0.0 && depth<0.223) {
+            vec2 pond = vec2(p.x,depth);
+            c = carp(c,pond,phase,1.0,aa,waves);
+            c = carp(c,pond,phase,0.0,aa,waves);
+        }
         // Broken strokes of gold follow the lantern reflections downstream.
         float dock = q.x/(0.77+0.34*approach)+((travel-0.5)*0.83+0.124)/scaleFactor();
         float dx = abs(dock)-0.180+0.035*waves;
@@ -214,6 +359,7 @@ vec4 draw(vec2 pixel) {
         }
     }
     c = leaves(c,p,phase,aa,printed.a,nearMask);
+    c = maple(c,p,phase,aa);
     float fleck = hashCell(floor(pixel))-0.5;
     float fibre = noise2(p*vec2(64.0,650.0))-0.5;
     float wash = strata(p*14.0)-0.5;

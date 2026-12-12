@@ -120,6 +120,11 @@ vec3 torii(vec3 bg, vec2 p, float aa, float phase) {
     float rib = sin(x*377.0);
     float tile = bar(vec2(x,arch-0.018),vec2(0.263,0.009),aa)*smoothstep(0.51,0.87,rib);
     c = mix(c,vec3(0.222,0.219,0.184),tile);
+    // A scalloped band carved into the underside of the lacquered roof.
+    float scallop = length(vec2((fract(x*63.0)-0.5)/63.0,arch+0.001));
+    float lip = bar(vec2(x,arch+0.006),vec2(0.25,0.006),aa);
+    c = mix(c,umber,0.84*lip);
+    c = mix(c,gold,0.79*lip*stroke(abs(scallop-0.0063),0.00084,aa));
     // Gilded plum blossom crest recessed in the lintel.
     vec2 seal = p-vec2(0.0,0.328);
     if (length(seal)<0.023) {
@@ -143,6 +148,33 @@ vec3 torii(vec3 bg, vec2 p, float aa, float phase) {
         float dx = p.x-0.048*knot+dy*0.26*breeze*sin(phase*4.0+knot)+0.0031*(fract(floor(dy*131.0)*0.5)-0.25)*3.0;
         c = mix(c,black,bar(vec2(dx,dy+0.019),vec2(0.0047,0.019),aa));
         c = mix(c,vec3(1.0,0.933,0.764),bar(vec2(dx,dy+0.02),vec2(0.0036,0.015),aa));
+    }
+    // Ribbed paper lanterns swing from the curved tips of the gate.
+    // Use the same rotation for the knot, the shade and its silk tassel.
+    if (x>0.168 && x<0.30 && p.y>0.24 && p.y<0.42) {
+        float side = sign(p.x);
+        float turn = breeze*(0.127*sin(3.0*phase+side)+0.044*cos(7.0*phase+side));
+        vec2 delta = p-vec2(side*0.229,0.391);
+        vec2 lamp = vec2(dot(delta,vec2(cos(turn),sin(turn))),dot(delta,vec2(-sin(turn),cos(turn))));
+        lamp.y += 0.074;
+        float hang = stroke(abs(lamp.x),0.0015,aa)*bar(lamp-vec2(0.0,0.046),vec2(0.003,0.029),aa);
+        float y = lamp.y+0.038;
+        float trail = lamp.x+0.006*breeze*sin(phase*5.0+side+39.0*y)*smoothstep(0.0,0.016,-y);
+        float braid = bar(vec2(trail,y),vec2(0.0031-0.055*y,0.012),aa);
+        c = mix(c,red,braid);
+        c = mix(c,black,hang);
+        c = mix(c,gold,stroke(length(lamp-vec2(0.0,0.064)),0.0037,aa));
+        float shade = length(lamp*vec2(1.0,0.69));
+        c = mix(c,black,stroke(shade,0.0178,aa));
+        float shine = stroke(length((lamp+vec2(0.003,0.0))*vec2(1.0,0.58)),0.006,0.009);
+        float reeds = cos(lamp.y*1000.0+3.0*lamp.x*lamp.x*1530.0);
+        vec3 light = mix(red,vec3(1.0,0.79,0.337),shine)*(0.92+0.084*reeds);
+        c = mix(c,light,stroke(shade,0.0158,aa));
+        float cap = bar(vec2(lamp.x,abs(lamp.y)-0.022),vec2(0.0107,0.0034),aa);
+        c = mix(c,black,cap);
+        c = mix(c,gold,bar(vec2(lamp.x,abs(lamp.y)-0.023),vec2(0.009,0.00084),aa));
+        c = mix(c,gold,stroke(length(lamp+vec2(0.0,0.029)),0.0031,aa));
+        c = mix(c,umber,0.69*bar(vec2(trail+0.0016,y+0.003),vec2(0.00071,0.009),aa));
     }
     return c;
 }
@@ -234,21 +266,49 @@ vec4 draw(vec2 pixel) {
     float hill = 0.23-0.61*abs(isle.x)+0.089*(rough-0.5)+0.019*(grit-0.5);
     vec3 slate = vec3(0.125,0.232,0.227);
     c = mix(c,mix(slate,vec3(0.33,0.411,0.376),rough),stroke(world.y,hill,aa));
-    if (abs(isle.x)<0.14 && isle.y>0.16 && isle.y<0.54) {
-        float roof = bar(vec2(isle.x,isle.y-0.46),vec2(0.002,0.045),aa);
-        float lights = 0.0;
+    if (abs(isle.x)<0.14 && isle.y>0.16 && isle.y<0.56) {
+        float px = aa/zoom;
+        float x = abs(isle.x);
+        vec3 copper = vec3(0.711,0.487,0.236);
+        vec3 shade = vec3(0.095,0.180,0.183);
+        // Stacked discs gather around the bronze mast above the ridge.
+        float z = isle.y-0.453;
+        float spire = bar(vec2(x,z-0.030),vec2(0.0021,0.047),px);
+        float bead = abs(fract(z*142.0)-0.5);
+        float rings = stroke(x,0.013-0.14*z,px)*stroke(bead,0.19,px*112.0);
+        rings *= smoothstep(0.01,0.015,z)*stroke(z,0.066,px);
+        c = mix(c,shade,max(spire,rings));
+        c = mix(c,copper,stroke(length(vec2(x,z-0.074)),0.0049,px));
         for (int i = 0; i<4; i++) {
             float k = float(i);
             float h = isle.y-0.264-0.054*k;
+            if (h < -0.078 || h>0.055) { continue; }
             float w = 0.123-0.018*k;
-            float a = abs(isle.x)/w;
-            roof = max(roof,bar(vec2(isle.x,h+0.038),vec2(0.44*w,0.038),aa));
-            float peak = 0.036*exp(-a*3.0)+0.022*a*a*a*a;
-            roof = max(roof,bar(vec2(isle.x,h-peak),vec2(w,0.013*(1.0-0.78*a)),aa));
-            lights = max(lights,bar(vec2(isle.x,h+0.028),vec2(0.39*w,0.009),aa)*smoothstep(0.0,0.29,fract(isle.x*79.0)));
+            float a = x/w;
+            if (a>1.06) { continue; }
+            float peak = 0.033*exp(-a*3.0)+0.024*a*a*a*a;
+            float rib = h-peak;
+            float wall = bar(vec2(x,h+0.037),vec2(0.46*w,0.038),px);
+            c = mix(c,shade,wall);
+            float column = isle.x*78.0;
+            float bay = abs(fract(column)-0.5);
+            float lit = bar(vec2(x,h+0.024),vec2(0.407*w,0.011),px);
+            lit *= stroke(bay,0.382,px*61.0);
+            float cell = hashCell(vec2(floor(column)+24.0,k+7.0));
+            lit *= 0.53+0.37*cell+0.088*sin(phase*2.0+cell*31.0);
+            c = mix(c,vec3(1.0,0.77,0.381),lit);
+            float rail = bar(vec2(x,h+0.037),vec2(0.57*w,0.0021),px);
+            rail = max(rail,bar(vec2(x,h+0.033),vec2(0.557*w,0.0064),px)*stroke(bay,0.073,px*56.0));
+            c = mix(c,shade,rail);
+            c = mix(c,copper,bar(vec2(x,h+0.028),vec2(0.563*w,0.001),px)*0.74);
+            float eave = bar(vec2(x,rib),vec2(w,0.013*(1.0-0.78*a)),px);
+            float tiles = abs(fract(x*103.0)-0.5);
+            c = mix(c,mix(shade,slate,0.28+1.1*tiles),eave);
+            c = mix(c,copper,eave*stroke(abs(rib-0.011+0.010*a),0.0012,px)*0.8);
+            float bell = bar(vec2(x-w*0.918,h-0.007),vec2(0.001,0.010),px);
+            c = mix(c,shade,bell);
+            c = mix(c,copper,stroke(length(vec2(x-w*0.918,h+0.004)),0.0035,px));
         }
-        c = mix(c,slate,roof);
-        c = mix(c,vec3(0.96,0.747,0.398),lights);
     }
     if (q.y<0.32 && abs(q.x)<0.54) {
         for (int i = 0;i<8;i++) {
@@ -271,6 +331,8 @@ vec4 draw(vec2 pixel) {
         float w = 0.131-stepId*0.004;
         float joints = 1.0-smoothstep(0.0,0.049,abs(fract(q.x*18.0+0.47*stepId)-0.5));
         float ns = 0.13*grit+0.095*rough-0.22*joints;
+        ns -= 0.092*stroke(fract(q.y*80.0),0.21,0.12);
+        ns += 0.07*noise2(vec2(q.x*277.0,stepId))*stroke(abs(q.x),0.045,0.056);
         vec3 steps = vec3(0.25,0.304,0.257)+vec3(ns+0.27*smoothstep(0.71,0.81,fract(q.y*80.0)));
         c = mix(c,steps,stroke(abs(q.x),w,aa));
         c = mix(c,dark,stroke(abs(abs(q.x)-w),0.006,aa));

@@ -84,6 +84,15 @@ fn draw(pixel: vec2f) -> vec4f {
     var ripples: f32 = waveField(q*1.8,t);
     var shine: f32 = 0.04+0.22*ripples+exp(-21.0*abs(ripples-0.69))+exp(-43.0*abs(ripples-1.08));
     c += smoothstep(0.21,0.51,p.y)*vec3f(0.12,0.83,1.15)*shine*bright*7.0;
+    // Nested caustic folds sweep through the upper water. The same
+    // projection is sampled by the bell's grazing reflection.
+    if (p.y>0.085) {
+        var lens: f32 = ripples+0.21*sin(q.x*5.41+1.8*q.y+2.0*t)+0.094*cos(q.y*6.6-q.x*2.1+t);
+        var cell: f32 = min(abs(lens-0.64),abs(lens-0.99));
+        var line: f32 = exp(-24.0*cell)+0.35*exp(-8.0*cell);
+        var flash: f32 = square(smoothstep(0.085,0.48,p.y))*(0.29+bright*1.95);
+        c += vec3f(0.071,0.81,0.92)*flash*line;
+    }
     c *= 0.43+0.98*uniforms.sunlight;
     for (var i: i32 = 0; i<3; i++) {
         var k: f32 = f32(i);
@@ -93,7 +102,10 @@ fn draw(pixel: vec2f) -> vec4f {
         ridge += (noise2(vec2f(x*13.9,0.6*k))-0.65)*0.077+noise2(vec2f(x*133.0,k))*0.035;
         ridge += 0.079*abs(x);
         var blue: vec3f = vec3f(0.002,0.041,0.094)*(1.1-0.43*k)*(0.45+bright+0.65*fog);
-        c = mix(c,blue,1.0-smoothstep(0.0,0.016,distanceY-ridge));
+        var summit: f32 = distanceY-ridge;
+        var rim: f32 = exp(-46.0*abs(summit));
+        blue += vec3f(0.005,0.083,0.113)*rim*(0.19+0.48*fog+0.67*bright)*uniforms.sunlight;
+        c = mix(c,blue,1.0-smoothstep(0.0,0.016,summit));
     }
     return vec4f(c,100.0);
 }
