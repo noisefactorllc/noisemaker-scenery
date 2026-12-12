@@ -1,0 +1,252 @@
+{
+  "name": "Cathedral Current",
+  "func": "cathedralCurrent",
+  "description": "A drifting procession of luminous medusae above a reef of waving corals. Pulse compresses each bell, tide bends the filaments and focus selects a plane in the marine snow.",
+  "tags": [
+    "ocean",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "approach": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "approach"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.49,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "pulse": {
+      "type": "float",
+      "default": 0.555,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "pulse"
+    },
+    "tide": {
+      "type": "float",
+      "default": 0.485,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "tide"
+    },
+    "radiance": {
+      "type": "float",
+      "default": 0.655,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "radiance"
+    },
+    "sunlight": {
+      "type": "float",
+      "default": 0.59,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sunlight"
+    },
+    "coral": {
+      "type": "float",
+      "default": 0.665,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "coral"
+    },
+    "particles": {
+      "type": "float",
+      "default": 0.71,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "particles"
+    },
+    "focus": {
+      "type": "float",
+      "default": 0.525,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "focus"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet driftAcross = osc(type: oscKind.sine, min: 0.025, max: 0.975, speed: 1, offset: 0.02)\nlet diveIn = osc(type: oscKind.sine, min: 0.08, max: 0.92, speed: 1, offset: 0.27)\nlet waterLift = osc(type: oscKind.sine, min: 0.14, max: 0.84, speed: 2, offset: 0.44)\nlet bellPulse = osc(type: oscKind.sine, min: 0.15, max: 0.96, speed: 5, offset: 0.25)\nlet tendrilSweep = osc(type: oscKind.sine, min: 0.14, max: 0.83, speed: 2, offset: 0.16)\nlet nerveLight = osc(type: oscKind.sine, min: 0.35, max: 0.96, speed: 3, offset: 0.26)\nlet surfaceLight = osc(type: oscKind.sine, min: 0.29, max: 0.89, speed: 2, offset: 0.88)\nlet reeflight = osc(type: oscKind.sine, min: 0.45, max: 0.88, speed: 3, offset: 0.11)\nlet plankton = osc(type: oscKind.sine, min: 0.48, max: 0.94, speed: 2, offset: 0.65)\nlet focalDepth = osc(type: oscKind.sine, min: 0.26, max: 0.79, speed: 2, offset: 0.13)\n\ncathedralCurrent(\n  travel: driftAcross,\n  approach: diveIn,\n  altitude: waterLift,\n  pulse: bellPulse,\n  tide: tendrilSweep,\n  radiance: nerveLight,\n  sunlight: surfaceLight,\n  coral: reeflight,\n  particles: plankton,\n  focus: focalDepth\n)\n  .subchain(name: \"underwater optics\", id: \"oc3n\") {\n    .chromaticAberration(aberration: 2.45)\n    .bloom(threshold: 0.47, softKnee: 0.14, radius: 26, intensity: 0.055, taps: 15)\n    .lens(displacement: 0.16, aspectLens: false)\n    .grade(exposure: -0.06, vibrance: 0.11, curveMidtones: 0.12, vignetteAmount: 0.16, vigHiProtect: 0.76)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "passes": [
+    {
+      "name": "water",
+      "program": "water",
+      "inputs": {},
+      "outputs": {
+        "color": "_water"
+      }
+    },
+    {
+      "name": "procession",
+      "program": "procession",
+      "inputs": {
+        "waterTex": "_water"
+      },
+      "outputs": {
+        "color": "_procession"
+      }
+    },
+    {
+      "name": "shallows",
+      "program": "shallows",
+      "inputs": {
+        "sceneTex": "_procession"
+      },
+      "outputs": {
+        "color": "_shallows"
+      }
+    },
+    {
+      "name": "scatter",
+      "program": "scatter",
+      "inputs": {
+        "sceneTex": "_shallows"
+      },
+      "outputs": {
+        "color": "_scatter"
+      }
+    },
+    {
+      "name": "diffraction",
+      "program": "diffraction",
+      "inputs": {
+        "glowTex": "_scatter"
+      },
+      "outputs": {
+        "color": "_diffraction"
+      }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": {
+        "sceneTex": "_shallows",
+        "glowTex": "_scatter",
+        "flareTex": "_diffraction"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
+    }
+  ],
+  "uniformLayout": {
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "approach": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "pulse": {
+      "slot": 1,
+      "components": "z"
+    },
+    "tide": {
+      "slot": 1,
+      "components": "w"
+    },
+    "radiance": {
+      "slot": 2,
+      "components": "x"
+    },
+    "sunlight": {
+      "slot": 2,
+      "components": "y"
+    },
+    "coral": {
+      "slot": 2,
+      "components": "z"
+    },
+    "particles": {
+      "slot": 2,
+      "components": "w"
+    },
+    "focus": {
+      "slot": 3,
+      "components": "x"
+    }
+  },
+  "textures": {
+    "_water": {
+      "width": {
+        "scale": 0.625
+      },
+      "height": {
+        "scale": 0.625
+      },
+      "format": "rgba16f"
+    },
+    "_procession": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_shallows": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_scatter": {
+      "width": {
+        "scale": 0.25
+      },
+      "height": {
+        "scale": 0.25
+      },
+      "format": "rgba16f"
+    },
+    "_diffraction": {
+      "width": {
+        "scale": 0.25
+      },
+      "height": {
+        "scale": 0.25
+      },
+      "format": "rgba16f"
+    }
+  }
+}

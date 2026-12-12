@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
+struct Uniforms {
+    resolution: vec2f,
+    time: f32,
+    travel: f32,
+    approach: f32,
+    altitude: f32,
+    bloom: f32,
+    fracture: f32,
+    fissure: f32,
+    power: f32,
+    current: f32,
+    spores: f32,
+    focus: f32,
+    hue: f32,
+    gloss: f32,
+    halo: f32,
+    trailIntensity: f32,
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+
+fn hashCell(p: vec2f) -> f32 {
+    var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return f32(h ^ (h >> 16u))*2.32830643654e-10;
+}
+
+fn camera(phase: f32) -> vec3f {
+    return vec3f(44.0*(uniforms.travel-0.5),2.1+4.8*uniforms.altitude,8.0*(uniforms.approach-0.5));
+}
+
+// The two nearest nuclei define a bisector. Each plate has its own tilted
+// mirror normal, with a bevel and a pulsing light source below the gap.
+fn floorCell(p: vec2f, phase: f32) -> vec4f {
+    var q: vec2f = p*0.43;
+    var cell: vec2f = floor(q);
+    var first: f32 = 100.0;
+    var second: f32 = 100.0;
+    var a: vec2f = vec2f(0.0);
+    var b: vec2f = vec2f(0.0);
+    var id: f32 = 0.0;
+    for (var j: i32 = -1; j <= 1; j++) {
+        for (var i: i32 = -1; i <= 1; i++) {
+            var key: vec2f = cell+vec2f(f32(i),f32(j));
+            var seed: f32 = hashCell(key);
+            var d: vec2f = key+vec2f(0.5)+0.34*vec2f(cos(seed*6.28+0.23*sin(phase)),sin(seed*6.28+0.23*sin(phase)))-q;
+            var ds: f32 = dot(d,d);
+            if (ds < first) { second = first; b = a; first = ds; a = d; id = seed; }
+            else if (ds < second) { second = ds; b = d; }
+        }
+    }
+    var edge: f32 = (second-first)/max(0.01,2.0*length(a-b));
+    return vec4f(normalize(b-a),edge,id);
+}
+
+fn swell(p: vec2f, phase: f32) -> f32 {
+    return 0.26*sin(0.61*p.x+0.31*p.y-2.0*phase)+0.18*sin(0.43*p.y+phase);
+}
+
+// Snap the moving window to world texels. The surface remains stationary
+// under camera translation, while its plates rise independently.
+fn draw(pixel: vec2f) -> vec4f {
+    var phase: f32 = 6.28318530718*fract(uniforms.time);
+    var origin: vec2f = floor(camera(phase).xz*12.0)/12.0;
+    var p: vec2f = origin+(pixel-vec2f(256.0,0.0))/12.0;
+    var cell: vec4f = floorCell(p,phase);
+    var lift: f32 = 0.5+0.5*sin(phase*2.0+cell.w*19.0);
+    var h: f32 = swell(p,phase)+min(cell.z*(0.36+1.8*lift),0.13+0.23*lift);
+    var wave: f32 = 0.5+0.5*sin(0.82*p.x+0.41*p.y-3.0*phase+1.3*sin(p.y*0.45+phase));
+    var emission: f32 = exp(-cell.z*13.0)*wave*wave;
+    return vec4f(h,emission,0.0,1.0);
+}
+
+@fragment
+fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f { return draw(pos.xy); }

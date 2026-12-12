@@ -1,0 +1,182 @@
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
+struct Uniforms {
+    resolution: vec2f,
+    time: f32,
+    travel: f32,
+    approach: f32,
+    inclination: f32,
+    bank: f32,
+    eclipse: f32,
+    shear: f32,
+    ice: f32,
+    debris: f32,
+    focus: f32,
+    corona: f32,
+    halo: f32,
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var planetTex: texture_2d<f32>;
+
+fn hashCell(p: vec2f) -> f32 {
+    var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return f32(h ^ (h >> 16u))*2.32830643654e-10;
+}
+
+fn spin(p: vec2f, a: f32) -> vec2f {
+    return vec2f(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y);
+}
+
+fn noise2(p: vec2f) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f = f*f*(vec2f(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+}
+
+
+// Relay transits in front of the rings. Foreshorten each articulated
+// collector as it turns edge-on. Light the rims nearest the primary.
+fn relay(behind: vec3f, p: vec2f, phase: f32, aa: f32, sun: vec2f) -> vec3f {
+    var uv: vec2f = spin(p,-0.28-0.21*cos(phase*2.0));
+    if (abs(uv.x) > 1.41 || abs(uv.y) > 0.73) { return behind; }
+    var normLight: vec2f = spin(sun,-0.28-0.21*cos(phase*2.0));
+    var sx: f32 = abs(uv.x);
+    var sy: f32 = abs(uv.y);
+    var body: vec3f = vec3f(0.0027,0.0056,0.012);
+    var solarWhite: vec3f = vec3f(2.5,1.68,0.78);
+    var col: vec3f = behind;
+    var spine: f32 = max(sx-1.04,sy-0.018);
+    var truss: f32 = max(abs(uv.x+0.08)-0.49,sy-0.047);
+    var cabin: f32 = max(abs(uv.x+0.07)-0.304,sy-0.094+0.024*sin(61.0*uv.x));
+    var dish: f32 = abs(length((uv-vec2f(-0.54,0.0))*vec2f(2.9,1.0))-0.328)-0.032;
+    var axis: f32 = min(min(spine,dish),min(truss,cabin));
+    var spec: f32 = pow(max(0.0,1.0-abs(uv.y-0.05)*32.0),3.0);
+    var tint: vec3f = body+vec3f(0.12,0.26,0.49)*spec;
+    tint += solarWhite*exp(-60.0*abs(axis))*smoothstep(-0.08,0.13,uv.y);
+    col = mix(col,tint,1.0-smoothstep(-aa,aa,axis));
+    var rot: f32 = 0.3+phase*2.0;
+    var span: f32 = 0.1+0.51*abs(sin(rot));
+    var crossbar: f32 = max(abs(uv.x-0.224)-0.0135,sy-span);
+    var panel: f32 = max(abs(uv.x-0.22)-0.329,abs(sy-0.59*span)-0.342*span);
+    var fold: f32 = abs(fract((uv.x+0.111)*6.05)-0.5);
+    var line: f32 = max(abs(fract((sy/span-0.22)*9.4)-0.5),fold);
+    var ribs: f32 = smoothstep(0.37,0.48,line);
+    var glint: f32 = pow(max(0.0,cos(rot-0.36)),64.0);
+    var foil: vec3f = mix(vec3f(0.005,0.027,0.082)+solarWhite*glint*0.26,body,ribs);
+    foil += (0.12+0.4*glint)*solarWhite*exp(-84.0*abs(panel))*smoothstep(-0.2,0.14,dot(uv,normLight));
+    col = mix(col,foil,1.0-smoothstep(-aa,aa,min(crossbar,panel)));
+    var hot: f32 = length(uv-vec2f(1.038,0.0));
+    var cold: f32 = length(uv+vec2f(1.038,0.0));
+    var lamp: f32 = 0.6+11.0*pow(max(0.0,cos(phase*11.0)),16.0);
+    col += lamp*vec3f(0.05,0.55,1.0)*exp(-44.0*hot);
+    col += vec3f(3.7,0.35,0.023)*exp(-38.0*cold);
+    return col;
+}
+
+// An orbital layer advances by a full repeat in one period. Each stone
+// keeps a persistent identity, angular velocity, inclination and albedo.
+fn chip(q: vec2f, id: f32, lightDir: vec2f, phase: f32, aa: f32) -> vec4f {
+    var turn: f32 = phase*(1.0+floor(3.0*id))+id*142.0;
+    var v: vec2f = spin(q,turn);
+    v.y *= 1.23+0.55*id;
+    var l: vec2f = spin(lightDir,turn);
+    var r: f32 = length(v);
+    var dir: vec2f = v/max(r,0.0001);
+    var edge: f32 = 0.71+0.28*noise2(dir*3.1+vec2f(id*21.0))+0.089*noise2(dir*12.0);
+    var d: f32 = r/edge;
+    var n: vec3f = vec3f(v/edge,sqrt(max(0.0,1.0-d*d)));
+    var uv: vec2f = n.xy*4.2+vec2f(n.z*1.7+id*33.0,0.0);
+    // Filter subpixel relief toward the mean instead of letting tiny
+    // ice chips flicker between full daylight and deep shadow.
+    var medium: f32 = 0.53*(1.0-smoothstep(0.036,0.145,aa));
+    var fine: f32 = 0.33*(1.0-smoothstep(0.012,0.056,aa));
+    var ambient: f32 = 0.5*(0.86-medium-fine);
+    var surface: f32 = noise2(uv)+medium*noise2(uv*2.73)+fine*noise2(uv*7.2)+ambient;
+    // A shifted sample follows the projected sun direction across the
+    // chipped silhouette, carving facets into the grazing crescent.
+    var upslope: vec2f = uv+0.21*l;
+    var ramp: f32 = noise2(upslope)+medium*noise2(upslope*2.73)+fine*noise2(upslope*7.2)+ambient;
+    var face: f32 = dot(n,normalize(vec3f(l,-0.46)))+1.56*(surface-ramp)+0.36*(surface-1.0);
+    var crescent: f32 = smoothstep(-0.07-0.26*aa,0.52+0.41*aa,face);
+    var fill: vec3f = vec3f(0.033,0.079,0.18)*(0.28+0.73*max(0.0,-dot(l,n.xy)));
+    var alb: vec3f = mix(vec3f(0.66,0.84,1.0),vec3f(0.86,0.52,0.27),id);
+    var radiance: vec3f = alb*(fill+vec3f(1.29,0.93,0.63)*crescent)*(surface*surface);
+    radiance += vec3f(2.18,1.14,0.61)*smoothstep(0.77,1.0,d)*max(0.0,dot(dir,l));
+    return vec4f(radiance,1.0-smoothstep(1.0-aa,1.0+aa,d));
+}
+
+fn draw(pixel: vec2f) -> vec4f {
+    var color: vec3f = textureLoad(planetTex,vec2i(pixel),0).rgb;
+    var cycle: f32 = fract(uniforms.time);
+    var phase: f32 = cycle*6.28318530718;
+    var px: f32 = max(1.0,1.19*uniforms.resolution.y/uniforms.resolution.x)/uniforms.resolution.y;
+    var uv: vec2f = (pixel-0.5*uniforms.resolution)*px;
+    var tilt: f32 = 0.16+0.26*uniforms.bank;
+    var source: vec2f = vec2f(-0.12+0.43*(uniforms.travel-0.5),0.04+0.046*sin(2.0*phase));
+    var sun: vec2f = source+spin(vec2f((0.306+0.174*uniforms.approach)*(0.9+0.23*uniforms.eclipse),0.0),tilt+0.29+0.17*sin(phase));
+    var lightDir: vec2f = (sun-uv)/max(length(sun-uv),0.001);
+    var plane: vec2f = spin(uv-source,-tilt);
+    var relayPos: vec2f = vec2f(0.42*cos(phase+0.7),-0.235+0.05*sin(2.0*phase));
+    var radius: f32 = 0.054+0.036*uniforms.approach;
+    color = relay(color,(plane-relayPos)/radius,phase,px/radius,spin(lightDir,-tilt));
+    for (var i: i32 = 0; i < 12; i++) {
+        var k: f32 = f32(i);
+        var depth: f32 = (k+1.0)/12.0;
+        var pitch: f32 = 0.038+0.36*depth*depth*depth;
+        var width: f32 = 0.095+0.21*depth;
+        var period: f32 = ceil(2.37/pitch)+floor(3.0*depth);
+        var coords: vec2f = plane/pitch;
+        coords += vec2f(period*cycle+3.0*uniforms.travel+0.61*sin(phase+k),0.49*cos(phase+2.4*k)+k*7.7);
+        var cell: vec2f = floor(coords);
+        var key: vec2f = vec2f(cell.x-period*floor(cell.x/period),cell.y+119.0*k);
+        var id: f32 = hashCell(key);
+        var lat: f32 = abs(plane.y+0.087+0.159*uniforms.inclination+0.096*depth);
+        var band: f32 = exp(-lat*lat/(width*width));
+        var chance: f32 = (0.074+0.84*band)*uniforms.debris;
+        if (id > chance+0.08) { continue; }
+        var alpha: f32 = smoothstep(-0.08,0.08,chance-id)*smoothstep(0.0,0.18,uniforms.debris);
+        var seed: f32 = hashCell(key+vec2f(34.0,71.0));
+        var jitter: f32 = hashCell(key+vec2f(7.0,81.0));
+        var size: f32 = 0.017+0.16*pow(jitter,3.1);
+        var offset: vec2f = vec2f(hashCell(key+vec2f(53.0,5.0)),hashCell(key+vec2f(78.0,51.0)))-vec2f(0.5);
+        var center: vec2f = vec2f(0.5)+(0.77-1.9*size)*offset;
+        center += 0.041*vec2f(cos(phase+id*65.0),sin(phase+seed*41.0));
+        var delta: vec2f = fract(coords)-center;
+        var blur: f32 = (px*0.66+0.008*depth*abs(uniforms.focus-depth))/pitch;
+        var dist: f32 = length(delta);
+        if (dist > size*1.32+2.0*blur) { continue; }
+        // Classify the particle by its physical radius. A focus pull
+        // can spread its light, but cannot turn a solid rock into a spark.
+        if (size*pitch < 0.0036+0.003*depth || seed > 0.84) {
+            // Circular, energy-conserving defocus on independent ice motes.
+            var spread: f32 = size*size+blur*blur;
+            var flare: f32 = exp(-2.8*dist*dist/spread)*size*size/spread;
+            var sparkle: f32 = 0.11+2.7*pow(max(0.0,sin(phase*4.0+seed*167.0)),7.0);
+            var tint: vec3f = mix(vec3f(0.33,0.78,1.0),vec3f(1.0,0.55,0.28),seed);
+            color += tint*flare*alpha*sparkle;
+        } else {
+            // Use a rotated footprint only for resolved solids. Average
+            // premultiplied radiance so sunlight stays inside the silhouette.
+            var w: f32 = min(0.83,blur/size);
+            var axis: vec2f = vec2f(0.42,0.17)*w;
+            var other: vec2f = vec2f(-axis.y,axis.x);
+            var q: vec2f = delta/size;
+            var a: vec4f = chip(q+axis,seed,lightDir,phase,w);
+            var b: vec4f = chip(q-axis,seed,lightDir,phase,w);
+            var c: vec4f = chip(q+other,seed,lightDir,phase,w);
+            var e: vec4f = chip(q-other,seed,lightDir,phase,w);
+            var area: f32 = (a.a+b.a+c.a+e.a)*0.25;
+            var reflected: vec3f = (a.rgb*a.a+b.rgb*b.a+c.rgb*c.a+e.rgb*e.a)*0.25;
+            color = color*(1.0-alpha*area)+alpha*reflected;
+        }
+    }
+    return vec4f(color,1.0);
+}
+
+@fragment
+fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f { return draw(pos.xy); }
