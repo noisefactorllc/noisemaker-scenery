@@ -124,7 +124,11 @@ float water(vec2 parcel) {
     vec2 wind = vec2(noise2(p+vec2(6.13,2.1)),noise2(p-vec2(1.4,7.1)));
     vec2 uv = p+1.42*(wind-vec2(0.5));
     float billow = turbulence(uv);
-    return smoothstep(0.39,0.75,billow+0.21*(noise2(8.4*uv)-0.5));
+    // Erode the borders of the cell into lobes carried by the upper wind.
+    vec2 billows = uv*5.8+vec2(1.8*billow,wind.y);
+    float folds = abs(2.0*noise2(billows)-1.0);
+    float curls = abs(2.0*noise2(2.37*billows+vec2(folds))-1.0);
+    return smoothstep(0.32,0.82,billow+0.22*(0.33-folds)+0.109*(0.34-curls));
 }
 
 // A warm, persistent storm trapped between the zonal jets. Transport its
@@ -162,7 +166,17 @@ vec3 cyclone(vec3 deck, vec2 chart, vec2 current, float phase, float sun, float 
     float ridge = smoothstep(-0.12,0.33,q.x+0.46*q.y);
     clouds *= (0.29+0.64*sun+0.19*ridge)*(1.0-0.68*occlusion);
     clouds += vec3(0.18,0.45,0.77)*smoothstep(0.68,0.90,billow)*ridge;
-    clouds = mix(vec3(0.009,0.008,0.024),clouds,umbra);
+    // The wall rises above the deck. Pick out sunward curls along each coil.
+    vec2 grain = filament*vec2(21.0,29.0)+vec2(2.4*vapor,3.71*billow);
+    float ridges = 1.0-abs(noise2(grain)*2.0-1.0);
+    float rime = noise2(2.11*grain+vec2(0.91*ridges));
+    float foam = smoothstep(0.45,0.93,ridges*0.54+0.46*rime);
+    float windward = clamp(0.5+(wind.x+0.42*wind.y)*0.46/max(distanceToEye,0.04),0.0,1.0);
+    float plume = (0.22+0.78*windward)*(0.49+sun)*(1.0-occlusion);
+    clouds *= 0.63+0.49*ridges+0.34*rime;
+    clouds += vec3(1.12,0.67,0.4)*plume*foam*(0.44*crests+0.78*wall);
+    clouds += vec3(0.62,0.39,0.18)*wall*windward*(1.0-occlusion)*(0.35+foam);
+    clouds = mix(vec3(0.004,0.004,0.018),clouds,umbra);
     return mix(deck,clouds,storm*(0.92-0.24*veil));
 }
 
@@ -223,23 +237,45 @@ vec3 atmosphere(vec3 n, vec3 axis, vec3 solar, float phase) {
     float t = sqrt(elevation*elevation+0.013)-elevation;
     vec3 rise = (n+solar*t)*0.99356-n;
     vec2 projection = vec2(rise.x/(0.57+0.43*sqrt(max(0.001,1.0-lat*lat))),dot(rise,axis));
-    float cover = water(cloud+projection);
-    float edge = max(0.0,top-cover);
-    float veil = (0.19+0.81*polar)*(0.46+0.54*smoothstep(0.22,0.72,wave));
-    vec3 upper = mix(vec3(0.19,0.37,0.61),vec3(1.0,0.91,0.75),day);
-    vec3 lower = paint*(0.64+0.78*whorl)*(1.0-0.69*veil*cover*(0.42+0.58*day));
-    vec3 color = mix(lower,upper,0.54*veil*top)*light;
-    color += veil*edge*vec3(0.62,0.81,1.17)*(0.028+day*0.55)*(1.0-occlusion);
+    // Trace from the deep deck to the cloud ceiling. Shear the shadow
+    // through the same zonal displacement as the visible billows.
+    projection.x += 0.16*(sin(7.0*(cloud.y+projection.y)+phase)-sin(7.0*cloud.y+phase));
+    float nearby = water(cloud+projection*0.26);
+    float middle = water(cloud+projection*0.58);
+    float ceiling = water(cloud+projection);
+    float column = 0.38*nearby+0.42*middle+0.20*ceiling;
+    float cover = 1.0-exp(-column*(1.47+2.45*(1.0-elevation)));
+    float slope = clamp((top-nearby)*2.8+(nearby-middle)*0.76,-0.83,1.0);
+    float veil = (0.23+0.77*polar)*(0.34+0.66*smoothstep(0.22,0.72,wave));
+    float skylight = smoothstep(-0.34,0.13,diffuse);
+    float silver = max(0.0,slope)*smoothstep(0.04,0.65,top);
+    vec3 upper = mix(vec3(0.21,0.47,0.86),vec3(1.0,0.92,0.74),day);
+    vec3 lower = paint*(0.56+0.87*whorl)*(1.0-0.86*veil*cover*(0.45+0.55*day));
+    vec3 color = lower*light;
     color = cyclone(color,vec2(x,lat),eddy,phase,day,occlusion,top*veil);
+    float canopy = veil*top*(0.38+0.48*skylight);
+    vec3 litVapor = upper*light*(0.64+0.37*top+0.77*slope);
+    color = mix(color,litVapor,canopy);
+    color += veil*silver*mix(vec3(0.17,0.41,0.72),vec3(1.19,0.87,0.57),day)
+          *(0.054+skylight*0.42+0.25*day)*(1.0-0.85*occlusion);
     // Near the equator, light from the lit inner ring reaches the dark
     // hemisphere. Keep the return strongest on the high cirrus.
     float equator = 1.0-smoothstep(0.04,0.61,abs(lat));
     color += vec3(0.041,0.085,0.151)*equator*(1.0-day)*(0.33+ice)*(0.33*paint+vec3(top*veil));
     // Oblique rays cross more air. Preserve deep blue on the unlit limb
     // and scatter warm light above the evening terminator.
+    // Seen through the tangent column, the upper haze loses contrast
+    // before the denser cloud deck disappears over the limb.
+    vec3 airMass = vec3(0.39,0.64,1.08)*limb*limb;
+    vec3 scatter = vec3(1.0)-exp(-airMass);
+    vec3 haze = mix(vec3(0.021,0.099,0.31),vec3(1.24,1.07,0.86),day);
+    color = mix(color,haze,scatter*0.53);
     float twilight = exp(-7.6*abs(diffuse));
     color += vec3(0.018,0.11,0.24)*pow(limb,3.0);
-    color += vec3(0.044,0.062,0.107)*twilight*(0.36+0.64*whorl);
+    float longPath = exp(-12.0*abs(diffuse-0.08));
+    color *= exp(-vec3(0.15,0.45,0.89)*longPath*(1.0-canopy));
+    color += vec3(0.026,0.053,0.097)*twilight*(0.25+0.72*whorl);
+    color += vec3(0.38,0.12,0.033)*longPath*(1.0-occlusion)*(0.11+canopy+silver*veil);
     color += vec3(0.26,0.097,0.035)*day*limb*limb*(1.0-occlusion);
     // Buried storm light leaks through breaks in the cloud cover.
     vec2 storm = cloud*vec2(3.6,8.0);
@@ -250,7 +286,11 @@ vec3 atmosphere(vec3 n, vec3 axis, vec3 solar, float phase) {
     pulse += 0.67*pow(max(0.0,cos(strikeTime-0.53)),98.0);
     vec2 center = fract(storm)-vec2(0.5);
     float charge = pulse*exp(-29.0*dot(center,center))*(1.0-day)*(1.0-top*0.81);
-    float stormLight = smoothstep(0.68,0.91,birth)*charge;
+    float stormLight = smoothstep(0.61,0.89,birth)*charge;
+    // A wider, attenuated return from the cloud base surrounds the fork.
+    float backlight = exp(-13.0*dot(center,center))*pulse*(1.0-day)*smoothstep(0.68,0.94,birth);
+    backlight *= 1.0-smoothstep(0.37,0.49,max(abs(center.x),abs(center.y)));
+    color += vec3(0.056,0.16,0.39)*backlight*(0.42+top)*(1.0-0.53*cover);
     if (stormLight>0.001) {
         // Trace pale, forked glimmers through the turbulent veil.
         float bend = center.x+0.93*center.y+0.18*(whorl-0.5);
@@ -312,11 +352,21 @@ vec3 rings(vec3 color, vec2 p, float tilt, vec3 solar, vec3 shepherd, float aa) 
     spokes *= smoothstep(1.33,1.68,r)*(1.0-smoothstep(1.82,2.11,r));
     spokes *= 1.0-smoothstep(0.007,0.027,width);
     density *= 1.0-0.25*spokes*shadow;
-    float grain = hashCell(floor(plane*418.0));
+    // Interleaved ice streams orbit on opposite sides of the resonances.
+    // Filter the compressed axis so bright clumps survive camera banking.
+    vec2 drift = spin(sweep,6.28318530718*fract(time));
+    float chain = mix(noise2(sweep*48.0+vec2(196.0*orbit)),noise2(drift*29.0+vec2(orbit*165.0)),smoothstep(1.76,1.8,r));
+    float resolve = 1.0-smoothstep(0.004,0.019,width);
+    density *= 1.0+resolve*0.69*(chain-0.5);
+    float grain = noise2(sweep*88.0+vec2(240.0*orbit));
     vec3 tint = mix(vec3(0.23,0.51,0.78),vec3(1.0,0.71,0.47),smoothstep(0.22,0.78,coarse));
     vec3 iceLight = vec3(0.008,0.018,0.038)+vec3(1.84,1.51,1.14)*shadow*(0.51+0.32*p.x/r);
     iceLight += vec3(0.079,0.14,0.26)*shadow+vec3(0.41,0.13,0.032)*penumbra;
-    iceLight += vec3(0.9,0.45,0.13)*shadow*pow(grain,15.0)*(1.0-smoothstep(0.003,0.012,width));
+    float forward = pow(max(0.0,dot(radial,normalize(solar.xy))),8.0);
+    float glints = smoothstep(0.77,1.0,grain)*resolve;
+    iceLight += vec3(1.54,1.24,0.94)*shadow*glints*(0.41+2.1*forward+caustic);
+    iceLight += vec3(0.064,0.14,0.32)*(1.0-shadow)*(1.0-smoothstep(1.18,1.86,r));
+    iceLight += vec3(0.31,0.14,0.048)*shadow*forward*exp(-2.84*density);
     iceLight += vec3(0.03,0.076,0.16)*spokes*(1.0-shadow);
     // Increased path through the thin ice sheet at grazing angles.
     float tau = max(0.0,veil*density)*(0.31+0.63*ice);
@@ -397,7 +447,12 @@ vec4 draw(vec2 pixel) {
     }
     float grazing = max(0.0,dot(p/max(0.001,radius),direction));
     float rim = abs(1.0-radius);
-    color += vec3(0.12,0.61,1.0)*exp(-rim*112.0)*(0.09+1.73*grazing);
+    float altitude = max(0.0,radius-1.0);
+    float tangent = exp(-54.0*altitude)*smoothstep(0.986,1.002,radius);
+    vec3 scatterDepth = vec3(0.32,0.77,1.59)*tangent;
+    color *= exp(-scatterDepth);
+    color += vec3(0.09,0.47,1.0)*(vec3(1.0)-exp(-scatterDepth))*(0.11+0.94*grazing);
+    color += vec3(0.22,0.63,1.0)*exp(-rim*192.0)*(0.079+1.01*grazing);
     color += vec3(3.1,1.2,0.53)*exp(-rim*33.0)*scatter*(1.52+shine);
     vec2 orbit = 1.77*spin(vec2(1.0,0.0),2.0*phase-0.97);
     vec3 shepherd = vec3(orbit.x,orbit.y*tilt,-orbit.y*axis.y);

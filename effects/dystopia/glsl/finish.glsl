@@ -126,14 +126,18 @@ vec3 motes(vec3 color, vec3 eye, vec3 ray, float dist, float phase, float pixelS
         if (depth < 0.23) { break; }
         if (t >= dist) { continue; }
         vec2 p = eye.xy+t*ray.xy;
-        if (p.y < 0.12) { continue; }
+        if (p.y < 0.0) { continue; }
         float pitch = 0.39+0.095*cos(3.71*k);
         float wave = 0.41*p.x+0.26*z-phase;
         float curl = sin(wave)+0.33*sin(2.1*p.y+1.7*wave+1.7*phase);
         float stream = p.y-2.5-1.25*sin(wave)-0.52*sin(0.72*p.x+phase+0.3*z);
-        float swarm = exp(-stream*stream*0.85);
+        // Bound the density across the disc before testing its centre.
+        float nearStream = max(0.0,abs(stream)-0.16);
+        float swarm = exp(-nearStream*nearStream*0.85);
         float drift = 32.0*cycle+2.8*wind+0.56*sin(phase+k);
-        vec2 grid = p/pitch-vec2(drift+0.52*curl,1.1*curl+0.34*sin(phase*2.0+k));
+        vec2 flow = vec2(0.52,1.1);
+        vec2 offset = vec2(drift,0.34*sin(phase*2.0+k));
+        vec2 grid = p/pitch-offset-flow*curl;
         vec2 cell = floor(grid);
         vec2 id = vec2(cell.x-32.0*floor(cell.x/32.0),cell.y+137.0*k);
         float seed = hashCell(id);
@@ -144,33 +148,50 @@ vec3 motes(vec3 color, vec3 eye, vec3 ray, float dist, float phase, float pixelS
         float c = hashCell(id+vec2(53.0,45.0));
         float flutter = phase*3.0+6.2831853*a+k;
         vec2 center = vec2(0.5)+0.39*(vec2(a,b)-vec2(0.5))+0.041*vec2(sin(flutter),cos(flutter));
-        vec2 delta = (fract(grid)-center)*pitch;
-        if (dot(delta,delta) > 0.060*pitch*pitch) { continue; }
-        // Convolve the tumbling flake with a thin-lens circle of confusion.
-        // Conserve integrated light as the projected disc spreads out.
-        float size = pitch*(0.013+0.020*c+0.044*pow(c,12.0));
+        // Apply the curl to the centre only. Invert the displacement along
+        // its fixed direction, then measure distance on the billboard plane.
+        vec2 local = fract(grid)-center;
+        if (dot(local,local) > 0.15) { continue; }
+        vec2 anchor = (cell+center+offset)*pitch;
+        vec2 shift = pitch*flow;
+        float rate = 0.41*shift.x;
+        vec2 slopes = vec2(rate,2.1*shift.y+1.7*rate);
+        float bend = curl;
+        for (int j = 0; j < 2; j++) {
+            vec2 at = anchor+shift*bend;
+            float u = 0.41*at.x+0.26*z-phase;
+            float v = 2.1*at.y+1.7*u+1.7*phase;
+            float slope = slopes.x*cos(u)+0.33*slopes.y*cos(v);
+            bend += (sin(u)+0.33*sin(v)-bend)/(1.0-slope);
+        }
+        vec2 mote = anchor+shift*bend;
+        vec2 delta = p-mote;
+        // Conserve light through defocus. Keep the whole soft rim inside
+        // the cell even where the wind compresses neighbouring centres.
+        float size = 0.95*pitch*(0.013+0.020*c+0.044*pow(c,12.0));
         float blur = min(0.17*pitch,0.083*aperture*abs(1.0-depth/focalDepth));
         float aa = max(0.0001,pixelSize*depth*0.71);
-        float spread = blur*blur+aa*aa;
-        float angle = 0.55*cos(wave)+0.44*sin(flutter);
-        vec2 axis = vec2(cos(angle),sin(angle));
-        vec2 flakeXY = vec2(dot(delta,axis),dot(delta,vec2(-axis.y,axis.x)));
-        vec2 body = size*vec2(1.52,0.36+0.36*abs(cos(flutter)));
-        vec2 radii = min(vec2(0.195*pitch),sqrt(body*body+vec2(spread)));
-        float r = length(flakeXY/radii);
+        vec2 clearance = (vec2(0.5)-abs(center-vec2(0.5)))/(vec2(1.0)+0.95*shift);
+        float limit = min(0.195,0.8*min(clearance.x,clearance.y))*pitch;
+        float radius = min(limit,sqrt(size*size+blur*blur+aa*aa));
+        float r = length(delta)/radius;
         if (r >= 1.25) { continue; }
+        float heading = 0.41*mote.x+0.26*z-phase;
+        float band = mote.y-2.5-1.25*sin(heading)-0.52*sin(0.72*mote.x+phase+0.3*z);
+        coverage = particles*(0.064+0.88*exp(-band*band*0.85));
         // Out-of-focus embers develop the bright rim of an aperture disc.
         float defocus = smoothstep(0.4,2.7,blur/max(0.0001,size+aa));
         float rim = exp(-46.0*(r-0.80)*(r-0.80));
         float profile = mix(1.0-smoothstep(0.52,1.24,r),(0.72+0.38*rim)*(1.0-smoothstep(0.84,1.02,r)),defocus);
-        float alpha = profile*body.x*body.y/(radii.x*radii.y);
+        float alpha = profile*size*size/(radius*radius);
         alpha *= smoothstep(0.23,0.95,depth)*smoothstep(0.0,0.35,dist-t);
-        alpha *= smoothstep(-0.02,0.02,coverage-seed)*smoothstep(0.12,0.7,p.y);
+        alpha *= smoothstep(-0.02,0.02,coverage-seed)*smoothstep(0.12,0.7,mote.y);
         float ember = smoothstep(0.53,0.71,hashCell(id+vec2(11.0,61.0)));
-        float flash = 0.27+pow(abs(sin(flutter+wave)),8.0);
+        float flash = 0.27+pow(abs(sin(flutter+heading)),8.0);
         // Backlit flakes brighten as they leave the shadow of a monument.
-        float sun = visibility(vec3(p,z),solar,originX);
-        float scatter = 1.0/(1.0+8.0*dot(ray.xy/ray.z-solar,ray.xy/ray.z-solar));
+        float sun = visibility(vec3(mote,z),solar,originX);
+        vec2 toSun = (mote-eye.xy)/depth-solar;
+        float scatter = 1.0/(1.0+8.0*dot(toSun,toSun));
         vec3 light = vec3(0.008,0.004,0.006)+ember*flash*vec3(16.0,3.2,0.34)*(0.19+sun*(0.81+1.1*scatter));
         result = mix(result,light,min(0.94,alpha));
     }
@@ -207,9 +228,9 @@ vec4 draw(vec2 pixel) {
     vec3 col = direct*(0.84+1.15*glint)+spill*veil;
     float lum = dot(col,weights);
     col = mix(col,lum*vec3(0.74,0.91,1.0),ash);
-    col = max(vec3(0.0),col-vec3(0.024,0.007,0.003));
+    col = max(vec3(0.0),col-vec3(0.017,0.005,0.0025));
     // Compress the solar disc as a whole to keep the cloud bands visible.
-    vec3 light = col*vec3(1.03,0.85,0.52)/(1.0+0.058*lum);
+    vec3 light = col*vec3(1.02,0.842,0.57)/(1.0+0.058*lum);
 
     // Retain amber in the dust and ease the hottest light toward ivory.
     float peak = max(light.r,max(light.g,light.b));
@@ -218,11 +239,11 @@ vec4 draw(vec2 pixel) {
     vec3 x = mix(light,vec3(y),0.071*highlight);
     vec3 film = x*(x+vec3(0.092))/(x*(x+vec3(0.52))+vec3(0.38));
     vec3 chroma = light*((peak+0.092)/(peak*(peak+0.52)+0.38));
-    vec3 black = vec3(0.01,0.018,0.04);
+    vec3 black = vec3(0.009,0.013,0.026);
     vec3 display = mix(black,vec3(1.0),sqrt(mix(film,chroma,0.085*(1.0-highlight))));
     float seed = hashCell(floor(pixel));
     float grain = 0.5*sin(6.28318530718*seed+phase*23.0);
-    return vec4(clamp(display+vec3(grain*0.019),vec3(0.0),vec3(1.0)),1.0);
+    return vec4(clamp(display+vec3(grain*0.013),vec3(0.0),vec3(1.0)),1.0);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

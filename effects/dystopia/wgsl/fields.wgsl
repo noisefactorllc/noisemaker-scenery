@@ -71,5 +71,8 @@ fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var orbit: vec2f = vec2f(cos(phase),sin(phase));
     var p: vec2f = uv*vec2f(24.0,16.0)-vec2f(10.0,3.0);
     var billow: f32 = strata(p+0.35*vec2f(noise2(p*2.1+orbit*0.2),noise2(p*1.7)));
-    return vec4f(basin(groundPoint),billow,0.0,1.0);
+    // Cache finer shear in the same volume slice as the broad dust banks.
+    var streak: vec2f = p*vec2f(1.9,5.8)+vec2f(0.73,1.37)*(billow-0.5)+orbit*0.56;
+    var gust: f32 = noise2(streak)+0.44*noise2(2.47*streak+orbit);
+    return vec4f(basin(groundPoint),billow,gust,1.0);
 }

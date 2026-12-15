@@ -103,7 +103,7 @@ vec4 draw(vec2 pixel) {
     float source = intensity(direct);
     float surround = intensity(spill);
     float isolation = source/(source+0.033+2.1*surround);
-    vec3 light = direct*(1.05+2.25*isolation)+1.64*spill;
+    vec3 light = direct*(1.06+2.42*isolation)+1.31*spill;
     vec2 off = uv-vec2(0.5);
     light = max(vec3(0.0),light-vec3(0.0035));
     light *= vec3(0.98,1.25,1.16)*(1.0-0.85*dot(off,off));
@@ -116,7 +116,7 @@ vec4 draw(vec2 pixel) {
     vec3 x = mix(light,vec3(y),0.24*highlight);
     vec3 film = x*(x+vec3(0.044))/(x*(x+vec3(0.255))+vec3(0.32));
     vec3 chroma = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
-    vec3 display = sqrt(mix(film,chroma,0.30-0.22*highlight));
+    vec3 display = sqrt(mix(film,chroma,0.24-0.17*highlight));
     return vec4(clamp(display+vec3((hashCell(pixel)-0.5)*0.009),vec3(0.0),vec3(1.0)),1.0);
 }
 

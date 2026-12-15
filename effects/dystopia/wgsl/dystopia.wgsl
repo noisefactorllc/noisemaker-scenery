@@ -26,14 +26,14 @@ struct Uniforms {
 @group(0) @binding(4) var sunTex: texture_2d<f32>;
 
 // Explicit interpolation keeps the world grid continuous on nearest-sampled surfaces.
-fn fields(uv: vec2f) -> vec2f {
+fn fields(uv: vec2f) -> vec3f {
     var xy: vec2f = clamp(uv*768.0-vec2f(0.5),vec2f(0.0),vec2f(766.999));
     var i: vec2i = vec2i(floor(xy));
     var f: vec2f = fract(xy);
-    var a: vec2f = textureLoad(fieldTex,i,0).rg;
-    var b: vec2f = textureLoad(fieldTex,i+vec2i(1,0),0).rg;
-    var c: vec2f = textureLoad(fieldTex,i+vec2i(0,1),0).rg;
-    var d: vec2f = textureLoad(fieldTex,i+vec2i(1,1),0).rg;
+    var a: vec3f = textureLoad(fieldTex,i,0).rgb;
+    var b: vec3f = textureLoad(fieldTex,i+vec2i(1,0),0).rgb;
+    var c: vec3f = textureLoad(fieldTex,i+vec2i(0,1),0).rgb;
+    var d: vec3f = textureLoad(fieldTex,i+vec2i(1,1),0).rgb;
     return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
 }
 
@@ -155,6 +155,28 @@ fn stone(hit: vec2f, world: vec3f, ray: vec3f, light: vec3f, sun: f32, px: f32) 
     // Edge wear catches the low, hot light reflected by the salt basin.
     var wear: f32 = exp(-abs(fract(patina.x*1.8)-0.19-0.014*plate)*31.0)*detail;
     material += wear*(0.1+0.55*plate);
+    // Look past the chipped lip into recessed metal bays. Project the
+    // view into each block's tangent frame, including the rotating gates.
+    var tangent: vec3f = u.xyz;
+    var vertical: vec3f = v.xyz;
+    if (edge.x < min(edge.y,edge.z)) { tangent = w.xyz; }
+    if (edge.y < min(edge.x,edge.z)) { vertical = w.xyz; }
+    var facing: f32 = max(0.16,-dot(ray,n));
+    var parallax: vec2f = vec2f(dot(tangent,ray),dot(vertical,ray))/facing;
+    var bay: vec2f = patina*vec2f(1.87,0.76);
+    var inlay: vec2f = (fract(bay)-vec2f(0.5))*vec2f(0.535,1.316);
+    var id: f32 = hashCell(floor(bay));
+    var gutter: vec2f = vec2f(0.233,0.595)-abs(inlay);
+    var reveal: f32 = min(gutter.x,gutter.y);
+    var resolve: f32 = 1.0-smoothstep(0.047,0.174,width);
+    var recess: f32 = smoothstep(0.29,0.7,id)*smoothstep(-width,width,reveal)*resolve;
+    var well: vec2f = inlay+parallax*(0.019+0.034*id);
+    var slat: f32 = abs(fract(9.4*well.y)-0.5);
+    var louver: f32 = smoothstep(0.08,0.37,slat)*(1.0-smoothstep(0.014,0.064,width));
+    var trim: f32 = exp(-abs(reveal+0.011)/max(0.005,width*0.55))*min(1.0,0.014/width);
+    var abrasion: f32 = noise2(patina*vec2f(74.0,15.0));
+    material *= 1.0-recess*(0.31+0.53*louver);
+    material *= 1.0+detail*0.47*(abrasion-0.5);
     var diffuse: f32 = max(0.0,dot(n,light))*sun;
     var rim: f32 = pow(1.0-clamp(-dot(ray,n),0.0,1.0),4.0);
     var fill: f32 = max(0.0,dot(n,vec3f(0.965,0.15,0.19)));
@@ -164,6 +186,27 @@ fn stone(hit: vec2f, world: vec3f, ray: vec3f, light: vec3f, sun: f32, px: f32) 
     var flutes: f32 = smoothstep(0.36,0.5,abs(fract(patina.x*1.8)-0.5));
     col *= 1.0-0.65*mix(0.14,flutes,1.0-smoothstep(0.06,0.29,width));
     col += vec3f(1.3,0.39,0.10)*rim*(0.045+diffuse+0.23*bounce);
+    // Broad reflected skylight separates oxidized plates even in full shade.
+    var bounceRay: vec3f = reflect(ray,n);
+    var skyBand: f32 = exp(-5.7*abs(bounceRay.y-0.11));
+    var edgeSun: f32 = pow(max(0.0,dot(bounceRay,light)),42.0);
+    var sheen: f32 = (0.25+0.75*plate)*(0.38+0.61*streak);
+    var enamel: f32 = (0.048+0.19*skyBand)*sheen*(1.0-0.75*recess);
+    col += vec3f(0.56,0.294,0.195)*enamel*(0.29+0.71*material);
+    col += vec3f(1.41,0.67,0.22)*(0.025+0.15*bounce+0.41*diffuse)*trim*resolve*(0.39+id);
+    col += vec3f(3.8,1.34,0.32)*edgeSun*sun*(0.16+0.9*sheen);
+    // The stepped slabs throw red spill onto the darker undersides.
+    if (i>100 && i<120) {
+        var radial: f32 = max(abs(local.x)/u.w,abs(local.z)/w.w);
+        var cavity: f32 = exp(-11.0*abs(radial-0.73))*max(0.0,-n.y);
+        var strips: f32 = 0.49+0.51*cos(12.5663706*fract(uniforms.time)+f32(i)*0.74+13.0*radial);
+        col += vec3f(0.78,0.081,0.01)*cavity*(0.04+0.49*strips)*(0.24+0.76*plate);
+    }
+    var shelf: f32 = abs(well.y-0.277+0.093*plate);
+    var dial: f32 = exp(-shelf/max(0.007,width))*min(1.0,0.014/width);
+    var slots: f32 = smoothstep(0.06,0.31,abs(fract(well.x*13.0)-0.5));
+    var stream: f32 = 0.58+0.42*cos(18.84955592*fract(uniforms.time)+id*71.0+4.0*well.x);
+    col += vec3f(3.87,0.89,0.102)*recess*stream*dial*slots*smoothstep(0.71,0.94,id)*detail;
     var beacon: f32 = 0.0;
     if (circuit < 0.0) {
         beacon = exp(-abs(p.x+0.19)/max(0.005,px*0.57))*smoothstep(4.0,4.1,p.y)*(1.0-smoothstep(8.8,8.81,p.y));
@@ -249,7 +292,16 @@ fn scene(pixel: vec2f) -> vec4f {
         var cirrus: f32 = strata(view*vec2f(5.0,74.0)-drift+vec2f(0.0,cloud*1.7));
         disc *= 0.08+0.92*smoothstep(0.26,0.54,cirrus);
         col *= 0.72+0.47*cirrus;
-        col += vec3f(11.0,7.8,3.6)*disc*smoothstep(0.24,0.63,veil+view.y*0.27);
+        // Turbulent extinction across the sun and silver lining at the
+        // edges of high cloud. Both move on the same orbit as the dust.
+        var filaments: f32 = noise2(view*vec2f(52.0,274.0)+vec2f(4.7*veil,1.16*cloud)-drift*2.4);
+        var obscurity: f32 = veil+0.39*(cirrus-0.5)+0.12*(filaments-0.5);
+        var silver: f32 = exp(-8.0*abs(obscurity-0.48))*exp(-6.3*radius);
+        col += vec3f(1.32,0.652,0.19)*silver;
+        var limb: f32 = sqrt(max(0.0,1.0-177.78*radius*radius));
+        var transmit: f32 = 0.19+0.81*smoothstep(0.24,0.64,obscurity+view.y*0.27);
+        col += vec3f(11.7,8.6,4.65)*disc*transmit*(0.41+0.73*limb);
+        col *= 0.87+0.22*filaments+0.062*silver;
         // Receding escarpments and the fine, irregular line of the buried city.
         for (var i: i32 = 0; i < 3; i++) {
             var k: f32 = f32(i);
@@ -258,7 +310,14 @@ fn scene(pixel: vec2f) -> vec4f {
             var ridge: f32 = strata(vec2f(5.0*x,12.0+k));
             var ruins: f32 = hashCell(vec2f(floor(x*230.0),k));
             var edge: f32 = 0.18*ridge-0.051-0.023*k+0.028*pow(ruins,8.0);
-            col = mix(col,haze*(0.66-0.17*k),1.0-smoothstep(edge,edge+0.002,view.y));
+            var h: f32 = edge-view.y;
+            var ledge: f32 = noise2(vec2f(x*163.0+k,view.y*45.0));
+            var tower: f32 = pow(ruins,8.0);
+            var furrow: f32 = noise2(vec2f(89.0*x+11.0*h,17.0*h+k));
+            var wall: f32 = (0.66-0.167*k)*(0.81+0.27*furrow+0.18*ledge);
+            wall *= 1.0-0.47*tower*exp(-57.0*abs(h));
+            var ridgeColor: vec3f = mix(haze*wall,haze*0.71,smoothstep(0.0,0.139,h)*0.52);
+            col = mix(col,ridgeColor,smoothstep(-0.002,0.0,h+0.005*(ledge-0.5)));
         }
     }
     var background: vec3f = col;
@@ -295,6 +354,15 @@ fn scene(pixel: vec2f) -> vec4f {
         var inside: f32 = 1.0-smoothstep(0.38,0.49,max(abs(terrainUV.x-0.5),terrainUV.y-0.5));
         var ao: f32 = 1.0-inside*0.58*smoothstep(0.06,1.15,relief);
         shadow *= 1.0-inside*0.87*smoothstep(0.0,0.24,valley);
+        // Wind ripples run obliquely across the dune faces. Fade the
+        // high frequencies by their grazing-angle footprint.
+        var spanPx: f32 = t*footprint/max(0.16,abs(dot(n,ray)));
+        var resolve: f32 = 1.0-smoothstep(0.027,0.126,spanPx);
+        var scarp: f32 = noise2(p*vec2f(3.2,1.3));
+        var ripples: f32 = dot(p,vec2f(24.0,41.0))+5.1*scarp+0.78*sin(phase*2.0+4.0*p.x);
+        var flute: f32 = 0.77*cos(ripples)+0.23*sin(2.0*ripples);
+        var reliefMask: f32 = resolve*(0.34+0.66*smoothstep(0.038,0.22,q.y));
+        n = normalize(n+vec3f(0.101,0.0,0.178)*flute*reliefMask);
         var diffuse: f32 = max(0.0,dot(n,light))*shadow;
         var sand: f32 = strata(p*vec2f(1.8,4.2)+vec2f(grit));
         var bright: f32 = smoothstep(0.31,0.69,sand+0.53*(grit-0.5));
@@ -315,6 +383,17 @@ fn scene(pixel: vec2f) -> vec4f {
             var sheen: vec3f = vec3f(1.9,0.65,0.14)*(0.27+glint*1.68)+vec3f(5.6,2.3,0.63)*gleam;
             col += salt*opening*sheen*bright*(0.29+0.71*shadow);
         }
+        // Evaporation leaves a pale crust around the low basins and
+        // catches airborne sand just above the advancing lip.
+        var crust: f32 = exp(-abs(q.y-0.061-0.056*scarp)*42.0);
+        var driftSand: f32 = noise2(p*vec2f(0.52,3.87)+vec2f(2.61*uniforms.wind,orbit.x*0.62+0.62*grit));
+        var spume: f32 = smoothstep(0.46,0.86,driftSand)*exp(-3.3*max(q.y,0.0));
+        col += vec3f(0.62,0.246,0.075)*(0.45*crust*bright+0.34*spume*uniforms.dust)*(0.17+0.83*shadow);
+        var sharp: f32 = noise2(p*vec2f(84.0,97.0));
+        var quartz: f32 = smoothstep(0.822,0.98,sharp)*resolve*shadow;
+        var facets: f32 = pow(max(0.0,dot(reflected,light)),17.0);
+        col += vec3f(3.19,1.45,0.48)*quartz*(0.17+1.56*facets);
+        col *= 1.0+reliefMask*(0.23*flute+0.21*(sharp-0.5));
         var fault: f32 = abs(sin(0.61*p.x+0.36*p.y-2.0*phase+1.6*sin(p.y*0.28+phase))+0.34*(sand-0.5));
         col += vec3f(2.3,0.12,0.005)*uniforms.upheaval*exp(-fault*28.0)*smoothstep(0.37,0.67,grit);
     }
@@ -332,11 +411,14 @@ fn scene(pixel: vec2f) -> vec4f {
         var layer: f32 = exp(-max(q.y,0.0)*0.73);
         var p: vec2f = vec2f(q.x*0.084+q.z*0.033,q.y*0.69+q.z*0.047)-drift*1.7;
         var atlas: vec2f = (p+vec2f(10.0,3.0))/vec2f(24.0,16.0);
-        var billow: f32 = fields(atlas).g;
-        var density: f32 = smoothstep(0.34,0.76,billow);
+        var weather: vec3f = fields(atlas);
+        var billow: f32 = weather.g;
+        var gale: f32 = smoothstep(0.53,1.23,weather.b);
+        var density: f32 = smoothstep(0.32,0.78,billow+0.24*(gale-0.29));
+        layer *= 0.67+1.33*gale;
         var thickness: f32 = path*2.0*f/16.0;
         optical += thickness*layer*density;
-        var scattering: f32 = thickness*(0.19+0.59*density)*exp(-max(0.0,q.y)*0.22);
+        var scattering: f32 = thickness*(0.142+0.76*density)*exp(-max(0.0,q.y)*0.22);
         mass += scattering;
         sunlit += scattering*visibility(q,solar,originX);
     }
@@ -358,6 +440,8 @@ fn scene(pixel: vec2f) -> vec4f {
     // Dust is strongly forward scattering near the disc. Integrate only
     // illuminated segments, fading the beams into the far extinction.
     var forward: f32 = 1.0/(1.0+22.0*radius*radius);
+    var shaft: f32 = (sunlit-0.38*mass)*exp(-0.49*extinction);
+    col += vec3f(0.233,0.119,0.038)*max(0.0,shaft)*uniforms.dust*forward*forward;
     var source: f32 = uniforms.dust*forward*exp(-0.79*extinction);
     col += vec3f(1.34,0.55,0.14)*source*sunlit*0.129;
     col *= exp(-0.13*source*(mass-sunlit));

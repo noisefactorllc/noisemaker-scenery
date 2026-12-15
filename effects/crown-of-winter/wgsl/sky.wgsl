@@ -42,14 +42,14 @@ fn field(p: vec2f) -> vec4f {
                mix(textureLoad(weatherTex,vec2i(i.x,j.y),0),textureLoad(weatherTex,j,0),f.x),f.y);
 }
 
-// Integrate the light in a narrow green lower layer and a violet canopy.
+// Store only the foreground haze and auroral emission. The sky gradient
+// belongs behind the lunar disc and is resolved in the summits pass.
 fn draw(uv: vec2f) -> vec4f {
     var p: vec2f = projectView(uv*uniforms.resolution);
     p.x += 0.08*(uniforms.travel-0.5);
-    var sky: vec3f = mix(vec3f(0.10,0.30,0.43),vec3f(0.004,0.01,0.058),smoothstep(0.0,0.54,p.y));
     var ph: f32 = phaseAngle();
     // Only the portion above the fjord enters the mountain composite.
-    if (p.y < -0.012) { return vec4f(sky,1.0); }
+    if (p.y < -0.012) { return vec4f(0.0,0.0,0.0,1.0); }
     var light: vec3f = vec3f(0.0);
     var column: i32 = i32(uv.x*f32(textureDimensions(sheetTex,0).x));
     for (var i: i32 = 0; i < 72; i++) {
@@ -63,7 +63,7 @@ fn draw(uv: vec2f) -> vec4f {
     var drift: vec2f = vec2f(sin(ph),cos(ph));
     var veil: f32 = field(vec2f(p.x*0.23,p.y*1.78)+0.04*drift).r;
     var streak: f32 = field(vec2f(p.x*0.68,p.y*3.4)+0.08*drift).r;
-    sky += vec3f(0.12,0.18,0.25)*smoothstep(0.43,0.85,0.74*veil+0.26*streak);
+    var air: vec3f = vec3f(0.12,0.18,0.25)*smoothstep(0.43,0.85,0.74*veil+0.26*streak);
     // Resolve separated rays and a pink lower edge at the front of the
     // curtain. Fan rays towards a common magnetic zenith above the frame.
     var nearFold: vec4f = textureLoad(sheetTex,vec2i(column,0),0);
@@ -78,8 +78,8 @@ fn draw(uv: vec2f) -> vec4f {
     light *= 0.77+0.93*ray;
     light += density*vec3f(0.93,0.061,0.48)*hem*(0.22+0.92*ray);
     light += density*mix(vec3f(0.09,0.92,0.56),vec3f(0.53,0.14,0.87),smoothstep(0.0,0.19,dy))*fall*ray;
-    sky += (0.12+0.95*uniforms.power)*light;
-    return vec4f(sky,1.0);
+    air += (0.12+0.95*uniforms.power)*light;
+    return vec4f(air,1.0);
 }
 
 @fragment

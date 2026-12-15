@@ -72,7 +72,11 @@ vec4 draw(vec2 pixel) {
     float h = swell(p,phase)+min(cell.z*(0.36+1.8*lift),0.13+0.23*lift);
     float wave = 0.5+0.5*sin(0.82*p.x+0.41*p.y-3.0*phase+1.3*sin(p.y*0.45+phase));
     float emission = exp(-cell.z*13.0)*wave*wave;
-    return vec4(h,emission,0.0,1.0);
+    // Store a warped light column and its drift with the emitting fracture.
+    float shear = 0.51*sin(2.18*p.x+1.17*p.y+phase)+0.23*sin(5.2*p.y-3.0*phase);
+    float streak = 0.5+0.5*sin(13.6*p.x-6.3*p.y+shear*4.2+3.0*phase);
+    float shaft = wave*exp(-cell.z*4.7)*streak*streak;
+    return vec4(h,emission,shaft,shear);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

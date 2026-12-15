@@ -81,7 +81,11 @@ vec3 relay(vec3 behind, vec2 p, float phase, float aa, vec2 sun) {
     float glint = pow(max(0.0,cos(rot-0.36-0.059*floor(cell))),64.0);
     float interference = cos(26.0*uv.x-2.0*rot+5.0*sy);
     vec3 plate = mix(vec3(0.007,0.024,0.051),vec3(0.038,0.12,0.27),0.5+0.43*interference);
-    vec3 foil = mix(plate+solarWhite*glint*0.26,body,ribs);
+    float reflectance = 0.17+0.63*pow(1.0-abs(sin(rot)),3.0);
+    float busShadow = smoothstep(0.0,0.38,sy/span+0.29*normLight.y*sign(uv.y)-0.15);
+    vec3 foil = mix(plate*(0.19+0.81*busShadow)+solarWhite*glint*reflectance,body,ribs);
+    float trace = abs(fract((uv.x+0.109)*18.24)-0.5);
+    foil += vec3(0.13,0.34,0.63)*smoothstep(0.44,0.5,trace)*(1.0-smoothstep(0.017,0.042,aa))*busShadow;
     foil += (0.12+0.4*glint)*solarWhite*exp(-84.0*abs(panel))*smoothstep(-0.2,0.14,dot(uv,normLight));
     col = mix(col,foil,1.0-smoothstep(-aa,aa,min(crossbar,panel)));
     float hot = length(uv-vec2(1.038,0.0));
@@ -101,7 +105,8 @@ vec4 chip(vec2 q, float id, vec2 lightDir, float phase, float aa) {
     vec2 l = spin(lightDir,turn);
     float r = length(v);
     vec2 dir = v/max(r,0.0001);
-    float edge = 0.71+0.28*noise2(dir*3.1+vec2(id*21.0))+0.089*noise2(dir*12.0);
+    float chips = 1.0-smoothstep(0.045,0.21,aa);
+    float edge = 0.71+0.28*noise2(dir*3.1+vec2(id*21.0))+0.089*mix(0.5,noise2(dir*12.0),chips);
     float d = r/edge;
     vec3 n = vec3(v/edge,sqrt(max(0.0,1.0-d*d)));
     vec2 uv = n.xy*4.2+vec2(n.z*1.7+id*33.0,0.0);
@@ -120,7 +125,16 @@ vec4 chip(vec2 q, float id, vec2 lightDir, float phase, float aa) {
     vec3 fill = vec3(0.033,0.079,0.18)*(0.28+0.73*max(0.0,-dot(l,n.xy)));
     vec3 alb = mix(vec3(0.66,0.84,1.0),vec3(0.86,0.52,0.27),id);
     vec3 radiance = alb*(fill+vec3(1.29,0.93,0.63)*crescent)*(surface*surface);
-    radiance += vec3(2.18,1.14,0.61)*smoothstep(0.77,1.0,d)*max(0.0,dot(dir,l));
+    // The frozen crust transmits the sun on thin ridges. Exposed rock
+    // occludes the glancing light when a taller spur lies up-sun.
+    float ridge = noise2(uv+0.54*l);
+    float cavity = smoothstep(0.02,0.43,ridge-surface+0.18);
+    float iceCap = smoothstep(0.73,1.32,surface)*smoothstep(-0.56,0.42,n.y+0.61-id);
+    float spec = pow(max(0.0,1.0-abs(face-0.46)),9.0);
+    radiance *= 1.0-0.63*cavity*chips;
+    radiance += vec3(1.23,1.41,1.64)*iceCap*chips*(0.11*crescent+0.73*spec);
+    float rim = max(0.0,dot(dir,l))*smoothstep(0.77,1.0,d);
+    radiance += vec3(2.18,1.14,0.61)*rim*(0.51+0.51*surface);
     return vec4(radiance,1.0-smoothstep(1.0-aa,1.0+aa,d));
 }
 

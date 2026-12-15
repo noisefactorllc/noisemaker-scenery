@@ -29,30 +29,15 @@ vec4 draw(vec2 pixel) {
     int row = int(pixel.y);
     vec3 lo = vec3(1000.0);
     vec3 hi = vec3(-1000.0);
-    // The upper level groups whole crowns and neighbouring root clusters.
-    // Bound each group by its moving spheres in the same pass as the leaves.
-    if (row >= 172) {
-        int begin = (row-172)*240;
-        int end = begin+240;
-        if (row >= 177) {
-            begin = 1200+(row-177)*52;
-            end = min(begin+52,1486);
-        }
-        for (int i = begin; i < end; i++) {
-            vec4 sphere = texelFetch(shapeTex,ivec2(0,i),0);
-            vec3 radius = vec3(sqrt(sphere.w)+0.002);
-            lo = min(lo,sphere.xyz-radius);
-            hi = max(hi,sphere.xyz+radius);
-        }
-        if (pixel.x < 1.0) { return vec4(lo,0.0); }
-        return vec4(hi,0.0);
-    }
-
+    // Tighten the parent bounds with the same orientation as each leaf.
     int first = row*8;
     int count = 8;
     if (row >= 150) { first = 1200+(row-150)*13; count = 13; }
-    for (int j = 0; j < 13; j++) {
-        if (j >= count) { break; }
+    if (row >= 172) { first = (row-172)*240; count = 240; }
+    if (row >= 177) { first = 1200+(row-177)*52; count = min(52,1486-first); }
+    // Consecutive fronds share an intermediate bound inside each crown.
+    if (row >= 183) { first = (row-183)*40; count = 40; }
+    for (int j = 0; j < count; j++) {
         int i = first+j;
         vec3 center = texelFetch(shapeTex,ivec2(0,i),0).xyz;
         vec4 U = texelFetch(shapeTex,ivec2(1,i),0);

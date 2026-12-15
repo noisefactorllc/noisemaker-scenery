@@ -23,7 +23,6 @@ struct Uniforms {
 @group(0) @binding(1) var shapeTex: texture_2d<f32>;
 @group(0) @binding(2) var bedTex: texture_2d<f32>;
 @group(0) @binding(3) var boundsTex: texture_2d<f32>;
-@group(0) @binding(4) var orbitTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -57,120 +56,6 @@ fn camera(phase: f32) -> vec3f {
 
 fn sight(uv: vec2f, phase: f32) -> vec3f {
     return normalize(vec3f(uv.x+0.105*sin(phase),uv.y+0.062-0.11*uniforms.altitude,1.08));
-}
-// The eddies control where sparks appear. Only their centres move with the
-// current. Measure the light in an orthonormal plane so every head stays round.
-fn streamField(p: vec2f, k: f32, period: f32, phase: f32) -> vec4f {
-    var offsetX: f32 = 9.3*k+2.0*sin(phase+1.8*k)+2.5*uniforms.current;
-    var offsetY: f32 = 4.2+1.9*sin(k*2.7+phase);
-    var eddy: vec2f = vec2f(period*(fract((p.x-offsetX)/period+0.5)-0.5),p.y-offsetY);
-    var twist: f32 = 1.0-smoothstep(0.0,0.46*period,length(eddy));
-    var turn: f32 = (2.8+2.1*uniforms.current+1.1*sin(phase+2.0*k))*cos(3.14*k);
-    var q: vec2f = p+spin(eddy,turn*twist*twist)-eddy;
-    var u: f32 = 6.28318530718*(q.x-1.7*uniforms.current)/period-phase+2.4*k;
-    var path: f32 = q.y-4.1-1.8*sin(u)-0.76*sin(2.0*u+0.9*k+phase)-1.35*cos(2.9*k);
-    var filament: f32 = path+0.16*sin(6.0*u+phase)+0.08*sin(11.0*u-phase);
-    return vec4f(exp(-1.9*path*path),exp(-49.0*filament*filament),
-                0.19*k+0.23*sin(u)+0.13*cos(phase+k)+0.08*path,u);
-}
-
-fn flowAngle(k: f32, phase: f32) -> f32 {
-    return 0.26*sin(phase+1.9*k)+0.11*sin(2.0*phase+k);
-}
-
-fn transport(k: f32, phase: f32) -> vec2f {
-    return vec2f(phase*10.18591635788,3.1*sin(2.0*phase+k)+1.6*cos(phase+2.7*k));
-}
-
-
-// A row can slide past its neighbours. Its constant offset breaks vertical
-// alignment even at the turning points of the current.
-fn drift(row: f32, k: f32, phase: f32) -> f32 {
-    var r: f32 = hashCell(vec2f(row,113.0+k));
-    return 17.0*r+1.55*sin(2.0*phase+6.2831853*r);
-}
-
-fn orbitAt(id: vec2f, age: f32) -> vec2f {
-    var sampleTime: f32 = age*62.5;
-    var row: f32 = id.y-128.0*floor(id.y/128.0);
-    var band: f32 = floor(sampleTime);
-    var bandRow: f32 = floor(band*0.5);
-    var ij: vec2i = vec2i(vec2f(id.x+64.0*(band-2.0*bandRow),row+128.0*bandRow));
-    var pair: vec4f = textureLoad(orbitTex,ij,0);
-    return mix(pair.xy,pair.zw,fract(sampleTime));
-}
-
-fn sparkId(column: f32, row: f32, k: f32) -> vec2f {
-    return vec2f(column-64.0*floor(column/64.0),row+193.0*k);
-}
-
-fn plankton(color: vec3f, eye: vec3f, ray: vec3f, dist: f32, phase: f32, px: f32) -> vec3f {
-    var result: vec3f = color;
-    if (uniforms.spores <= 0.0 || ray.z <= 0.001) { return result; }
-    var focal: f32 = 0.72+23.0*uniforms.focus*uniforms.focus;
-    for (var i: i32 = 0; i < 5; i++) {
-        var k: f32 = f32(i);
-        if (i > 0) { k = 2.0*k-1.0; }
-        var z: f32 = 6.0-1.73*(k-3.0)+0.77*max(3.0-k,0.0)*max(3.0-k,0.0);
-        var depth: f32 = z-eye.z;
-        var t: f32 = depth/ray.z;
-        if (depth < 0.22 || t >= dist) { continue; }
-        var p: vec2f = eye.xy+t*ray.xy;
-        var fade: f32 = smoothstep(0.22,0.95,depth)*smoothstep(0.0,0.44,dist-t);
-        fade *= smoothstep(0.0,0.68,p.y)*(1.0-smoothstep(10.0,17.0,p.y));
-        if (fade < 0.001) { continue; }
-        var pitch: f32 = 0.29+0.08*sin(k*4.7);
-        var period: f32 = pitch*64.0;
-        var mist: vec4f = streamField(p,k,period,phase);
-        var pulse: f32 = 0.52+0.48*sin(3.0*mist.w-phase+0.7*k);
-        result += spectrum(mist.z)*(0.002*mist.x+0.012*mist.y)*pulse*uniforms.spores*fade*smoothstep(1.0,6.0,depth);
-
-        // Search the neighbouring orbits in the moving current.
-        var pivot: vec2f = vec2f(0.0,4.1);
-        var angle: f32 = flowAngle(k,phase);
-        var shift: vec2f = transport(k,phase);
-        var grid: vec2f = spin(p-pivot,-angle)/pitch-shift;
-        for (var y: i32 = 0; y < 2; y++) {
-            var row: f32 = floor(grid.y)+f32(y);
-            var slide: f32 = drift(row,k,phase);
-            for (var x: i32 = 0; x < 2; x++) {
-                var column: f32 = floor(grid.x-slide)+f32(x);
-                var id: vec2f = sparkId(column,row,k);
-                var seed: f32 = hashCell(id);
-                if (seed > uniforms.spores*1.085+0.055) { continue; }
-                var center: vec2f = vec2f(column+slide,row)+orbitAt(id,0.0);
-                var head: vec2f = center+shift;
-                var delta: vec2f = grid-center;
-                var rr: f32 = dot(delta,delta);
-                if (rr > 0.105) { continue; }
-                var field: vec4f = streamField(pivot+pitch*spin(head,angle),k,period,phase);
-                var density: f32 = uniforms.spores*(0.045+0.65*field.x+0.39*field.y);
-                var visibility: f32 = fade*smoothstep(-0.055,0.055,density-seed);
-                if (visibility < 0.001) { continue; }
-
-                // Circular Gaussian core and a softer concentric halo. Defocus spreads
-                // the same light over a larger disc, with a pixel footprint for distant sparks.
-                var a: f32 = hashCell(id+vec2f(7.0,39.0));
-                var b: f32 = hashCell(id+vec2f(61.0,11.0));
-                var c: f32 = hashCell(id+vec2f(19.0,83.0));
-                var beat: f32 = 3.0*phase+6.28318530718*a+1.6*k;
-                var size: f32 = 0.012+0.014*c+0.023*pow(c,9.0);
-                var blur: f32 = min(0.052,0.040*abs(1.0-depth/focal));
-                var aa: f32 = min(0.055,0.82*px*depth/pitch);
-                var width2: f32 = size*size+blur*blur+aa*aa;
-                var radius2: f32 = rr/width2;
-                var core: f32 = exp(-1.65*radius2);
-                var haloLight: f32 = exp(-0.24*radius2)*(1.0-smoothstep(0.035,0.095,rr));
-
-                var flicker: f32 = 0.5+0.5*cos(beat+2.0*sin(field.w));
-                var pigment: vec3f = spectrum(field.z+0.24*(b-0.5));
-                var energy: f32 = visibility*size*size/width2*(3.2+7.0*flicker*flicker);
-                var spark: vec3f = (pigment+vec3f(0.76))*core+pigment*0.21*haloLight;
-                result = result*(1.0-0.52*visibility*core)+spark*energy;
-            }
-        }
-    }
-    return result;
 }
 // A black crystal is the intersection of four pairs of diagonal planes.
 // Defer the optical work until the nearest facet is known.
@@ -212,20 +97,26 @@ fn intersectsBranch(eye: vec3f, inv: vec3f, limit: f32, row: i32) -> bool {
 fn garden(eye: vec3f, ray: vec3f, limit: f32) -> Hit {
     var best: Hit = Hit(limit,-1);
     var inv: vec3f = vec3f(1.0)/(ray+vec3f(0.00000001));
-    for (var i: i32 = 0; i < 5; i++) {
-        if (!intersectsBranch(eye,inv,best.t,172+i)) { continue; }
-        for (var j: i32 = 0; j < 30; j++) {
-            var row: i32 = i*30+j;
-            if (!intersectsBranch(eye,inv,best.t,row)) { continue; }
-            for (var m: i32 = 0; m < 8; m++) { best = crystal(best,eye,ray,row*8+m); }
-        }
-    }
+    // Near root clusters can mask most of a crown. Resolve them first
+    // so the remaining bounds tests can reject the occluded branches.
     for (var group: i32 = 0; group < 6; group++) {
         if (!intersectsBranch(eye,inv,best.t,177+group)) { continue; }
         var last: i32 = min(group*4+4,22);
         for (var i: i32 = group*4; i < last; i++) {
             if (!intersectsBranch(eye,inv,best.t,150+i)) { continue; }
             for (var j: i32 = 0; j < 13; j++) { best = crystal(best,eye,ray,1200+i*13+j); }
+        }
+    }
+    for (var i: i32 = 0; i < 5; i++) {
+        if (!intersectsBranch(eye,inv,best.t,172+i)) { continue; }
+        for (var j: i32 = 0; j < 6; j++) {
+            var branch: i32 = i*6+j;
+            if (!intersectsBranch(eye,inv,best.t,183+branch)) { continue; }
+            for (var leaf: i32 = 0; leaf < 5; leaf++) {
+                var row: i32 = branch*5+leaf;
+                if (!intersectsBranch(eye,inv,best.t,row)) { continue; }
+                for (var m: i32 = 0; m < 8; m++) { best = crystal(best,eye,ray,row*8+m); }
+            }
         }
     }
     return best;
@@ -244,7 +135,11 @@ fn studio(r: vec3f, phase: f32, spread: f32) -> vec3f {
     var soft: f32 = exp(-9.0*abs(band-0.54));
     var strip: f32 = stripLight(band-0.54,0.00465,spread)+0.62*stripLight(band-0.59,0.00313,spread);
     var blade: f32 = stripLight(az+0.21,0.0082,spread)*smoothstep(-0.3,0.5,r.y);
-    return vec3f(0.61,0.76,1.0)*(0.047*soft+4.6*strip+5.8*blade)
+    // A broad, shaded source gives the facets a silver shoulder between glints.
+    var panel: f32 = smoothstep(0.08,0.14+spread,band)*(1.0-smoothstep(0.14,0.47,band));
+    var ribs: f32 = 0.67+0.33*cos(33.0*az)/(1.0+360.0*spread*spread);
+    var pearl: vec3f = vec3f(0.46,0.67,0.98)*panel*ribs*(0.074+0.14*smoothstep(-0.38,0.1,az));
+    return pearl+vec3f(0.61,0.76,1.0)*(0.043*soft+4.6*strip+5.8*blade)
         +spectrum(0.36+0.19*r.x)*(0.11*stripLight(r.y+0.32,0.0256,spread)+2.1*stripLight(az-0.53,0.00658,spread));
 }
 
@@ -270,7 +165,7 @@ fn reflectedBed(p: vec3f, r: vec3f, origin: vec2f, phase: f32) -> vec3f {
 // Follow the refracted ray to its first exit plane in the same octahedron.
 // Its optical thickness sets absorption. The back facet returns a second,
 // colour-separated image of the light strips when it reaches the critical angle.
-fn glass(hit: Hit, ray: vec3f, p: vec3f, phase: f32, footprint: f32) -> vec3f {
+fn glass(hit: Hit, ray: vec3f, p: vec3f, phase: f32, footprint: f32, secondary: bool) -> vec3f {
     var delta: vec3f = p-textureLoad(shapeTex,vec2i(0,hit.index),0).xyz;
     var U: vec4f = textureLoad(shapeTex,vec2i(1,hit.index),0);
     var V: vec4f = textureLoad(shapeTex,vec2i(2,hit.index),0);
@@ -294,10 +189,16 @@ fn glass(hit: Hit, ray: vec3f, p: vec3f, phase: f32, footprint: f32) -> vec3f {
     var spread: f32 = 0.105*shoulder*footprint/bevel+0.015*min(1.0,footprint/W.w);
     var environment: vec3f = studio(r,phase,spread)+reflectedBed(p,r,origin,phase);
     var col: vec3f = vec3f(0.001,0.001,0.003)+environment*(0.22+uniforms.gloss*(0.72+2.1*fresnel));
-    col += tint*(0.062*fresnel+uniforms.power*(0.164+3.09*pulse*pulse)*line);
+    var rimLight: f32 = 0.42+0.58*smoothstep(-0.7,0.82,r.y-r.x*0.54);
+    var coat: vec3f = vec3f(0.82)+0.18*cos(vec3f(17.1,20.3,24.5)*(0.8+0.2*U.w-0.32*cosine));
+    col *= mix(vec3f(1.0),coat,fresnel);
+    col += tint*(0.033*fresnel+uniforms.power*(0.134+2.54*pulse*pulse)*line*rimLight);
     var lobe: f32 = 1.0+145.0*spread*spread;
     col += vec3f(0.37,0.72,1.0)*pow(max(0.0,dot(r,normalize(vec3f(-0.3,0.72,-0.6)))),145.0/lobe)*6.0*uniforms.gloss/lobe;
 
+    // The floor's broadened cone only resolves the outer bevel and the
+    // area lights. Reserve internal reflection for the primary image.
+    if (secondary) { return col+0.018*tint*uniforms.power; }
     var inside: vec3f = refract(ray,n,0.641);
     var d: vec3f = vec3f(dot(inside,U.xyz),dot(inside,V.xyz),dot(inside,W.xyz));
     var planes: vec4f = diagonals(d);
@@ -319,8 +220,38 @@ fn glass(hit: Hit, ray: vec3f, p: vec3f, phase: f32, footprint: f32) -> vec3f {
     var innerWidth: f32 = max(0.019,width/W.w);
     var filament: f32 = exp(-internalEdge/innerWidth)*min(1.0,0.034/innerWidth);
     var light: vec3f = uniforms.gloss*glint*(1.05+1.8*critical)+uniforms.power*tint*(0.018+1.59*filament);
-    var continuation: vec3f = mix(inside,bounce,critical);
-    light += 1.56*reflectedBed(p+inside*lengthInGlass,continuation,origin,phase);
+    // At the exit, trace transmitted light and the internal return separately.
+    // A ray cannot transmit above the critical angle.
+    var exitPos: vec3f = p+inside*lengthInGlass;
+    var through: vec3f = refract(inside,-back,1.56);
+    var transmission: f32 = smoothstep(0.768,0.806,dot(inside,back));
+    if (transmission > 0.0) {
+        light += transmission*(1.64*reflectedBed(exitPos,through,origin,phase)
+                 +0.48*uniforms.gloss*studio(through,phase,spread+0.012));
+    }
+    if (critical > 0.0) {
+        light += 1.23*critical*reflectedBed(exitPos,bounce,origin,phase);
+    }
+
+    // Intersect a buried cleavage plane in the growing crystal's own frame.
+    // The plane slides behind the polished face as the viewpoint changes.
+    var axis: vec3f = vec3f(0.74,0.39+U.w*0.15,-0.58);
+    var rate: f32 = dot(d,axis);
+    var path: f32 = (0.29*U.w-0.145-dot(q,axis))*rate/(rate*rate+0.00001);
+    var cone: f32 = footprint/max(W.w,0.001);
+    if (path > 0.0 && path < lengthInGlass && cone < 0.22) {
+        var layer: vec3f = q+path*d;
+        var vein: f32 = layer.x*0.84+layer.y*1.91+layer.z*0.44;
+        var fibre: f32 = layer.z-0.46*layer.x;
+        var scale: f32 = cone*(1.0+0.38/max(0.09,abs(rate)*W.w));
+        var growth: f32 = noise2(vec2f(fibre*5.2,vein*11.0)+U.w*38.0);
+        var streak: f32 = abs(fract(vein*3.8+0.23*growth+U.w)-0.5);
+        var needle: f32 = stripLight(streak,0.027,1.9*scale);
+        var cut: f32 = smoothstep(0.0,footprint,min(path,lengthInGlass-path));
+        var density: f32 = cut*(1.0-smoothstep(0.04,0.22,cone))*smoothstep(0.35,0.76,growth);
+        var inclusion: vec3f = mix(tint,vec3f(0.57,0.88,1.0),smoothstep(-0.32,0.51,fibre));
+        light += inclusion*uniforms.power*density*(0.23+3.41*needle)*(0.47+pulse);
+    }
     col += (1.0-fresnel)*throughput*light;
     return col;
 }
@@ -388,10 +319,14 @@ fn underglow(eye: vec3f, ray: vec3f, dist: f32, phase: f32) -> vec3f {
         var xy: vec2f = (p.xz-origin)*12.0+vec2f(255.5,-0.5);
         var i: vec2i = clamp(vec2i(floor(xy)),vec2i(0),vec2i(510));
         var q: vec2f = fract(xy);
-        var a: vec2f = mix(textureLoad(bedTex,i,0).rg,textureLoad(bedTex,i+vec2i(1,0),0).rg,q.x);
-        var b: vec2f = mix(textureLoad(bedTex,i+vec2i(0,1),0).rg,textureLoad(bedTex,i+vec2i(1,1),0).rg,q.x);
-        var field: vec2f = mix(a,b,q.y);
-        energy += f*field.y*exp(-2.4*max(0.0,p.y-field.x))*(1.0-smoothstep(215.0,253.0,abs(xy.x-256.0)));
+        var a: vec4f = mix(textureLoad(bedTex,i,0),textureLoad(bedTex,i+vec2i(1,0),0),q.x);
+        var b: vec4f = mix(textureLoad(bedTex,i+vec2i(0,1),0),textureLoad(bedTex,i+vec2i(1,1),0),q.x);
+        var field: vec4f = mix(a,b,q.y);
+        var height: f32 = max(0.0,p.y-field.x);
+        var beam: f32 = field.z*exp(-(0.92+0.66*field.w)*height);
+        var mist: f32 = field.y*exp(-2.86*height);
+        var border: f32 = max(abs(xy.x-256.0),abs(xy.y-256.0));
+        energy += f*(0.74*mist+0.31*beam)*(1.0-smoothstep(215.0,253.0,border));
     }
     var endPoint: vec3f = eye+ray*dist;
     return spectrum(0.48+0.29*sin(endPoint.x*0.21+phase))*energy*uniforms.power*0.52*(1.0-smoothstep(26.0,40.0,dist));
@@ -558,7 +493,7 @@ fn scene(uv: vec2f, px: f32) -> vec4f {
         col += starGraph(sky+offset/315.0,1.0,phase,px/1.08);
     }
     if (hit.t < 160.0 && hit.t <= plane) {
-        col = glass(hit,ray,eye+dist*ray,phase,px*dist);
+        col = glass(hit,ray,eye+dist*ray,phase,px*dist,false);
         col = mix(col,air*(0.39+haze),1.0-exp(-0.00013*dist*dist));
     } else if (plane < 160.0) {
         var p: vec3f = eye+plane*ray;
@@ -571,21 +506,30 @@ fn scene(uv: vec2f, px: f32) -> vec4f {
         var lift: f32 = 0.5+0.5*sin(phase*2.0+tile.w*19.0);
         // A narrow polished lip catches a second reflection outside the hot seam.
         var rim: f32 = exp(-abs(tile.z-width-0.012)*49.0);
-        var slope: f32 = 0.12+0.37*lift+0.41*rim;
-        var tilt: vec2f = tile.xy*slope+0.09*vec2f(sin(tile.w*91.0+phase),cos(tile.w*67.0-phase));
+        // Centre the polished bevel on the height field's actual break.
+        // In the interior of each plate the mirror settles onto its flat face.
+        var bevelEnd: f32 = (0.13+0.23*lift)/(0.36+1.8*lift);
+        var roll: f32 = 1.0-smoothstep(bevelEnd-0.065-aa,bevelEnd+0.065+aa,tile.z);
+        var slope: f32 = (0.16+0.69*lift)*roll+0.35*rim;
+        var tilt: vec2f = tile.xy*slope+0.064*vec2f(sin(tile.w*91.0+phase),cos(tile.w*67.0-phase));
+        var polish: f32 = noise2(p.xz*vec2f(1.8,8.3)+tile.w*31.0)-0.5;
+        tilt += 0.016*polish*tile.xy;
         var n: vec3f = normalize(vec3f(tilt.x,1.0,tilt.y));
         var r: vec3f = reflect(ray,n);
         var fresnel: f32 = pow(1.0-clamp(-dot(n,ray),0.0,1.0),5.0);
-        var reflectance: f32 = uniforms.gloss*(0.14+0.46*fresnel);
+        var reflectance: f32 = uniforms.gloss*(0.22+0.56*fresnel)*(1.0-0.19*roll);
         var tint: vec3f = spectrum(0.42+0.29*sin(p.x*0.21+phase)+0.12*tile.w);
-        var reflected: vec3f = studio(r,phase,min(0.08,0.23*aa));
-        if (r.y > 0.02 && plane < 34.0) {
+        // Widen the secondary ray cone where a pixel straddles the bevel.
+        var roughness: f32 = (0.16+3.2*roll*(1.0-roll)+1.72*rim)*aa;
+        var reflected: vec3f = studio(r,phase,min(0.17,roughness));
+        if (r.y > 0.02 && plane < 34.0 && roughness < 0.15 && uniforms.gloss > 0.0) {
             var origin: vec3f = p+0.04*r;
             var mirror: Hit = garden(origin,r,48.0);
             if (mirror.index >= 0) {
-                var footprint: f32 = (plane+mirror.t)*px;
-                var reflection: vec3f = glass(mirror,r,origin+r*mirror.t,phase,footprint);
-                reflected = mix(reflected,reflection,1.0-smoothstep(23.0,34.0,plane));
+                var footprint: f32 = (plane+mirror.t)*px+min(0.18,roughness*mirror.t*0.18);
+                var reflection: vec3f = glass(mirror,r,origin+r*mirror.t,phase,footprint,true);
+                var visibility: f32 = (1.0-smoothstep(23.0,34.0,plane))*(1.0-smoothstep(0.045,0.15,roughness))/(1.0+22.0*roughness);
+                reflected = mix(reflected,reflection,visibility);
             }
         }
         // Attenuate the light leaking through the ground beneath each rooted cluster.
@@ -600,7 +544,10 @@ fn scene(uv: vec2f, px: f32) -> vec4f {
             if (k < 22.0) { contact += exp(-6.0*dot(offset,offset)); }
         }
         var opening: f32 = 1.0-0.85*min(1.0,contact);
-        col = reflected*reflectance+tint*(light+0.12*rim*wave)*uniforms.power*opening;
+        var bevelLight: f32 = roll*wave*(0.023+0.052*polish);
+        var caustic: f32 = stripLight(tile.z-bevelEnd,0.006,0.75*aa)*wave*wave;
+        col = reflected*reflectance*(0.53+0.47*opening)
+            +tint*(light+0.11*rim*wave+bevelLight+0.51*caustic)*uniforms.power*opening;
         col += air*0.32*pow(1.0+ray.y,4.0);
         col = mix(col,air,1.0-exp(-0.00071*plane*plane));
     }
@@ -608,7 +555,7 @@ fn scene(uv: vec2f, px: f32) -> vec4f {
     var ranges: vec4f = skyline(col,dist,eye,ray,phase,px);
     col = ranges.rgb;
     dist = ranges.a;
-    return vec4f(plankton(col,eye,ray,dist,phase,px),dist);
+    return vec4f(col,dist);
 }
 
 fn draw(pixel: vec2f) -> vec4f {

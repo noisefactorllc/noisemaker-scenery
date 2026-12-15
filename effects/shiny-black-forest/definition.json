@@ -195,7 +195,7 @@
   "textures": {
     "_bounds": {
       "width": 2,
-      "height": 183,
+      "height": 213,
       "format": "rgba32f"
     },
     "_bed": {
@@ -245,9 +245,9 @@
       "format": "rgba16f"
     },
     "_orbits": {
-      "width": 128,
-      "height": 1280,
-      "format": "rgba16f"
+      "width": 176,
+      "height": 160,
+      "format": "rgba32f"
     },
     "_diffraction": {
       "width": {
@@ -300,8 +300,7 @@
       "inputs": {
         "shapeTex": "_shapes",
         "bedTex": "_bed",
-        "boundsTex": "_bounds",
-        "orbitTex": "_orbits"
+        "boundsTex": "_bounds"
       },
       "outputs": {
         "color": "_reef"
@@ -323,7 +322,8 @@
       "program": "combine",
       "inputs": {
         "reefTex": "_reef",
-        "trailTex": "_trails"
+        "trailTex": "_trails",
+        "orbitTex": "_orbits"
       },
       "outputs": {
         "color": "_lit"

@@ -102,7 +102,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var source: f32 = intensity(direct);
     var surround: f32 = intensity(spill);
     var isolation: f32 = source/(source+0.033+2.1*surround);
-    var light: vec3f = direct*(1.05+2.25*isolation)+1.64*spill;
+    var light: vec3f = direct*(1.06+2.42*isolation)+1.31*spill;
     var off: vec2f = uv-vec2f(0.5);
     light = max(vec3f(0.0),light-vec3f(0.0035));
     light *= vec3f(0.98,1.25,1.16)*(1.0-0.85*dot(off,off));
@@ -115,7 +115,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var x: vec3f = mix(light,vec3f(y),0.24*highlight);
     var film: vec3f = x*(x+vec3f(0.044))/(x*(x+vec3f(0.255))+vec3f(0.32));
     var chroma: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
-    var display: vec3f = sqrt(mix(film,chroma,0.30-0.22*highlight));
+    var display: vec3f = sqrt(mix(film,chroma,0.24-0.17*highlight));
     return vec4f(clamp(display+vec3f((hashCell(pixel)-0.5)*0.009),vec3f(0.0),vec3f(1.0)),1.0);
 }
 

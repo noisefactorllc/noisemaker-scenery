@@ -28,30 +28,15 @@ fn draw(pixel: vec2f) -> vec4f {
     var row: i32 = i32(pixel.y);
     var lo: vec3f = vec3f(1000.0);
     var hi: vec3f = vec3f(-1000.0);
-    // The upper level groups whole crowns and neighbouring root clusters.
-    // Bound each group by its moving spheres in the same pass as the leaves.
-    if (row >= 172) {
-        var begin: i32 = (row-172)*240;
-        var end: i32 = begin+240;
-        if (row >= 177) {
-            begin = 1200+(row-177)*52;
-            end = min(begin+52,1486);
-        }
-        for (var i: i32 = begin; i < end; i++) {
-            var sphere: vec4f = textureLoad(shapeTex,vec2i(0,i),0);
-            var radius: vec3f = vec3f(sqrt(sphere.w)+0.002);
-            lo = min(lo,sphere.xyz-radius);
-            hi = max(hi,sphere.xyz+radius);
-        }
-        if (pixel.x < 1.0) { return vec4f(lo,0.0); }
-        return vec4f(hi,0.0);
-    }
-
+    // Tighten the parent bounds with the same orientation as each leaf.
     var first: i32 = row*8;
     var count: i32 = 8;
     if (row >= 150) { first = 1200+(row-150)*13; count = 13; }
-    for (var j: i32 = 0; j < 13; j++) {
-        if (j >= count) { break; }
+    if (row >= 172) { first = (row-172)*240; count = 240; }
+    if (row >= 177) { first = 1200+(row-177)*52; count = min(52,1486-first); }
+    // Consecutive fronds share an intermediate bound inside each crown.
+    if (row >= 183) { first = (row-183)*40; count = 40; }
+    for (var j: i32 = 0; j < count; j++) {
         var i: i32 = first+j;
         var center: vec3f = textureLoad(shapeTex,vec2i(0,i),0).xyz;
         var U: vec4f = textureLoad(shapeTex,vec2i(1,i),0);

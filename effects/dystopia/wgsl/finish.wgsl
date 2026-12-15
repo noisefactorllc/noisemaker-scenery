@@ -125,14 +125,18 @@ fn motes(color: vec3f, eye: vec3f, ray: vec3f, dist: f32, phase: f32, pixelSize:
         if (depth < 0.23) { break; }
         if (t >= dist) { continue; }
         var p: vec2f = eye.xy+t*ray.xy;
-        if (p.y < 0.12) { continue; }
+        if (p.y < 0.0) { continue; }
         var pitch: f32 = 0.39+0.095*cos(3.71*k);
         var wave: f32 = 0.41*p.x+0.26*z-phase;
         var curl: f32 = sin(wave)+0.33*sin(2.1*p.y+1.7*wave+1.7*phase);
         var stream: f32 = p.y-2.5-1.25*sin(wave)-0.52*sin(0.72*p.x+phase+0.3*z);
-        var swarm: f32 = exp(-stream*stream*0.85);
+        // Bound the density across the disc before testing its centre.
+        var nearStream: f32 = max(0.0,abs(stream)-0.16);
+        var swarm: f32 = exp(-nearStream*nearStream*0.85);
         var drift: f32 = 32.0*cycle+2.8*uniforms.wind+0.56*sin(phase+k);
-        var grid: vec2f = p/pitch-vec2f(drift+0.52*curl,1.1*curl+0.34*sin(phase*2.0+k));
+        var flow: vec2f = vec2f(0.52,1.1);
+        var offset: vec2f = vec2f(drift,0.34*sin(phase*2.0+k));
+        var grid: vec2f = p/pitch-offset-flow*curl;
         var cell: vec2f = floor(grid);
         var id: vec2f = vec2f(cell.x-32.0*floor(cell.x/32.0),cell.y+137.0*k);
         var seed: f32 = hashCell(id);
@@ -143,33 +147,50 @@ fn motes(color: vec3f, eye: vec3f, ray: vec3f, dist: f32, phase: f32, pixelSize:
         var c: f32 = hashCell(id+vec2f(53.0,45.0));
         var flutter: f32 = phase*3.0+6.2831853*a+k;
         var center: vec2f = vec2f(0.5)+0.39*(vec2f(a,b)-vec2f(0.5))+0.041*vec2f(sin(flutter),cos(flutter));
-        var delta: vec2f = (fract(grid)-center)*pitch;
-        if (dot(delta,delta) > 0.060*pitch*pitch) { continue; }
-        // Convolve the tumbling flake with a thin-lens circle of confusion.
-        // Conserve integrated light as the projected disc spreads out.
-        var size: f32 = pitch*(0.013+0.020*c+0.044*pow(c,12.0));
+        // Apply the curl to the centre only. Invert the displacement along
+        // its fixed direction, then measure distance on the billboard plane.
+        var local: vec2f = fract(grid)-center;
+        if (dot(local,local) > 0.15) { continue; }
+        var anchor: vec2f = (cell+center+offset)*pitch;
+        var shift: vec2f = pitch*flow;
+        var rate: f32 = 0.41*shift.x;
+        var slopes: vec2f = vec2f(rate,2.1*shift.y+1.7*rate);
+        var bend: f32 = curl;
+        for (var j: i32 = 0; j < 2; j++) {
+            var at: vec2f = anchor+shift*bend;
+            var u: f32 = 0.41*at.x+0.26*z-phase;
+            var v: f32 = 2.1*at.y+1.7*u+1.7*phase;
+            var slope: f32 = slopes.x*cos(u)+0.33*slopes.y*cos(v);
+            bend += (sin(u)+0.33*sin(v)-bend)/(1.0-slope);
+        }
+        var mote: vec2f = anchor+shift*bend;
+        var delta: vec2f = p-mote;
+        // Conserve light through defocus. Keep the whole soft rim inside
+        // the cell even where the wind compresses neighbouring centres.
+        var size: f32 = 0.95*pitch*(0.013+0.020*c+0.044*pow(c,12.0));
         var blur: f32 = min(0.17*pitch,0.083*uniforms.aperture*abs(1.0-depth/focalDepth));
         var aa: f32 = max(0.0001,pixelSize*depth*0.71);
-        var spread: f32 = blur*blur+aa*aa;
-        var angle: f32 = 0.55*cos(wave)+0.44*sin(flutter);
-        var axis: vec2f = vec2f(cos(angle),sin(angle));
-        var flakeXY: vec2f = vec2f(dot(delta,axis),dot(delta,vec2f(-axis.y,axis.x)));
-        var body: vec2f = size*vec2f(1.52,0.36+0.36*abs(cos(flutter)));
-        var radii: vec2f = min(vec2f(0.195*pitch),sqrt(body*body+vec2f(spread)));
-        var r: f32 = length(flakeXY/radii);
+        var clearance: vec2f = (vec2f(0.5)-abs(center-vec2f(0.5)))/(vec2f(1.0)+0.95*shift);
+        var limit: f32 = min(0.195,0.8*min(clearance.x,clearance.y))*pitch;
+        var radius: f32 = min(limit,sqrt(size*size+blur*blur+aa*aa));
+        var r: f32 = length(delta)/radius;
         if (r >= 1.25) { continue; }
+        var heading: f32 = 0.41*mote.x+0.26*z-phase;
+        var band: f32 = mote.y-2.5-1.25*sin(heading)-0.52*sin(0.72*mote.x+phase+0.3*z);
+        coverage = uniforms.particles*(0.064+0.88*exp(-band*band*0.85));
         // Out-of-focus embers develop the bright rim of an aperture disc.
         var defocus: f32 = smoothstep(0.4,2.7,blur/max(0.0001,size+aa));
         var rim: f32 = exp(-46.0*(r-0.80)*(r-0.80));
         var profile: f32 = mix(1.0-smoothstep(0.52,1.24,r),(0.72+0.38*rim)*(1.0-smoothstep(0.84,1.02,r)),defocus);
-        var alpha: f32 = profile*body.x*body.y/(radii.x*radii.y);
+        var alpha: f32 = profile*size*size/(radius*radius);
         alpha *= smoothstep(0.23,0.95,depth)*smoothstep(0.0,0.35,dist-t);
-        alpha *= smoothstep(-0.02,0.02,coverage-seed)*smoothstep(0.12,0.7,p.y);
+        alpha *= smoothstep(-0.02,0.02,coverage-seed)*smoothstep(0.12,0.7,mote.y);
         var ember: f32 = smoothstep(0.53,0.71,hashCell(id+vec2f(11.0,61.0)));
-        var flash: f32 = 0.27+pow(abs(sin(flutter+wave)),8.0);
+        var flash: f32 = 0.27+pow(abs(sin(flutter+heading)),8.0);
         // Backlit flakes brighten as they leave the shadow of a monument.
-        var sun: f32 = visibility(vec3f(p,z),solar,originX);
-        var scatter: f32 = 1.0/(1.0+8.0*dot(ray.xy/ray.z-solar,ray.xy/ray.z-solar));
+        var sun: f32 = visibility(vec3f(mote,z),solar,originX);
+        var toSun: vec2f = (mote-eye.xy)/depth-solar;
+        var scatter: f32 = 1.0/(1.0+8.0*dot(toSun,toSun));
         var light: vec3f = vec3f(0.008,0.004,0.006)+ember*flash*vec3f(16.0,3.2,0.34)*(0.19+sun*(0.81+1.1*scatter));
         result = mix(result,light,min(0.94,alpha));
     }
@@ -206,9 +227,9 @@ fn draw(pixel: vec2f) -> vec4f {
     var col: vec3f = direct*(0.84+1.15*glint)+spill*veil;
     var lum: f32 = dot(col,weights);
     col = mix(col,lum*vec3f(0.74,0.91,1.0),uniforms.ash);
-    col = max(vec3f(0.0),col-vec3f(0.024,0.007,0.003));
+    col = max(vec3f(0.0),col-vec3f(0.017,0.005,0.0025));
     // Compress the solar disc as a whole to keep the cloud bands visible.
-    var light: vec3f = col*vec3f(1.03,0.85,0.52)/(1.0+0.058*lum);
+    var light: vec3f = col*vec3f(1.02,0.842,0.57)/(1.0+0.058*lum);
 
     // Retain amber in the dust and ease the hottest light toward ivory.
     var peak: f32 = max(light.r,max(light.g,light.b));
@@ -217,11 +238,11 @@ fn draw(pixel: vec2f) -> vec4f {
     var x: vec3f = mix(light,vec3f(y),0.071*highlight);
     var film: vec3f = x*(x+vec3f(0.092))/(x*(x+vec3f(0.52))+vec3f(0.38));
     var chroma: vec3f = light*((peak+0.092)/(peak*(peak+0.52)+0.38));
-    var black: vec3f = vec3f(0.01,0.018,0.04);
+    var black: vec3f = vec3f(0.009,0.013,0.026);
     var display: vec3f = mix(black,vec3f(1.0),sqrt(mix(film,chroma,0.085*(1.0-highlight))));
     var seed: f32 = hashCell(floor(pixel));
     var grain: f32 = 0.5*sin(6.28318530718*seed+phase*23.0);
-    return vec4f(clamp(display+vec3f(grain*0.019),vec3f(0.0),vec3f(1.0)),1.0);
+    return vec4f(clamp(display+vec3f(grain*0.013),vec3f(0.0),vec3f(1.0)),1.0);
 }
 
 @fragment

@@ -71,5 +71,8 @@ void main() {
     vec2 orbit = vec2(cos(phase),sin(phase));
     vec2 p = uv*vec2(24.0,16.0)-vec2(10.0,3.0);
     float billow = strata(p+0.35*vec2(noise2(p*2.1+orbit*0.2),noise2(p*1.7)));
-    fragColor = vec4(basin(groundPoint),billow,0.0,1.0);
+    // Cache finer shear in the same volume slice as the broad dust banks.
+    vec2 streak = p*vec2(1.9,5.8)+vec2(0.73,1.37)*(billow-0.5)+orbit*0.56;
+    float gust = noise2(streak)+0.44*noise2(2.47*streak+orbit);
+    fragColor = vec4(basin(groundPoint),billow,gust,1.0);
 }

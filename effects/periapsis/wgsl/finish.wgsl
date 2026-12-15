@@ -75,7 +75,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var veil: vec3f = uniforms.halo*optics(uv);
     var lum: f32 = intensity(direct);
     var isolation: f32 = lum/(lum+0.13+2.7*intensity(veil));
-    var col: vec3f = direct*(1.04+0.52*isolation)+veil*0.86;
+    var col: vec3f = direct*(1.04+0.68*isolation)+veil*0.74;
     var off: vec2f = uv-vec2f(0.5);
     col *= vec3f(1.04,1.01,0.98)*(1.0-0.91*dot(off,off));
     col = max(vec3f(0.0),col-vec3f(0.0028));

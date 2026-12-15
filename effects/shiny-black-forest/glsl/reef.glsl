@@ -23,7 +23,6 @@ uniform float trailIntensity;
 uniform highp sampler2D shapeTex;
 uniform highp sampler2D bedTex;
 uniform highp sampler2D boundsTex;
-uniform highp sampler2D orbitTex;
 out vec4 fragColor;
 
 float hashCell(vec2 p) {
@@ -58,120 +57,6 @@ vec3 camera(float phase) {
 
 vec3 sight(vec2 uv, float phase) {
     return normalize(vec3(uv.x+0.105*sin(phase),uv.y+0.062-0.11*altitude,1.08));
-}
-// The eddies control where sparks appear. Only their centres move with the
-// current. Measure the light in an orthonormal plane so every head stays round.
-vec4 streamField(vec2 p, float k, float period, float phase) {
-    float offsetX = 9.3*k+2.0*sin(phase+1.8*k)+2.5*current;
-    float offsetY = 4.2+1.9*sin(k*2.7+phase);
-    vec2 eddy = vec2(period*(fract((p.x-offsetX)/period+0.5)-0.5),p.y-offsetY);
-    float twist = 1.0-smoothstep(0.0,0.46*period,length(eddy));
-    float turn = (2.8+2.1*current+1.1*sin(phase+2.0*k))*cos(3.14*k);
-    vec2 q = p+spin(eddy,turn*twist*twist)-eddy;
-    float u = 6.28318530718*(q.x-1.7*current)/period-phase+2.4*k;
-    float path = q.y-4.1-1.8*sin(u)-0.76*sin(2.0*u+0.9*k+phase)-1.35*cos(2.9*k);
-    float filament = path+0.16*sin(6.0*u+phase)+0.08*sin(11.0*u-phase);
-    return vec4(exp(-1.9*path*path),exp(-49.0*filament*filament),
-                0.19*k+0.23*sin(u)+0.13*cos(phase+k)+0.08*path,u);
-}
-
-float flowAngle(float k, float phase) {
-    return 0.26*sin(phase+1.9*k)+0.11*sin(2.0*phase+k);
-}
-
-vec2 transport(float k, float phase) {
-    return vec2(phase*10.18591635788,3.1*sin(2.0*phase+k)+1.6*cos(phase+2.7*k));
-}
-
-
-// A row can slide past its neighbours. Its constant offset breaks vertical
-// alignment even at the turning points of the current.
-float drift(float row, float k, float phase) {
-    float r = hashCell(vec2(row,113.0+k));
-    return 17.0*r+1.55*sin(2.0*phase+6.2831853*r);
-}
-
-vec2 orbitAt(vec2 id, float age) {
-    float sampleTime = age*62.5;
-    float row = id.y-128.0*floor(id.y/128.0);
-    float band = floor(sampleTime);
-    float bandRow = floor(band*0.5);
-    ivec2 ij = ivec2(vec2(id.x+64.0*(band-2.0*bandRow),row+128.0*bandRow));
-    vec4 pair = texelFetch(orbitTex,ij,0);
-    return mix(pair.xy,pair.zw,fract(sampleTime));
-}
-
-vec2 sparkId(float column, float row, float k) {
-    return vec2(column-64.0*floor(column/64.0),row+193.0*k);
-}
-
-vec3 plankton(vec3 color, vec3 eye, vec3 ray, float dist, float phase, float px) {
-    vec3 result = color;
-    if (spores <= 0.0 || ray.z <= 0.001) { return result; }
-    float focal = 0.72+23.0*focus*focus;
-    for (int i = 0; i < 5; i++) {
-        float k = float(i);
-        if (i > 0) { k = 2.0*k-1.0; }
-        float z = 6.0-1.73*(k-3.0)+0.77*max(3.0-k,0.0)*max(3.0-k,0.0);
-        float depth = z-eye.z;
-        float t = depth/ray.z;
-        if (depth < 0.22 || t >= dist) { continue; }
-        vec2 p = eye.xy+t*ray.xy;
-        float fade = smoothstep(0.22,0.95,depth)*smoothstep(0.0,0.44,dist-t);
-        fade *= smoothstep(0.0,0.68,p.y)*(1.0-smoothstep(10.0,17.0,p.y));
-        if (fade < 0.001) { continue; }
-        float pitch = 0.29+0.08*sin(k*4.7);
-        float period = pitch*64.0;
-        vec4 mist = streamField(p,k,period,phase);
-        float pulse = 0.52+0.48*sin(3.0*mist.w-phase+0.7*k);
-        result += spectrum(mist.z)*(0.002*mist.x+0.012*mist.y)*pulse*spores*fade*smoothstep(1.0,6.0,depth);
-
-        // Search the neighbouring orbits in the moving current.
-        vec2 pivot = vec2(0.0,4.1);
-        float angle = flowAngle(k,phase);
-        vec2 shift = transport(k,phase);
-        vec2 grid = spin(p-pivot,-angle)/pitch-shift;
-        for (int y = 0; y < 2; y++) {
-            float row = floor(grid.y)+float(y);
-            float slide = drift(row,k,phase);
-            for (int x = 0; x < 2; x++) {
-                float column = floor(grid.x-slide)+float(x);
-                vec2 id = sparkId(column,row,k);
-                float seed = hashCell(id);
-                if (seed > spores*1.085+0.055) { continue; }
-                vec2 center = vec2(column+slide,row)+orbitAt(id,0.0);
-                vec2 head = center+shift;
-                vec2 delta = grid-center;
-                float rr = dot(delta,delta);
-                if (rr > 0.105) { continue; }
-                vec4 field = streamField(pivot+pitch*spin(head,angle),k,period,phase);
-                float density = spores*(0.045+0.65*field.x+0.39*field.y);
-                float visibility = fade*smoothstep(-0.055,0.055,density-seed);
-                if (visibility < 0.001) { continue; }
-
-                // Circular Gaussian core and a softer concentric halo. Defocus spreads
-                // the same light over a larger disc, with a pixel footprint for distant sparks.
-                float a = hashCell(id+vec2(7.0,39.0));
-                float b = hashCell(id+vec2(61.0,11.0));
-                float c = hashCell(id+vec2(19.0,83.0));
-                float beat = 3.0*phase+6.28318530718*a+1.6*k;
-                float size = 0.012+0.014*c+0.023*pow(c,9.0);
-                float blur = min(0.052,0.040*abs(1.0-depth/focal));
-                float aa = min(0.055,0.82*px*depth/pitch);
-                float width2 = size*size+blur*blur+aa*aa;
-                float radius2 = rr/width2;
-                float core = exp(-1.65*radius2);
-                float haloLight = exp(-0.24*radius2)*(1.0-smoothstep(0.035,0.095,rr));
-
-                float flicker = 0.5+0.5*cos(beat+2.0*sin(field.w));
-                vec3 pigment = spectrum(field.z+0.24*(b-0.5));
-                float energy = visibility*size*size/width2*(3.2+7.0*flicker*flicker);
-                vec3 spark = (pigment+vec3(0.76))*core+pigment*0.21*haloLight;
-                result = result*(1.0-0.52*visibility*core)+spark*energy;
-            }
-        }
-    }
-    return result;
 }
 // A black crystal is the intersection of four pairs of diagonal planes.
 // Defer the optical work until the nearest facet is known.
@@ -216,20 +101,26 @@ bool intersectsBranch(vec3 eye, vec3 inv, float limit, int row) {
 Hit garden(vec3 eye, vec3 ray, float limit) {
     Hit best = Hit(limit,-1);
     vec3 inv = vec3(1.0)/(ray+vec3(0.00000001));
-    for (int i = 0; i < 5; i++) {
-        if (!intersectsBranch(eye,inv,best.t,172+i)) { continue; }
-        for (int j = 0; j < 30; j++) {
-            int row = i*30+j;
-            if (!intersectsBranch(eye,inv,best.t,row)) { continue; }
-            for (int m = 0; m < 8; m++) { best = crystal(best,eye,ray,row*8+m); }
-        }
-    }
+    // Near root clusters can mask most of a crown. Resolve them first
+    // so the remaining bounds tests can reject the occluded branches.
     for (int group = 0; group < 6; group++) {
         if (!intersectsBranch(eye,inv,best.t,177+group)) { continue; }
         int last = min(group*4+4,22);
         for (int i = group*4; i < last; i++) {
             if (!intersectsBranch(eye,inv,best.t,150+i)) { continue; }
             for (int j = 0; j < 13; j++) { best = crystal(best,eye,ray,1200+i*13+j); }
+        }
+    }
+    for (int i = 0; i < 5; i++) {
+        if (!intersectsBranch(eye,inv,best.t,172+i)) { continue; }
+        for (int j = 0; j < 6; j++) {
+            int branch = i*6+j;
+            if (!intersectsBranch(eye,inv,best.t,183+branch)) { continue; }
+            for (int leaf = 0; leaf < 5; leaf++) {
+                int row = branch*5+leaf;
+                if (!intersectsBranch(eye,inv,best.t,row)) { continue; }
+                for (int m = 0; m < 8; m++) { best = crystal(best,eye,ray,row*8+m); }
+            }
         }
     }
     return best;
@@ -248,7 +139,11 @@ vec3 studio(vec3 r, float phase, float spread) {
     float soft = exp(-9.0*abs(band-0.54));
     float strip = stripLight(band-0.54,0.00465,spread)+0.62*stripLight(band-0.59,0.00313,spread);
     float blade = stripLight(az+0.21,0.0082,spread)*smoothstep(-0.3,0.5,r.y);
-    return vec3(0.61,0.76,1.0)*(0.047*soft+4.6*strip+5.8*blade)
+    // A broad, shaded source gives the facets a silver shoulder between glints.
+    float panel = smoothstep(0.08,0.14+spread,band)*(1.0-smoothstep(0.14,0.47,band));
+    float ribs = 0.67+0.33*cos(33.0*az)/(1.0+360.0*spread*spread);
+    vec3 pearl = vec3(0.46,0.67,0.98)*panel*ribs*(0.074+0.14*smoothstep(-0.38,0.1,az));
+    return pearl+vec3(0.61,0.76,1.0)*(0.043*soft+4.6*strip+5.8*blade)
         +spectrum(0.36+0.19*r.x)*(0.11*stripLight(r.y+0.32,0.0256,spread)+2.1*stripLight(az-0.53,0.00658,spread));
 }
 
@@ -274,7 +169,7 @@ vec3 reflectedBed(vec3 p, vec3 r, vec2 origin, float phase) {
 // Follow the refracted ray to its first exit plane in the same octahedron.
 // Its optical thickness sets absorption. The back facet returns a second,
 // colour-separated image of the light strips when it reaches the critical angle.
-vec3 glass(Hit hit, vec3 ray, vec3 p, float phase, float footprint) {
+vec3 glass(Hit hit, vec3 ray, vec3 p, float phase, float footprint, bool secondary) {
     vec3 delta = p-texelFetch(shapeTex,ivec2(0,hit.index),0).xyz;
     vec4 U = texelFetch(shapeTex,ivec2(1,hit.index),0);
     vec4 V = texelFetch(shapeTex,ivec2(2,hit.index),0);
@@ -298,10 +193,16 @@ vec3 glass(Hit hit, vec3 ray, vec3 p, float phase, float footprint) {
     float spread = 0.105*shoulder*footprint/bevel+0.015*min(1.0,footprint/W.w);
     vec3 environment = studio(r,phase,spread)+reflectedBed(p,r,origin,phase);
     vec3 col = vec3(0.001,0.001,0.003)+environment*(0.22+gloss*(0.72+2.1*fresnel));
-    col += tint*(0.062*fresnel+power*(0.164+3.09*pulse*pulse)*line);
+    float rimLight = 0.42+0.58*smoothstep(-0.7,0.82,r.y-r.x*0.54);
+    vec3 coat = vec3(0.82)+0.18*cos(vec3(17.1,20.3,24.5)*(0.8+0.2*U.w-0.32*cosine));
+    col *= mix(vec3(1.0),coat,fresnel);
+    col += tint*(0.033*fresnel+power*(0.134+2.54*pulse*pulse)*line*rimLight);
     float lobe = 1.0+145.0*spread*spread;
     col += vec3(0.37,0.72,1.0)*pow(max(0.0,dot(r,normalize(vec3(-0.3,0.72,-0.6)))),145.0/lobe)*6.0*gloss/lobe;
 
+    // The floor's broadened cone only resolves the outer bevel and the
+    // area lights. Reserve internal reflection for the primary image.
+    if (secondary) { return col+0.018*tint*power; }
     vec3 inside = refract(ray,n,0.641);
     vec3 d = vec3(dot(inside,U.xyz),dot(inside,V.xyz),dot(inside,W.xyz));
     vec4 planes = diagonals(d);
@@ -323,8 +224,38 @@ vec3 glass(Hit hit, vec3 ray, vec3 p, float phase, float footprint) {
     float innerWidth = max(0.019,width/W.w);
     float filament = exp(-internalEdge/innerWidth)*min(1.0,0.034/innerWidth);
     vec3 light = gloss*glint*(1.05+1.8*critical)+power*tint*(0.018+1.59*filament);
-    vec3 continuation = mix(inside,bounce,critical);
-    light += 1.56*reflectedBed(p+inside*lengthInGlass,continuation,origin,phase);
+    // At the exit, trace transmitted light and the internal return separately.
+    // A ray cannot transmit above the critical angle.
+    vec3 exitPos = p+inside*lengthInGlass;
+    vec3 through = refract(inside,-back,1.56);
+    float transmission = smoothstep(0.768,0.806,dot(inside,back));
+    if (transmission > 0.0) {
+        light += transmission*(1.64*reflectedBed(exitPos,through,origin,phase)
+                 +0.48*gloss*studio(through,phase,spread+0.012));
+    }
+    if (critical > 0.0) {
+        light += 1.23*critical*reflectedBed(exitPos,bounce,origin,phase);
+    }
+
+    // Intersect a buried cleavage plane in the growing crystal's own frame.
+    // The plane slides behind the polished face as the viewpoint changes.
+    vec3 axis = vec3(0.74,0.39+U.w*0.15,-0.58);
+    float rate = dot(d,axis);
+    float path = (0.29*U.w-0.145-dot(q,axis))*rate/(rate*rate+0.00001);
+    float cone = footprint/max(W.w,0.001);
+    if (path > 0.0 && path < lengthInGlass && cone < 0.22) {
+        vec3 layer = q+path*d;
+        float vein = layer.x*0.84+layer.y*1.91+layer.z*0.44;
+        float fibre = layer.z-0.46*layer.x;
+        float scale = cone*(1.0+0.38/max(0.09,abs(rate)*W.w));
+        float growth = noise2(vec2(fibre*5.2,vein*11.0)+U.w*38.0);
+        float streak = abs(fract(vein*3.8+0.23*growth+U.w)-0.5);
+        float needle = stripLight(streak,0.027,1.9*scale);
+        float cut = smoothstep(0.0,footprint,min(path,lengthInGlass-path));
+        float density = cut*(1.0-smoothstep(0.04,0.22,cone))*smoothstep(0.35,0.76,growth);
+        vec3 inclusion = mix(tint,vec3(0.57,0.88,1.0),smoothstep(-0.32,0.51,fibre));
+        light += inclusion*power*density*(0.23+3.41*needle)*(0.47+pulse);
+    }
     col += (1.0-fresnel)*throughput*light;
     return col;
 }
@@ -392,10 +323,14 @@ vec3 underglow(vec3 eye, vec3 ray, float dist, float phase) {
         vec2 xy = (p.xz-origin)*12.0+vec2(255.5,-0.5);
         ivec2 i = clamp(ivec2(floor(xy)),ivec2(0),ivec2(510));
         vec2 q = fract(xy);
-        vec2 a = mix(texelFetch(bedTex,i,0).rg,texelFetch(bedTex,i+ivec2(1,0),0).rg,q.x);
-        vec2 b = mix(texelFetch(bedTex,i+ivec2(0,1),0).rg,texelFetch(bedTex,i+ivec2(1,1),0).rg,q.x);
-        vec2 field = mix(a,b,q.y);
-        energy += f*field.y*exp(-2.4*max(0.0,p.y-field.x))*(1.0-smoothstep(215.0,253.0,abs(xy.x-256.0)));
+        vec4 a = mix(texelFetch(bedTex,i,0),texelFetch(bedTex,i+ivec2(1,0),0),q.x);
+        vec4 b = mix(texelFetch(bedTex,i+ivec2(0,1),0),texelFetch(bedTex,i+ivec2(1,1),0),q.x);
+        vec4 field = mix(a,b,q.y);
+        float height = max(0.0,p.y-field.x);
+        float beam = field.z*exp(-(0.92+0.66*field.w)*height);
+        float mist = field.y*exp(-2.86*height);
+        float border = max(abs(xy.x-256.0),abs(xy.y-256.0));
+        energy += f*(0.74*mist+0.31*beam)*(1.0-smoothstep(215.0,253.0,border));
     }
     vec3 endPoint = eye+ray*dist;
     return spectrum(0.48+0.29*sin(endPoint.x*0.21+phase))*energy*power*0.52*(1.0-smoothstep(26.0,40.0,dist));
@@ -562,7 +497,7 @@ vec4 scene(vec2 uv, float px) {
         col += starGraph(sky+offset/315.0,1.0,phase,px/1.08);
     }
     if (hit.t < 160.0 && hit.t <= plane) {
-        col = glass(hit,ray,eye+dist*ray,phase,px*dist);
+        col = glass(hit,ray,eye+dist*ray,phase,px*dist,false);
         col = mix(col,air*(0.39+haze),1.0-exp(-0.00013*dist*dist));
     } else if (plane < 160.0) {
         vec3 p = eye+plane*ray;
@@ -575,21 +510,30 @@ vec4 scene(vec2 uv, float px) {
         float lift = 0.5+0.5*sin(phase*2.0+tile.w*19.0);
         // A narrow polished lip catches a second reflection outside the hot seam.
         float rim = exp(-abs(tile.z-width-0.012)*49.0);
-        float slope = 0.12+0.37*lift+0.41*rim;
-        vec2 tilt = tile.xy*slope+0.09*vec2(sin(tile.w*91.0+phase),cos(tile.w*67.0-phase));
+        // Centre the polished bevel on the height field's actual break.
+        // In the interior of each plate the mirror settles onto its flat face.
+        float bevelEnd = (0.13+0.23*lift)/(0.36+1.8*lift);
+        float roll = 1.0-smoothstep(bevelEnd-0.065-aa,bevelEnd+0.065+aa,tile.z);
+        float slope = (0.16+0.69*lift)*roll+0.35*rim;
+        vec2 tilt = tile.xy*slope+0.064*vec2(sin(tile.w*91.0+phase),cos(tile.w*67.0-phase));
+        float polish = noise2(p.xz*vec2(1.8,8.3)+tile.w*31.0)-0.5;
+        tilt += 0.016*polish*tile.xy;
         vec3 n = normalize(vec3(tilt.x,1.0,tilt.y));
         vec3 r = reflect(ray,n);
         float fresnel = pow(1.0-clamp(-dot(n,ray),0.0,1.0),5.0);
-        float reflectance = gloss*(0.14+0.46*fresnel);
+        float reflectance = gloss*(0.22+0.56*fresnel)*(1.0-0.19*roll);
         vec3 tint = spectrum(0.42+0.29*sin(p.x*0.21+phase)+0.12*tile.w);
-        vec3 reflected = studio(r,phase,min(0.08,0.23*aa));
-        if (r.y > 0.02 && plane < 34.0) {
+        // Widen the secondary ray cone where a pixel straddles the bevel.
+        float roughness = (0.16+3.2*roll*(1.0-roll)+1.72*rim)*aa;
+        vec3 reflected = studio(r,phase,min(0.17,roughness));
+        if (r.y > 0.02 && plane < 34.0 && roughness < 0.15 && gloss > 0.0) {
             vec3 origin = p+0.04*r;
             Hit mirror = garden(origin,r,48.0);
             if (mirror.index >= 0) {
-                float footprint = (plane+mirror.t)*px;
-                vec3 reflection = glass(mirror,r,origin+r*mirror.t,phase,footprint);
-                reflected = mix(reflected,reflection,1.0-smoothstep(23.0,34.0,plane));
+                float footprint = (plane+mirror.t)*px+min(0.18,roughness*mirror.t*0.18);
+                vec3 reflection = glass(mirror,r,origin+r*mirror.t,phase,footprint,true);
+                float visibility = (1.0-smoothstep(23.0,34.0,plane))*(1.0-smoothstep(0.045,0.15,roughness))/(1.0+22.0*roughness);
+                reflected = mix(reflected,reflection,visibility);
             }
         }
         // Attenuate the light leaking through the ground beneath each rooted cluster.
@@ -604,7 +548,10 @@ vec4 scene(vec2 uv, float px) {
             if (k < 22.0) { contact += exp(-6.0*dot(offset,offset)); }
         }
         float opening = 1.0-0.85*min(1.0,contact);
-        col = reflected*reflectance+tint*(light+0.12*rim*wave)*power*opening;
+        float bevelLight = roll*wave*(0.023+0.052*polish);
+        float caustic = stripLight(tile.z-bevelEnd,0.006,0.75*aa)*wave*wave;
+        col = reflected*reflectance*(0.53+0.47*opening)
+            +tint*(light+0.11*rim*wave+bevelLight+0.51*caustic)*power*opening;
         col += air*0.32*pow(1.0+ray.y,4.0);
         col = mix(col,air,1.0-exp(-0.00071*plane*plane));
     }
@@ -612,7 +559,7 @@ vec4 scene(vec2 uv, float px) {
     vec4 ranges = skyline(col,dist,eye,ray,phase,px);
     col = ranges.rgb;
     dist = ranges.a;
-    return vec4(plankton(col,eye,ray,dist,phase,px),dist);
+    return vec4(col,dist);
 }
 
 vec4 draw(vec2 pixel) {

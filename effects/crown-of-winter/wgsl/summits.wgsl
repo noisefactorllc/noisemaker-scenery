@@ -62,7 +62,8 @@ fn atmosphere(uv: vec2f) -> vec4f {
 }
 
 fn night(p: vec2f, uv: vec2f) -> vec3f {
-    var sky: vec3f = atmosphere(uv).rgb;
+    var sky: vec3f = mix(vec3f(0.10,0.30,0.43),vec3f(0.004,0.01,0.058),smoothstep(0.0,0.54,p.y));
+    let air: vec3f = atmosphere(uv).rgb;
     var starPos: vec2f = (p+vec2f(0.08*(uniforms.travel-0.5),0.0))*126.0;
     var cell: vec2f = floor(starPos);
     var h: f32 = hashCell(cell);
@@ -70,7 +71,7 @@ fn night(p: vec2f, uv: vec2f) -> vec3f {
     var b: f32 = 0.75+0.25*sin(h*412.0+phaseAngle()*3.0);
     var bright: f32 = smoothstep(0.85,1.0,h);
     var d2: f32 = dot(delta,delta);
-    var starlight: f32 = 1.0/(1.0+0.92*sky.g);
+    var starlight: f32 = 1.0/(1.0+0.92*(sky.g+air.g));
     var disc: f32 = (1.37+0.91*h)*exp(-72.0*d2);
     var spectral: vec3f = mix(vec3f(0.52,0.80,1.0),vec3f(1.0,0.73,0.44),hashCell(cell+vec2f(7.0,14.0)));
     sky += spectral*b*bright*bright*starlight*disc;
@@ -117,10 +118,10 @@ fn night(p: vec2f, uv: vec2f) -> vec3f {
         var earthshine: vec3f = vec3f(0.025,0.094,0.172)*max(0.04,mineral+0.38*rimLight);
         var lunar: vec3f = earthshine+vec3f(2.92,3.02,2.61)*sqrt(day)*mineral;
         lunar += vec3f(0.34,0.54,0.64)*exp(-8.0*normal.z);
-        // Keep a fraction of the foreground veil across the shadowed face.
-        lunar += 0.066*atmosphere(uv).rgb;
         sky = mix(lunar,sky,smoothstep(0.058,0.061,r));
     }
+    // Only the background and stars are occulted by the moon.
+    sky += air;
     // A brief meteor shower. The luminous head travels down the same
     // path as its fading wake. Each event dies before its phase wraps.
     if (p.y>0.25) {

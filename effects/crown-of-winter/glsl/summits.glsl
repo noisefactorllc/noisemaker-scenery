@@ -63,7 +63,8 @@ vec4 atmosphere(vec2 uv) {
 }
 
 vec3 night(vec2 p, vec2 uv) {
-    vec3 sky = atmosphere(uv).rgb;
+    vec3 sky = mix(vec3(0.10,0.30,0.43),vec3(0.004,0.01,0.058),smoothstep(0.0,0.54,p.y));
+    vec3 air = atmosphere(uv).rgb;
     vec2 starPos = (p+vec2(0.08*(travel-0.5),0.0))*126.0;
     vec2 cell = floor(starPos);
     float h = hashCell(cell);
@@ -71,7 +72,7 @@ vec3 night(vec2 p, vec2 uv) {
     float b = 0.75+0.25*sin(h*412.0+phaseAngle()*3.0);
     float bright = smoothstep(0.85,1.0,h);
     float d2 = dot(delta,delta);
-    float starlight = 1.0/(1.0+0.92*sky.g);
+    float starlight = 1.0/(1.0+0.92*(sky.g+air.g));
     float disc = (1.37+0.91*h)*exp(-72.0*d2);
     vec3 spectral = mix(vec3(0.52,0.80,1.0),vec3(1.0,0.73,0.44),hashCell(cell+vec2(7.0,14.0)));
     sky += spectral*b*bright*bright*starlight*disc;
@@ -118,10 +119,10 @@ vec3 night(vec2 p, vec2 uv) {
         vec3 earthshine = vec3(0.025,0.094,0.172)*max(0.04,mineral+0.38*rimLight);
         vec3 lunar = earthshine+vec3(2.92,3.02,2.61)*sqrt(day)*mineral;
         lunar += vec3(0.34,0.54,0.64)*exp(-8.0*normal.z);
-        // Keep a fraction of the foreground veil across the shadowed face.
-        lunar += 0.066*atmosphere(uv).rgb;
         sky = mix(lunar,sky,smoothstep(0.058,0.061,r));
     }
+    // Only the background and stars are occulted by the moon.
+    sky += air;
     // A brief meteor shower. The luminous head travels down the same
     // path as its fading wake. Each event dies before its phase wraps.
     if (p.y>0.25) {

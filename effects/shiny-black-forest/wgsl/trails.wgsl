@@ -56,118 +56,88 @@ fn camera(phase: f32) -> vec3f {
 fn sight(uv: vec2f, phase: f32) -> vec3f {
     return normalize(vec3f(uv.x+0.105*sin(phase),uv.y+0.062-0.11*uniforms.altitude,1.08));
 }
-// The eddies control where sparks appear. Only their centres move with the
-// current. Measure the light in an orthonormal plane so every head stays round.
-fn streamField(p: vec2f, k: f32, period: f32, phase: f32) -> vec4f {
+
+fn streamPeriod(k: f32) -> f32 {
+    return 64.0*(0.29+0.08*sin(k*4.7));
+}
+
+fn advance(phase: f32) -> f32 {
+    return 176.0*fract(3.0*phase/6.28318530718);
+}
+
+// Undo the filament rotation. The radius times the angular derivative
+// bounds the extra search width caused by shear around a tight bend.
+fn bandSpace(p: vec2f, k: f32, period: f32, phase: f32) -> vec3f {
     var offsetX: f32 = 9.3*k+2.0*sin(phase+1.8*k)+2.5*uniforms.current;
     var offsetY: f32 = 4.2+1.9*sin(k*2.7+phase);
     var eddy: vec2f = vec2f(period*(fract((p.x-offsetX)/period+0.5)-0.5),p.y-offsetY);
-    var twist: f32 = 1.0-smoothstep(0.0,0.46*period,length(eddy));
+    var r: f32 = min(1.0,length(eddy)/(0.46*period));
+    var twist: f32 = 1.0-smoothstep(0.0,1.0,r);
     var turn: f32 = (2.8+2.1*uniforms.current+1.1*sin(phase+2.0*k))*cos(3.14*k);
-    var q: vec2f = p+spin(eddy,turn*twist*twist)-eddy;
+    var shear: f32 = 12.0*r*r*(1.0-r)*twist;
+    var stretch: f32 = 1.0+abs(turn)*(shear+0.05);
+    return vec3f(p+spin(eddy,turn*twist*twist)-eddy,stretch);
+}
+
+fn bandHeight(u: f32, k: f32, phase: f32) -> f32 {
+    return 4.1+1.8*sin(u)+0.76*sin(2.0*u+0.9*k+phase)+1.35*cos(2.9*k);
+}
+
+// Follow the wake backwards along the same strand, then measure
+// the closest segment in the world plane before depth compositing.
+fn worldTrail(p: vec2f, i: i32, k: f32, pitch: f32, phase: f32, blur: f32, aa: f32) -> vec3f {
+    var period: f32 = streamPeriod(k);
+    var band: vec3f = bandSpace(p,k,period,phase);
+    var q: vec2f = band.xy;
     var u: f32 = 6.28318530718*(q.x-1.7*uniforms.current)/period-phase+2.4*k;
-    var path: f32 = q.y-4.1-1.8*sin(u)-0.76*sin(2.0*u+0.9*k+phase)-1.35*cos(2.9*k);
-    var filament: f32 = path+0.16*sin(6.0*u+phase)+0.08*sin(11.0*u-phase);
-    return vec4f(exp(-1.9*path*path),exp(-49.0*filament*filament),
-                0.19*k+0.23*sin(u)+0.13*cos(phase+k)+0.08*path,u);
-}
-
-fn flowAngle(k: f32, phase: f32) -> f32 {
-    return 0.26*sin(phase+1.9*k)+0.11*sin(2.0*phase+k);
-}
-
-fn transport(k: f32, phase: f32) -> vec2f {
-    return vec2f(phase*10.18591635788,3.1*sin(2.0*phase+k)+1.6*cos(phase+2.7*k));
-}
-
-
-// A row can slide past its neighbours. Its constant offset breaks vertical
-// alignment even at the turning points of the current.
-fn drift(row: f32, k: f32, phase: f32) -> f32 {
-    var r: f32 = hashCell(vec2f(row,113.0+k));
-    return 17.0*r+1.55*sin(2.0*phase+6.2831853*r);
-}
-
-fn orbitAt(id: vec2f, age: f32) -> vec2f {
-    var sampleTime: f32 = age*62.5;
-    var row: f32 = id.y-128.0*floor(id.y/128.0);
-    var band: f32 = floor(sampleTime);
-    var bandRow: f32 = floor(band*0.5);
-    var ij: vec2i = vec2i(vec2f(id.x+64.0*(band-2.0*bandRow),row+128.0*bandRow));
-    var pair: vec4f = textureLoad(orbitTex,ij,0);
-    return mix(pair.xy,pair.zw,fract(sampleTime));
-}
-
-fn sparkId(column: f32, row: f32, k: f32) -> vec2f {
-    return vec2f(column-64.0*floor(column/64.0),row+193.0*k);
-}
-
-// Evaluate past positions on the same world plane as the spark. The viewing
-// ray selects a point once. No previous camera pose or screen image is used.
-fn materialPoint(world: vec2f, k: f32, phase: f32) -> vec2f {
-    return spin(world,-flowAngle(k,phase))-transport(k,phase);
-}
-
-fn worldTrail(p: vec2f, k: f32, pitch: f32, phase: f32, blur: f32, aa: f32) -> vec3f {
-    if (uniforms.trailIntensity <= 0.0) { return vec3f(0.0); }
-    var pivot: vec2f = vec2f(0.0,4.1);
-    var world: vec2f = (p-pivot)/pitch;
-    var start: vec2f = materialPoint(world,k,phase);
+    if (abs(q.y-bandHeight(u,k,phase)) > 1.38) { return vec3f(0.0); }
     var strength: f32 = uniforms.trailIntensity*0.01;
-    // Fit a short quadratic arc in material coordinates. The camera is absent
-    // from this fit. Limit its span by local speed to keep each step inside
-    // the neighbourhood of a single lattice site.
-    var probe: vec2f = materialPoint(world,k,phase-0.016);
-    var speed: f32 = length(probe-start)/0.016;
-    var duration: f32 = min(0.31*strength*strength,3.12*strength/(speed+4.0));
-    var middle: vec2f = materialPoint(world,k,phase-0.5*duration);
-    var last: vec2f = materialPoint(world,k,phase-duration);
-    var bend: vec2f = 2.0*(last+start-2.0*middle);
-    var stepDelta: vec2f = (last-start-bend)/8.0+bend/64.0;
-    var acceleration: vec2f = bend/32.0;
-    var dt: f32 = duration/8.0;
-    // The luminous current modulates the entire local path. Sample it once
-    // per layer, independently of the camera and the number of arc segments.
-    var field: vec4f = streamField(p,k,pitch*64.0,phase);
-    var density: f32 = uniforms.spores*(0.045+0.65*field.x+0.39*field.y);
     var light: vec3f = vec3f(0.0);
-    for (var j: i32 = 0; j < 8; j++) {
-        var now: f32 = phase-f32(j)*dt;
-        var endPoint: vec2f = start+stepDelta;
-        var mid: vec2f = 0.5*(start+endPoint);
-        for (var y: i32 = 0; y < 2; y++) {
-            var row: f32 = floor(mid.y)+f32(y);
-            var slide0: f32 = drift(row,k,now);
-            var slide1: f32 = drift(row,k,now-dt);
-            for (var x: i32 = 0; x < 2; x++) {
-                var column: f32 = floor(mid.x-0.5*(slide0+slide1))+f32(x);
-                var id: vec2f = sparkId(column,row,k);
-                var seed: f32 = hashCell(id);
-                if (seed >= density+0.055) { continue; }
-                var b: f32 = hashCell(id+vec2f(61.0,11.0));
-                var d0: vec2f = start-vec2f(column+slide0,row)-orbitAt(id,f32(j)*dt);
-                var d1: vec2f = endPoint-vec2f(column+slide1,row)-orbitAt(id,f32(j+1)*dt);
-                var segment: vec2f = d1-d0;
-                var f: f32 = clamp(-dot(d0,segment)/max(0.0000001,dot(segment,segment)),0.0,1.0);
-                var delta: vec2f = d0+f*segment;
-                var rr: f32 = dot(delta,delta);
-                if (rr < 0.018+4.0*aa*aa) {
-                    var life: f32 = (f32(j)+f)/8.0;
-                    var fade: f32 = max(0.0,1.0-life);
-                    var visibility: f32 = smoothstep(-0.055,0.055,density-seed);
-                    var c: f32 = hashCell(id+vec2f(19.0,83.0));
-                    var size: f32 = 0.012+0.014*c+0.023*pow(c,9.0);
-                    var width2: f32 = (0.24*size*size+0.29*blur*blur)*(0.24+0.76*fade)+aa*aa;
-                    var line: f32 = exp(-1.4*rr/width2);
-                    // A line spreads its light across one dimension as its footprint widens.
-                    var energy: f32 = sqrt(0.24*size*size*(0.24+0.76*fade)/width2);
-                    var pigment: vec3f = spectrum(field.z+0.24*(b-0.5));
-                    light = max(light,pigment*(2.19*strength*visibility*energy*line*fade*fade));
+    var reach: f32 = 0.15+max(0.33,2.0*aa)*band.z;
+    var grid: f32 = q.x/pitch-advance(phase);
+    var first: i32 = i32(floor(grid-reach));
+    var last: i32 = i32(floor(grid+reach+3.9*strength));
+    for (var column: i32 = first; column <= last; column++) {
+        var tile: i32 = i32(floor(f32(column)/176.0));
+        var slot: i32 = column-176*tile;
+        var point: vec2f = p-vec2f(f32(tile)*period,0.0);
+        for (var lane: i32 = 0; lane < 8; lane++) {
+            var strand: i32 = i*8+lane;
+            var addr: vec2i = vec2i(slot,strand*4);
+            var head: vec4f = textureLoad(orbitTex,addr,0);
+            var visibility: f32 = head.z;
+            if (visibility < 0.001) { continue; }
+            var d0: vec2f = (head.xy-point)/pitch;
+            var best: f32 = 0.018+4.0*aa*aa;
+            var life: f32 = 1.0;
+            for (var j: i32 = 0; j < 3; j++) {
+                var pair: vec4f = textureLoad(orbitTex,addr+vec2i(0,j+1),0);
+                for (var m: i32 = 0; m < 2; m++) {
+                    var d1: vec2f = (mix(pair.xy,pair.zw,f32(m))-point)/pitch;
+                    var segment: vec2f = d1-d0;
+                    var f: f32 = clamp(-dot(d0,segment)/max(0.0000001,dot(segment,segment)),0.0,1.0);
+                    var delta: vec2f = d0+f*segment;
+                    var rr: f32 = dot(delta,delta);
+                    if (rr < best) {
+                        best = rr;
+                        life = (f32(2*j+m)+f)/6.0;
+                    }
+                    d0 = d1;
                 }
             }
+            if (life >= 1.0) { continue; }
+            var id: vec2f = vec2f(f32(slot),f32(strand));
+            var b: f32 = hashCell(id+vec2f(61.0,11.0));
+            var fade: f32 = 1.0-life;
+            var c: f32 = hashCell(id+vec2f(19.0,83.0));
+            var size: f32 = 0.023+0.028*c+0.050*pow(c,9.0);
+            var width2: f32 = (0.24*size*size+0.29*blur*blur)*(0.24+0.76*fade)+aa*aa;
+            var line: f32 = exp(-1.4*best/width2);
+            // A line spreads its light across one dimension as its footprint widens.
+            var energy: f32 = sqrt(0.24*size*size*(0.24+0.76*fade)/width2);
+            var pigment: vec3f = spectrum(head.w+0.18*(b-0.5));
+            light = max(light,pigment*(3.36*strength*visibility*energy*line*fade*fade));
         }
-        start = endPoint;
-        stepDelta += acceleration;
     }
     return light;
 }
@@ -196,10 +166,10 @@ fn draw(uv: vec2f) -> vec4f {
         var fade: f32 = smoothstep(0.22,0.95,depth)*smoothstep(0.0,0.44,dist-t);
         fade *= smoothstep(0.0,0.68,p.y)*(1.0-smoothstep(10.0,17.0,p.y));
         if (fade < 0.001) { continue; }
-        var pitch: f32 = 0.29+0.08*sin(k*4.7);
-        var blur: f32 = min(0.052,0.040*abs(1.0-depth/focal));
+        var pitch: f32 = streamPeriod(k)/176.0;
+        var blur: f32 = min(0.084,0.063*abs(1.0-depth/focal));
         var aa: f32 = 0.84*px*depth/(1.08*pitch);
-        light += fade*worldTrail(p,k,pitch,phase,blur,aa);
+        light += fade*worldTrail(p,i,k,pitch,phase,blur,aa);
     }
     return vec4f(light,dist);
 }

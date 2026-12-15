@@ -76,7 +76,7 @@ vec4 draw(vec2 pixel) {
     vec3 veil = halo*optics(uv);
     float lum = intensity(direct);
     float isolation = lum/(lum+0.13+2.7*intensity(veil));
-    vec3 col = direct*(1.04+0.52*isolation)+veil*0.86;
+    vec3 col = direct*(1.04+0.68*isolation)+veil*0.74;
     vec2 off = uv-vec2(0.5);
     col *= vec3(1.04,1.01,0.98)*(1.0-0.91*dot(off,off));
     col = max(vec3(0.0),col-vec3(0.0028));
