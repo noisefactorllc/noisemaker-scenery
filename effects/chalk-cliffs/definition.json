@@ -1,0 +1,123 @@
+{
+  "name": "Chalk Cliffs",
+  "func": "chalkCliffs",
+  "description": "Soar along golden-hour Normandy white chalk cliffs striped with dark flint seams, emerald clifftop turf, carved sea arches, and turquoise Atlantic surf.",
+  "tags": [
+    "landscape",
+    "coast",
+    "ocean",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "drift": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "drift"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.52,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "surf": {
+      "type": "float",
+      "default": 0.66,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "surf"
+    },
+    "sunlight": {
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sunlight"
+    },
+    "chalk": {
+      "type": "float",
+      "default": 0.62,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "chalk"
+    },
+    "turf": {
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "turf"
+    },
+    "warmth": {
+      "type": "float",
+      "default": 0.56,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "warmth"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet coastGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet cliffDrift = osc(type: oscKind.sine, min: 0.36, max: 0.64, speed: 1, offset: 0.16)\nlet atlanticSurf = osc(type: oscKind.sine, min: 0.52, max: 0.78, speed: 2, offset: 0.28)\nlet goldenHour = osc(type: oscKind.sine, min: 0.58, max: 0.78, speed: 1, offset: 0.52)\n\nchalkCliffs(\n  travel: coastGlide,\n  drift: cliffDrift,\n  altitude: 0.52,\n  surf: atlanticSurf,\n  sunlight: goldenHour,\n  chalk: 0.62,\n  turf: 0.65,\n  warmth: 0.56\n)\n  .subchain(name: \"optics\", id: \"chcl\") {\n    .fxaa(strength: 0.55, sharpness: 1.04)\n    .bloom(threshold: 0.78, softKnee: 0.16, radius: 16, intensity: 0.11, taps: 13)\n    .grade(vibrance: 0.09, vignetteAmount: 0.16, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": { "slot": 0, "components": "xy" },
+    "time": { "slot": 0, "components": "z" },
+    "travel": { "slot": 0, "components": "w" },
+    "drift": { "slot": 1, "components": "x" },
+    "altitude": { "slot": 1, "components": "y" },
+    "surf": { "slot": 1, "components": "z" },
+    "sunlight": { "slot": 1, "components": "w" },
+    "chalk": { "slot": 2, "components": "x" },
+    "turf": { "slot": 2, "components": "y" },
+    "warmth": { "slot": 2, "components": "z" }
+  },
+  "textures": {
+    "_world": {
+      "width": { "scale": 0.78 },
+      "height": { "scale": 0.78 },
+      "format": "rgba16f"
+    },
+    "_glow": {
+      "width": { "scale": 0.375 },
+      "height": { "scale": 0.375 },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {},
+      "outputs": { "color": "_world" }
+    },
+    {
+      "name": "glow",
+      "program": "glow",
+      "inputs": { "worldTex": "_world" },
+      "outputs": { "color": "_glow" }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
+      "outputs": { "color": "outputTex" }
+    }
+  ]
+}
