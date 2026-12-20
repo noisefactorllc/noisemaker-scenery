@@ -51,8 +51,8 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 // Store the local frame and the surface key once per solid.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/22.0);
-    var j: f32 = floor(pixel.y)-g*22.0;
+    var g: f32 = floor(pixel.y/32.0);
+    var j: f32 = floor(pixel.y)-g*32.0;
     var seed: f32 = hashCell(vec2f(g,17.0));
     var a: f32 = hashCell(vec2f(g,j));
     var b: f32 = hashCell(vec2f(g,j+23.0));
@@ -60,23 +60,22 @@ fn draw(pixel: vec2f) -> vec4f {
     var side: f32 = 1.0-4.0*fract(g*0.5);
     var key: f32 = a;
 
-    var row: f32 = floor(g*0.5);
-    var angle: f32 = j*2.39996+seed*6.28;
-    var direction: vec3f = vec3f(0.0,1.0,0.0);
-    var yaw: f32 = angle;
-    var extent: vec3f = vec3f(1.0);
-    var center: vec3f = vec3f(0.0);
-    var z: f32 = 7.1+g*1.72;
-    var r: f32 = 0.5+1.61*seed;
-    var u: f32 = j*2.4+t*side;
-    var h: f32 = j*0.091-0.95;
+    var z: f32 = 6.34+g*2.51;
+    var r: f32 = 0.56+0.96*seed;
+    var x: f32 = (hashCell(vec2f(g,4.0))-0.5)*z*1.47;
+    if (g == 0.0) { r = 1.17; x = 1.24; }
+    var theta: f32 = j*2.39996+t*side;
+    var h: f32 = (j-0.5)*0.06451613-1.0;
     var m: f32 = sqrt(max(0.0,1.0-h*h));
-    direction = vec3f(m*cos(u),h,m*sin(u));
-    center = vec3f((hashCell(vec2f(g,4.0))-0.5)*z*1.48,r+0.68*uniforms.swell*sin(t*2.0+g),z);
-    extent = vec3f(r*0.76);
+    var direction: vec3f = vec3f(m*cos(theta),h,m*sin(theta));
+    var yaw: f32 = theta;
+    if (j == 0.0) { direction = vec3f(0.0,1.0,0.0); }
+    var center: vec3f = vec3f(x+0.39*cos(t+g),r+0.84+0.61*uniforms.swell*sin(2.0*t+g),z);
+    var extent: vec3f = vec3f(r);
     if (j > 0.0) {
-    center += direction*r;
-    extent = vec3f(r*0.082,r*(0.51+0.44*uniforms.spines),r*0.073);
+        center += direction*r*(1.06+0.31*uniforms.spines);
+        extent = r*vec3f(0.014+0.011*c,0.11+0.39*uniforms.spines+0.24*a,0.021);
+        key = 2.0;
     }
 
     var axis: vec3f = normalize(direction);

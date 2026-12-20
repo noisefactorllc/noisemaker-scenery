@@ -51,8 +51,8 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 // Store the local frame and the surface key once per solid.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/23.0);
-    var j: f32 = floor(pixel.y)-g*23.0;
+    var g: f32 = floor(pixel.y/19.0);
+    var j: f32 = floor(pixel.y)-g*19.0;
     var seed: f32 = hashCell(vec2f(g,17.0));
     var a: f32 = hashCell(vec2f(g,j));
     var b: f32 = hashCell(vec2f(g,j+23.0));
@@ -60,29 +60,24 @@ fn draw(pixel: vec2f) -> vec4f {
     var side: f32 = 1.0-4.0*fract(g*0.5);
     var key: f32 = a;
 
-    var row: f32 = floor(g*0.5);
-    var angle: f32 = j*2.39996+seed*6.28;
-    var direction: vec3f = vec3f(0.0,1.0,0.0);
-    var yaw: f32 = angle;
-    var extent: vec3f = vec3f(1.0);
-    var center: vec3f = vec3f(0.0);
-    var z: f32 = 1.4+row*1.37+seed;
-    var u: f32 = 0.14*z+sin(seed*13.0)+t*2.0;
-    var h: f32 = 0.64+1.31*seed;
-    var x: f32 = side*(0.94+hashCell(vec2f(g,11.0))*2.79);
-    direction = vec3f(0.55*uniforms.wind*sin(u),1.0,0.12*cos(u));
-    center = vec3f(x,0.0,z);
-    extent = vec3f(0.026,0.71*h,0.019);
-    if (j < 15.0) {
-    center += vec3f((a-0.5)*step(0.1,j),0.0,(b-0.5)*step(0.1,j))*1.49;
-    direction.x += (a-0.5)*0.41*step(0.1,j);
-    center += direction*h*0.47;
-    } else {
-    center += direction*(0.82+0.046*(j-15.0))*h+vec3f(cos(angle),0.0,sin(angle))*0.048;
-    extent = vec3f(0.074,0.08,0.051);
-    key = 1.1;
+    var z: f32 = 1.21+g*0.45+seed*0.49;
+    var x: f32 = side*(0.34+hashCell(vec2f(g,31.2))*z*0.49);
+    var lean: f32 = 0.33+uniforms.wind*0.52*sin(t*2.0+0.51*z+seed);
+    var h: f32 = 0.71+1.01*seed;
+    var u: f32 = min(j,6.0)/6.0;
+    var yaw: f32 = a*2.71;
+    var center: vec3f = vec3f(x+h*lean*sq(u),h*(u-0.04),z+0.11*sq(u));
+    var direction: vec3f = vec3f(2.0*lean*u,1.0,0.12);
+    var extent: vec3f = vec3f(0.017,0.21*h,0.011);
+    if (j > 6.0) {
+        var k: f32 = (j-6.0)/12.0;
+        var theta: f32 = 2.39996*j;
+        var r: f32 = 0.061-0.041*k;
+        center += h*vec3f(k*lean*0.73,k*(0.37-0.29*k),k*0.14)+vec3f(cos(theta),0.0,sin(theta))*r;
+        direction = vec3f(lean*0.73,0.37-0.58*k,0.14);
+        extent = vec3f(r,0.073*h,r);
+        key = 1.0+b;
     }
-
     var axis: vec3f = normalize(direction);
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
     var front: vec3f = cross(right,axis);

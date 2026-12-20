@@ -23,7 +23,7 @@ vec3 sun() { return normalize(vec3(0.23,0.24,1.0)); }
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
     vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 25; g++) {
+    for (int g = 0; g < 20; g++) {
         vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
         vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
         vec3 t0g = (lo.xyz-eye)*inv;
@@ -41,12 +41,16 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
             vec3 d = vec3(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
             vec3 extent = vec3(u.w,v.w,w.w);
             vec3 invLocal = vec3(1.0)/(d+vec3(1e-8));
-            vec3 m = -o*invLocal;
-            vec3 r = abs(invLocal)*extent;
-            vec3 a = m-r;
-            vec3 b = m+r;
-            float nearT = max(a.x,max(a.y,a.z));
-            float farT = min(b.x,min(b.y,b.z));
+            vec3 a = o/extent;
+            vec3 b = d/extent;
+            float scale = 1.0/dot(b,b);
+            float mid = -dot(a,b)*scale;
+            vec3 foot = a+b*mid;
+            float r2 = 1.0-dot(foot,foot);
+            if (r2 <= 0.0) { continue; }
+            float halfT = sqrt(r2*scale);
+            float nearT = mid-halfT;
+            float farT = mid+halfT;
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
                 best = vec3(nearT,float(i),farT-nearT);
             }

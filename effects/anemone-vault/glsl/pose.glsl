@@ -52,8 +52,8 @@ vec2 turn(vec2 p, float a) {
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/15.0);
-    float j = floor(pixel.y)-g*15.0;
+    float g = floor(pixel.y/20.0);
+    float j = floor(pixel.y)-g*20.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
@@ -61,27 +61,25 @@ vec4 draw(vec2 pixel) {
     float side = 1.0-4.0*fract(g*0.5);
     float key = a;
 
-    float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
-    vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-    float z = 4.8+row*3.1;
-    float x = side*(1.66+3.98*seed);
-    float r = 3.86+seed*1.93;
-    center = vec3(x,r+3.4,z);
-    extent = vec3(5.14,3.08,3.6);
-    if (j > 0.0) {
-    float u = j*2.4;
-    float h = 0.51+a*1.61;
-    direction = vec3(curl*0.51*cos(t*2.0+u),1.0,0.31*sin(u+t));
-    center = vec3(x+2.6*cos(u),r+1.27,z+2.7*sin(u));
-    center -= direction*h;
-    extent = vec3(0.107,h*1.18,0.139);
-    key = 1.21;
-    }
+    // Tufts pass the observer and regrow beyond the blue extinction length.
+    float z = 36.0*fract((g+0.27*seed)/14.0-fract(time))-3.0;
+    float phase = z*0.1745329252+t;
+    float x = side*(1.8+1.41*seed)+0.76*sin(2.0*phase);
+    float angle = floor(j*0.25)*2.39+g;
+    float u = fract(j*0.25);
 
+    float size = 1.31+1.61*hashCell(vec2(g,floor(j*0.25)));
+    float yaw = 0.0;
+    // Neighbouring sections share the end of the same bending curve.
+    float bend = angle+t*2.0+3.61*u;
+    float radius = (0.012+0.022*seed)*(1.0-smoothstep(26.0,33.0,z));
+    float dx = curl*0.46*sin(bend);
+    float dz = curl*0.31*cos(bend);
+    vec3 start = vec3(x+0.81*cos(angle)+dx,5.86-u*(size+1.11),z+0.86*sin(angle)+dz);
+    vec3 direction = vec3(curl*0.46*sin(bend+0.9025)-dx,-0.25*(size+1.11),curl*0.31*cos(bend+0.9025)-dz);
+    vec3 center = start+0.5*direction;
+    vec3 extent = vec3(max(0.002,radius),length(direction)*0.58,max(0.002,radius));
+    key = u;
     vec3 axis = normalize(direction);
     vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));
     vec3 front = cross(right,axis);

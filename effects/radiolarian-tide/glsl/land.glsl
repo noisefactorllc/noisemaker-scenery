@@ -50,15 +50,10 @@ vec2 turn(vec2 p, float a) {
 }
 
 float heightAt(vec2 p, float t) {
-    float slope = fbm(p*0.32);
-    float cut = abs(p.x-1.37*sin(0.31*p.y+0.4));
-    float bank = smoothstep(0.67,4.6,cut+0.67*(slope-0.5));
-    float field = fbm(p*1.07+vec2(3.79));
 
-    float bed = 0.26*bank*(0.21+1.49*sq(slope))+0.2*(field-0.51);
-
-    return bed*smoothstep(3.9,7.0,length(p));
-
+    float flank = smoothstep(1.21,4.3,abs(p.x+0.17*p.y));
+    float stone = sq(fbm(p*0.89)+0.26*noise2(p*4.1));
+    return flank*stone*1.41-0.18;
 }
 
 vec4 draw(vec2 pixel) {

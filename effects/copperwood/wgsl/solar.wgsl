@@ -22,7 +22,7 @@ fn sun() -> vec3f { return normalize(vec3f(0.23,0.24,1.0)); }
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
     var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
-    for (var g: i32 = 0; g < 25; g++) {
+    for (var g: i32 = 0; g < 20; g++) {
         var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
         var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
         var t0g: vec3f = (lo.xyz-eye)*inv;
@@ -40,12 +40,16 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
             var d: vec3f = vec3f(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
             var extent: vec3f = vec3f(u.w,v.w,w.w);
             var invLocal: vec3f = vec3f(1.0)/(d+vec3f(1e-8));
-            var m: vec3f = -o*invLocal;
-            var r: vec3f = abs(invLocal)*extent;
-            var a: vec3f = m-r;
-            var b: vec3f = m+r;
-            var nearT: f32 = max(a.x,max(a.y,a.z));
-            var farT: f32 = min(b.x,min(b.y,b.z));
+            var a: vec3f = o/extent;
+            var b: vec3f = d/extent;
+            var scale: f32 = 1.0/dot(b,b);
+            var mid: f32 = -dot(a,b)*scale;
+            var foot: vec3f = a+b*mid;
+            var r2: f32 = 1.0-dot(foot,foot);
+            if (r2 <= 0.0) { continue; }
+            var halfT: f32 = sqrt(r2*scale);
+            var nearT: f32 = mid-halfT;
+            var farT: f32 = mid+halfT;
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
                 best = vec3f(nearT,f32(i),farT-nearT);
             }

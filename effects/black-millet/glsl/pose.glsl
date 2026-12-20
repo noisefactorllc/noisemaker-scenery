@@ -52,8 +52,8 @@ vec2 turn(vec2 p, float a) {
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/23.0);
-    float j = floor(pixel.y)-g*23.0;
+    float g = floor(pixel.y/19.0);
+    float j = floor(pixel.y)-g*19.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
@@ -61,29 +61,24 @@ vec4 draw(vec2 pixel) {
     float side = 1.0-4.0*fract(g*0.5);
     float key = a;
 
-    float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
-    vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-    float z = 1.4+row*1.37+seed;
-    float u = 0.14*z+sin(seed*13.0)+t*2.0;
-    float h = 0.64+1.31*seed;
-    float x = side*(0.94+hashCell(vec2(g,11.0))*2.79);
-    direction = vec3(0.55*wind*sin(u),1.0,0.12*cos(u));
-    center = vec3(x,0.0,z);
-    extent = vec3(0.026,0.71*h,0.019);
-    if (j < 15.0) {
-    center += vec3((a-0.5)*step(0.1,j),0.0,(b-0.5)*step(0.1,j))*1.49;
-    direction.x += (a-0.5)*0.41*step(0.1,j);
-    center += direction*h*0.47;
-    } else {
-    center += direction*(0.82+0.046*(j-15.0))*h+vec3(cos(angle),0.0,sin(angle))*0.048;
-    extent = vec3(0.074,0.08,0.051);
-    key = 1.1;
+    float z = 1.21+g*0.45+seed*0.49;
+    float x = side*(0.34+hashCell(vec2(g,31.2))*z*0.49);
+    float lean = 0.33+wind*0.52*sin(t*2.0+0.51*z+seed);
+    float h = 0.71+1.01*seed;
+    float u = min(j,6.0)/6.0;
+    float yaw = a*2.71;
+    vec3 center = vec3(x+h*lean*sq(u),h*(u-0.04),z+0.11*sq(u));
+    vec3 direction = vec3(2.0*lean*u,1.0,0.12);
+    vec3 extent = vec3(0.017,0.21*h,0.011);
+    if (j > 6.0) {
+        float k = (j-6.0)/12.0;
+        float theta = 2.39996*j;
+        float r = 0.061-0.041*k;
+        center += h*vec3(k*lean*0.73,k*(0.37-0.29*k),k*0.14)+vec3(cos(theta),0.0,sin(theta))*r;
+        direction = vec3(lean*0.73,0.37-0.58*k,0.14);
+        extent = vec3(r,0.073*h,r);
+        key = 1.0+b;
     }
-
     vec3 axis = normalize(direction);
     vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));
     vec3 front = cross(right,axis);

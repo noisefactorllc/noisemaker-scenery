@@ -62,16 +62,22 @@ vec3 expose(vec3 c) {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
+
 vec3 camera() {
-    return vec3(5.1*(travel-0.5),1.44+0.7*(altitude-0.5),7.0*(approach-0.5));
+    float phase = 6.28318530718*fract(time);
+    return vec3(1.42*sin(phase)+0.57*(travel-0.5),1.21+0.74*altitude,3.26*(approach-0.5));
+
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    vec2 yz = turn(vec2(film.y,1.09),-(0.121+0.027*(altitude-0.5)));
-    vec2 xz = turn(vec2(film.x,yz.y),0.22*(travel-0.5));
+    float phase = 6.28318530718*fract(time);
+    film = turn(film,0.043*sin(phase));
+    vec2 yz = turn(vec2(film.y,0.74),-(0.13+0.27*spread));
+    vec2 xz = turn(vec2(film.x,yz.y),-(-0.33*sin(phase)+0.11*cos(2.0*phase)));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
+
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
@@ -102,6 +108,15 @@ vec4 draw(vec2 uv) {
     ivec2 pixel = ivec2(uv*vec2(textureSize(worldTex,0)));
     vec4 sampleColor = texelFetch(worldTex,pixel,0);
     vec3 radiance = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
+    vec3 halo = vec3(0.0);
+    ivec2 hi = ivec2(textureSize(worldTex,0))-ivec2(1);
+    for (int i = 0; i < 8; i++) {
+        float a = float(i)*2.39996;
+        vec2 delta = vec2(cos(a),sin(a))*(0.96+0.14*float(i*i))*resolution.y/720.0;
+        vec3 spill = texelFetch(worldTex,clamp(pixel+ivec2(round(delta)),ivec2(0),hi),0).rgb;
+        halo += max(spill-vec3(0.54),vec3(0.0));
+    }
+    radiance += halo*0.041;
     float grain = (hashCell(vec2(pixel))-0.5)*0.007;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }

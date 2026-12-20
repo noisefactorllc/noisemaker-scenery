@@ -51,8 +51,8 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 // Store the local frame and the surface key once per solid.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/15.0);
-    var j: f32 = floor(pixel.y)-g*15.0;
+    var g: f32 = floor(pixel.y/20.0);
+    var j: f32 = floor(pixel.y)-g*20.0;
     var seed: f32 = hashCell(vec2f(g,17.0));
     var a: f32 = hashCell(vec2f(g,j));
     var b: f32 = hashCell(vec2f(g,j+23.0));
@@ -60,27 +60,25 @@ fn draw(pixel: vec2f) -> vec4f {
     var side: f32 = 1.0-4.0*fract(g*0.5);
     var key: f32 = a;
 
-    var row: f32 = floor(g*0.5);
-    var angle: f32 = j*2.39996+seed*6.28;
-    var direction: vec3f = vec3f(0.0,1.0,0.0);
-    var yaw: f32 = angle;
-    var extent: vec3f = vec3f(1.0);
-    var center: vec3f = vec3f(0.0);
-    var z: f32 = 4.8+row*3.1;
-    var x: f32 = side*(1.66+3.98*seed);
-    var r: f32 = 3.86+seed*1.93;
-    center = vec3f(x,r+3.4,z);
-    extent = vec3f(5.14,3.08,3.6);
-    if (j > 0.0) {
-    var u: f32 = j*2.4;
-    var h: f32 = 0.51+a*1.61;
-    direction = vec3f(uniforms.curl*0.51*cos(t*2.0+u),1.0,0.31*sin(u+t));
-    center = vec3f(x+2.6*cos(u),r+1.27,z+2.7*sin(u));
-    center -= direction*h;
-    extent = vec3f(0.107,h*1.18,0.139);
-    key = 1.21;
-    }
+    // Tufts pass the observer and regrow beyond the blue extinction length.
+    var z: f32 = 36.0*fract((g+0.27*seed)/14.0-fract(uniforms.time))-3.0;
+    var phase: f32 = z*0.1745329252+t;
+    var x: f32 = side*(1.8+1.41*seed)+0.76*sin(2.0*phase);
+    var angle: f32 = floor(j*0.25)*2.39+g;
+    var u: f32 = fract(j*0.25);
 
+    var size: f32 = 1.31+1.61*hashCell(vec2f(g,floor(j*0.25)));
+    var yaw: f32 = 0.0;
+    // Neighbouring sections share the end of the same bending curve.
+    var bend: f32 = angle+t*2.0+3.61*u;
+    var radius: f32 = (0.012+0.022*seed)*(1.0-smoothstep(26.0,33.0,z));
+    var dx: f32 = uniforms.curl*0.46*sin(bend);
+    var dz: f32 = uniforms.curl*0.31*cos(bend);
+    var start: vec3f = vec3f(x+0.81*cos(angle)+dx,5.86-u*(size+1.11),z+0.86*sin(angle)+dz);
+    var direction: vec3f = vec3f(uniforms.curl*0.46*sin(bend+0.9025)-dx,-0.25*(size+1.11),uniforms.curl*0.31*cos(bend+0.9025)-dz);
+    var center: vec3f = start+0.5*direction;
+    var extent: vec3f = vec3f(max(0.002,radius),length(direction)*0.58,max(0.002,radius));
+    key = u;
     var axis: vec3f = normalize(direction);
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
     var front: vec3f = cross(right,axis);

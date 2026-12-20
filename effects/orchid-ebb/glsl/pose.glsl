@@ -52,8 +52,8 @@ vec2 turn(vec2 p, float a) {
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/13.0);
-    float j = floor(pixel.y)-g*13.0;
+    float g = floor(pixel.y/18.0);
+    float j = floor(pixel.y)-g*18.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
@@ -61,30 +61,35 @@ vec4 draw(vec2 pixel) {
     float side = 1.0-4.0*fract(g*0.5);
     float key = a;
 
-    float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
-    vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-
-    float z = 4.5+row*2.31+seed*2.3;
-    float size = 0.41+hashCell(vec2(g,39.0))*1.34;
-    vec3 root = vec3(side*(2.9+5.1*seed),0.0,z);
-    vec3 stalk = vec3(sway*0.29*sin(t*2.0+seed*6.0),1.0,-0.21);
-    float bend = 0.36+aperture+0.21*sin(t*3.0+z+angle);
-    vec3 tip = root+stalk*2.4*size;
-    direction = normalize(vec3(cos(angle)*bend,0.83+0.44*a,sin(angle)*bend-0.36));
-    extent = size*vec3(0.32+0.25*b,1.08+0.26*c,0.098);
-    center = tip+direction*extent.y*0.86;
-    yaw = 1.57-angle;
-    if (j < 1.0) {
-        extent = vec3(0.094,1.52*size,0.094);
-        direction = stalk;
-        center = root+stalk*1.13*size;
-        key = 1.5;
+    float z = 5.17+g*1.93;
+    float scale = 0.54+seed*0.76;
+    vec3 foot = vec3(-1.74-0.21*z+2.61*sin(0.58*z),-0.23,z);
+    if (g == 0.0) { foot.x = -2.11; scale = 0.87; }
+    if (fract(0.5*g) > 0.0) { foot.x = 0.68*z; }
+    float yaw = 0.0;
+    vec3 axisY = normalize(vec3(sway*0.46*cos(t+z),1.0,-0.23));
+    vec3 tip = foot+axisY*1.68*scale;
+    vec3 direction = axisY;
+    vec3 center = foot+axisY*0.89*scale;
+    vec3 extent = vec3(0.061,1.17*scale,0.052);
+    key = 2.0;
+    if (j > 0.0) {
+        float angle = j*2.39996+seed;
+        vec3 spoke = vec3(cos(angle),0.0,sin(angle));
+        float flare = 0.43+aperture*1.34+0.21*sin(t*2.0+angle);
+        direction = normalize(spoke*flare+axisY+vec3(0.0,0.0,-0.43));
+        yaw = 1.570796-angle;
+        extent = vec3(0.41+0.24*c,0.91+0.53*a,0.074)*scale;
+        center = tip+direction*extent.y*0.84;
+        key = b;
+        if (j >= 10.0) {
+            direction = normalize(axisY+spoke*0.36+vec3(0.0,0.0,-0.36));
+            float d = scale*(0.96+0.16*sin(angle*7.0));
+            extent = vec3(0.014,d*1.12,0.014);
+            center = tip+direction*d;
+            key = 3.0;
+        }
     }
-
     vec3 axis = normalize(direction);
     vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));
     vec3 front = cross(right,axis);

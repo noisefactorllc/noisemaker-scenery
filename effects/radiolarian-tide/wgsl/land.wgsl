@@ -49,15 +49,10 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 }
 
 fn heightAt(p: vec2f, t: f32) -> f32 {
-    var slope: f32 = fbm(p*0.32);
-    var cut: f32 = abs(p.x-1.37*sin(0.31*p.y+0.4));
-    var bank: f32 = smoothstep(0.67,4.6,cut+0.67*(slope-0.5));
-    var field: f32 = fbm(p*1.07+vec2f(3.79));
 
-    var bed: f32 = 0.26*bank*(0.21+1.49*sq(slope))+0.2*(field-0.51);
-
-    return bed*smoothstep(3.9,7.0,length(p));
-
+    var flank: f32 = smoothstep(1.21,4.3,abs(p.x+0.17*p.y));
+    var stone: f32 = sq(fbm(p*0.89)+0.26*noise2(p*4.1));
+    return flank*stone*1.41-0.18;
 }
 
 fn draw(pixel: vec2f) -> vec4f {
