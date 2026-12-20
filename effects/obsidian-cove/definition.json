@@ -152,6 +152,16 @@
       "width": 576,
       "height": 208,
       "format": "rgba32f"
+    },
+    "_tide": {
+      "width": 641,
+      "height": 384,
+      "format": "rgba32f"
+    },
+    "_crest": {
+      "width": 640,
+      "height": 768,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -182,12 +192,31 @@
       }
     },
     {
+      "name": "tide",
+      "program": "tide",
+      "inputs": {},
+      "outputs": {
+        "color": "_tide"
+      }
+    },
+    {
+      "name": "crest",
+      "program": "crest",
+      "inputs": {
+        "tideTex": "_tide"
+      },
+      "outputs": {
+        "color": "_crest"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "fieldTex": "_field",
         "grainTex": "_grain",
-        "cloudTex": "_cloud"
+        "cloudTex": "_cloud",
+        "crestTex": "_crest"
       },
       "outputs": {
         "color": "_world"

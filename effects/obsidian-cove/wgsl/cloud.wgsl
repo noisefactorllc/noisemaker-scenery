@@ -87,6 +87,7 @@ fn draw(pixel: vec2f) -> vec4f {
         var q: vec3f = rd*distance+origin;
         q.y += 0.019*distance;
         var rho: f32 = deck(q);
+        if (rho<=0.0) { continue; }
         var d: f32 = 0.68*deck(q+sun*0.27)+0.32*deck(q+sun*0.74);
         var light: f32 = exp(-4.21*d-0.73*rho);
         var stepA: f32 = 1.0-exp(-rho*range*0.43);

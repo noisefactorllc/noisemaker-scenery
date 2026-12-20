@@ -17,6 +17,7 @@ uniform float exposure;
 uniform highp sampler2D fieldTex;
 uniform highp sampler2D grainTex;
 uniform highp sampler2D cloudTex;
+uniform highp sampler2D crestTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -119,16 +120,35 @@ float surfHeight(vec2 xz, float zScroll, float t) {
     return -0.34 + swash + shoreFade * sAmp * (0.165 * crestA + 0.09 * crestB + chop);
 }
 
+
+float beachSample(vec2 p, float zScroll) {
+    vec2 q = (p+vec2(9.0,zScroll))*16.0;
+    if (q.x<0.0 || q.x>=640.0) { return beachHeight(p,zScroll); }
+    q.y = wrapMod(q.y,384.0);
+    vec4 h = texelFetch(crestTex,ivec2(q)+ivec2(0,384),0);
+    vec2 f = fract(q);
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+
+float crestHeight(vec2 p, float zScroll, float t) {
+    vec2 q = (p+vec2(9.0,zScroll))*16.0;
+    if (q.x<0.0 || q.x>=640.0) { return surfHeight(p,zScroll,t); }
+    q.y = wrapMod(q.y,384.0);
+    vec4 h = texelFetch(crestTex,ivec2(q),0);
+    vec2 f = fract(q);
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+
 // Trace rolling Atlantic surf heightfield cleanly
 float traceSurf(vec3 eye, vec3 ray, float maxDist, float zScroll, float t) {
     if (ray.y > 0.05) { return maxDist; }
-    float tm = max(0.65,(eye.y-0.241)/max(0.0001,-ray.y));
+    float tm = max(0.65,(eye.y-0.065)/max(0.0001,-ray.y));
     float lastT = min(tm,maxDist);
     for (int i = 0; i < 40; i++) {
         tm = min(tm,maxDist);
         vec3 p = eye + ray * tm;
-        float h = surfHeight(p.xz, zScroll, t);
-        if (p.y <= h) {
+        float h = crestHeight(p.xz, zScroll, t);
+        if (p.y <= h+0.0015 && p.y <= surfHeight(p.xz,zScroll,t)) {
             float lo = lastT;
             float hi = tm;
             for (int b = 0; b < 6; b++) {
@@ -140,7 +160,7 @@ float traceSurf(vec3 eye, vec3 ray, float maxDist, float zScroll, float t) {
         }
         if (tm>=maxDist) { break; }
         lastT = tm;
-        tm += max(0.037, (p.y - h) * 0.571 + 0.004 * tm);
+        tm += max(0.037, (p.y - h) * 0.601 + 0.004 * tm);
     }
     return maxDist;
 }
@@ -188,6 +208,35 @@ vec4 fractured(vec2 q, vec2 d, vec2 s, float y, float v, float bottom, float top
     if (a>b) { return vec4(0.0,0.0,0.0,100.0); }
     float r = 0.281-0.022*key;
     float depth = 0.057+0.113*fract(key*71.11);
+    // Clip all side planes together. Only enter the bevel solver if
+    // the first point is actually cut away by an oblique end face.
+    vec3 oriented = axes(d);
+    vec3 speed = max(abs(oriented),vec3(0.0000001));
+    vec3 lines = axes(q);
+    vec3 advance = lines*sign(oriented);
+    vec3 nearT = (-vec3(r)-advance)/speed;
+    vec3 farT = (vec3(r)-advance)/speed;
+    float sideT = max(nearT.x,max(nearT.y,nearT.z));
+    b = min(b,min(farT.x,min(farT.y,farT.z)));
+    if (max(sideT,a)>b || (abs(oriented.x)<1e-7 && abs(lines.x)>r)
+        || (abs(oriented.y)<1e-7 && abs(lines.y)>r)
+        || (abs(oriented.z)<1e-7 && abs(lines.z)>r)) {
+        return vec4(0.0,0.0,0.0,100.0);
+    }
+    if (sideT>a) {
+        vec2 n = vec2(-sign(oriented.x),0.0);
+        if (nearT.y>nearT.x) { n = vec2(0.5,0.866025404)*(-sign(oriented.y)); }
+        if (nearT.z>max(nearT.x,nearT.y)) { n = vec2(-0.5,0.866025404)*(-sign(oriented.z)); }
+        normal = vec3(n.x,dot(n,tilt()),n.y);
+        a = sideT;
+    }
+    float cutSlope = 0.41+0.68*fract(key*37.09);
+    float atY = y+a*v;
+    vec3 lateral = abs(lines+a*oriented);
+    float edge = max(lateral.x,max(lateral.y,lateral.z));
+    if (edge<=r-depth+cutSlope*min(topY-atY,atY-bottom)) {
+        return vec4(normalize(normal),a);
+    }
     for (int j = 0; j<3; j++) {
         vec2 axis = vec2(1.0,0.0);
         if (j==1) { axis = vec2(0.5,0.866025404); }
@@ -195,17 +244,13 @@ vec4 fractured(vec2 q, vec2 d, vec2 s, float y, float v, float bottom, float top
         vec3 side = vec3(axis.x,dot(axis,tilt()),axis.y);
         float o = dot(q,axis);
         float u = dot(d,axis);
-        for (int i = 0; i<3; i++) {
+        for (int i = 1; i<3; i++) {
             float dist = y-topY;
             float dy = v;
             vec3 cap = topN;
             if (i==2) { dist = bottom-y; dy = -v; cap = -topN; }
-            float bevel = 0.0;
-            float intercept = r;
-            if (i>0) {
-                bevel = 0.41+0.68*fract(key*37.09);
-                intercept = r-depth-bevel*dist;
-            }
+            float bevel = cutSlope;
+            float intercept = r-depth-bevel*dist;
             float nearV = -abs(u)+bevel*dy;
             float farV = abs(u)+bevel*dy;
             float nearD = intercept+sign(u)*o;
@@ -373,7 +418,12 @@ vec3 basaltLight(vec3 p, vec3 n, vec3 ray, vec3 sun, float depth) {
     vec4 rock = mineral(uv*vec2(0.321,0.237));
     vec2 grainUV = uv*vec2(0.571,0.43);
     vec4 pore = mineral(grainUV);
-    float band = y*(0.811+0.629*k.w)+0.073*rock.x+0.029*pore.y+k.w*8.31;
+    // Deeper joints collect water and release a thin iron stain downhill.
+    vec2 streakUV = vec2(uv.x*0.481+0.013*rock.x+0.009*pore.g,uv.y*0.031);
+    vec4 oxide = mineral(streakUV);
+    float seep = smoothstep(0.45,0.66,oxide.x+0.11*(rock.y-0.48));
+    float shell = 1.0-smoothstep(0.0,0.13,rock.z*0.127+0.27*(pore.y-0.57));
+    float band = y*(0.811+0.629*k.w)+0.123*rock.x+0.061*pore.y+k.w*8.31;
     float gap = abs(fract(band)-0.5);
     float joint = smoothstep(0.002,0.028+0.013*rock.x,gap);
     float chip = 1.0-smoothstep(0.0,0.046,rim-0.037*(rock.y-0.5));
@@ -387,7 +437,9 @@ vec3 basaltLight(vec3 p, vec3 n, vec3 ray, vec3 sun, float depth) {
     float erode = sat((rock.x-0.37)*2.81);
     bevel += vec3(0.29,0.478,-0.092)*(rock.y-0.494)*2.76;
     vec3 normal = normalize(n+bevel*(chip+0.51*erode)-(side*ex+up*ey)*strength+up*(joint-1.0)*0.39);
-    float wet = sat(0.12+0.84*(1.0-smoothstep(-0.2,1.57,y+0.32*rock.x))+0.37*rock.x-0.19*pore.y);
+    float fault = (0.93*shell+0.57*(1.0-pore.z))*sw;
+    normal = normalize(normal+(0.47*side*(oxide.y-0.39)-0.35*up*(rock.y-0.57))*fault);
+    float wet = sat(0.12+0.84*(1.0-smoothstep(-0.2,1.57,y+0.32*rock.x))+0.37*rock.x-0.19*pore.y+0.29*seep*shell);
     float rough = clamp(0.42+0.34*rock.y+0.16*pore.x-0.39*wet-0.11*chip,0.129,0.91);
     vec3 v = -ray;
     vec3 r = reflect(ray,normal);
@@ -395,10 +447,14 @@ vec3 basaltLight(vec3 p, vec3 n, vec3 ray, vec3 sun, float depth) {
     float fresnel = 0.037+0.963*pow(1.0-nv,5.0);
     float exposed = opening(p+n*0.12,sun);
     float sky = smoothstep(-0.12,1.0,clearance(p+n*0.27+vec3(0.11,0.58,0.14)));
-    float occl = 0.357+0.81*sat(0.59*sky+0.41*exposed);
+    float occl = 0.442+0.79*sat(0.59*sky+0.41*exposed);
     vec3 light = vec3(0.451,0.585,0.71)*(0.46+0.54*normal.y)+vec3(0.199,0.327,0.553)*sat(-normal.x);
     light += vec3(1.471,0.938,0.518)*sat(dot(sun,normal))*exposed;
     vec3 albedo = mix(vec3(0.017,0.018,0.023),vec3(0.089,0.078,0.061),sat(rock.x*1.62-0.47));
+    albedo *= vec3(1.0)+vec3(0.83,0.33,0.043)*(1.0-wet)*seep*shell;
+    albedo += vec3(0.014,0.013,0.011)*chip*(0.6+rock.y);
+    float bounce = (0.41+0.59*sat(-normal.y))*(0.21+0.79*sky);
+    light += vec3(0.20,0.27,0.32)*bounce;
     vec3 albedoLit = light*albedo*(0.241+1.051*rock.y+0.63*chip)*(1.0-0.281*wet);
     float a2 = sq(sq(rough));
     float nh = sat(dot(normal,normalize(v+sun)));
@@ -407,8 +463,8 @@ vec3 basaltLight(vec3 p, vec3 n, vec3 ray, vec3 sun, float depth) {
     vec3 glossy = vec3(0.26,0.421,0.613)*(0.063+pow(fill,5.0)+0.18*sat(r.y));
     glossy += vec3(0.89,0.61,0.39)*exposed*(0.041*spec+0.32*pow(sat(dot(r,sun)),12.0));
     float flake = smoothstep(0.0,0.12,rock.z+0.53*rock.y-0.41);
-    vec3 result = albedoLit*(0.73+0.871*joint*chip+0.31*rock.x)+glossy*(0.45+0.79*wet)*min(fresnel,0.41)*(1.0-rough);
-    return result*(0.801+0.337*flake)*occl*(0.39+0.61*joint)*(1.0-0.357*(1.0-rock.z)*smoothstep(0.29,0.71,rock.x))*(0.28+1.321*pore.y);
+    vec3 result = albedoLit*(0.73+0.871*joint*chip+0.31*rock.x)+glossy*(0.51+1.13*wet)*min(fresnel,0.41)*(1.0-rough);
+    return result*(0.801+0.337*flake)*occl*(0.39+0.61*joint)*(1.0-0.581*(1.0-rock.z)*smoothstep(0.29,0.71,rock.x))*(0.241+1.54*pore.y);
 }
 vec3 shadeSand(vec3 p, vec3 nIn, vec3 ray, float zScroll, float t, vec3 breakDir) {
     float pzLin = p.z + zScroll;
@@ -424,10 +480,22 @@ vec3 shadeSand(vec3 p, vec3 nIn, vec3 ray, float zScroll, float t, vec3 breakDir
     float surfH = surfHeight(p.xz, zScroll, t);
     float waterEdge = p.y - surfH;
     vec4 silica = mineral(vec2(p.x*0.217,pzLin*0.25));
-    float spray = 0.004*silica.a+0.024*silica.r;
-    float wetness = 0.039+0.961*(1.0-smoothstep(0.119,0.319,waterEdge-spray-0.028*sin(pzLin*1.57079633)));
+    // Tide film left by the previous crest drains through the coarser sand.
+    float inland = max(0.0,-dx);
+    vec4 runnels = mineral(vec2(p.x*0.041,pzLin*0.125+0.018*sin(p.x*7.0)));
+    float prior = surfHeight(p.xz,zScroll,t-0.52);
+    float spray = 0.017*silica.g+0.054*runnels.x+0.043*runnels.y;
+    float ridge = 0.006*sin(p.x*41.0+17.0*runnels.x)+0.025*(sandFine-0.5);
+    float drawdown = p.y-max(surfH,prior-0.027)+ridge-spray;
+    float film = (1.0-smoothstep(0.014,0.093,drawdown))*(1.0-smoothstep(0.02,0.83,inland));
+    float wetness = 0.039+0.961*(1.0-smoothstep(0.085,0.258,waterEdge-spray-0.028*sin(pzLin*1.57079633)));
 
     vec3 n = normalize(nIn + vec3((sandFine - 0.5) * 0.055 * (0.59 - 0.49 * wetness), 0.0, (pebble - 0.5) * 0.048 * (0.59 - 0.49 * wetness)));
+    float footprint = smoothstep(3.1,10.7,length(p));
+    float facet = (0.097-0.074*film)*(1.0-0.91*footprint);
+    n = normalize(mix(n,vec3(0.021,1.0,0.0),0.83*film)
+        +vec3(silica.w-0.5,0.0,runnels.w-0.5)*facet
+        +vec3(sandFine-0.5,0.0,runnels.x-0.5)*0.038);
     vec3 sandAlb = mix(vec3(0.012, 0.014, 0.018), vec3(0.048, 0.050, 0.054), sat(pebble * 0.55 + sandFine * 0.45));
     sandAlb = mix(sandAlb, sandAlb * 0.55, wetness);
 
@@ -438,12 +506,18 @@ vec3 shadeSand(vec3 p, vec3 nIn, vec3 ray, float zScroll, float t, vec3 breakDir
     vec3 reflDir = reflect(ray, n);
     reflDir.y = max(0.01, reflDir.y);
     vec3 reflSky = evalCoveSky(normalize(reflDir), breakDir) * reflectionAperture(p+vec3(0.0,0.176,zScroll),reflDir);
-    float fres = mix(0.131, 0.382, pow(max(1e-4, 1.0 - sat(dot(n, -ray))), 3.2)) * wetness;
-    vec3 col = mix(sandAlb * vec3(0.28, 0.32, 0.38) * mix(1.0, 0.48, underCave), reflSky * 0.86, fres);
+    float fres = mix(0.078+0.22*film, 0.46+0.39*film, pow(max(1e-4, 1.0 - sat(dot(n, -ray))), 3.2)) * wetness;
+    vec3 col = mix(sandAlb * vec3(0.28, 0.32, 0.38) * mix(1.0, 0.48, underCave), reflSky * (0.78+0.36*film), fres);
 
     vec3 hVec = normalize(breakDir - ray);
     float sandGlint = pow(max(1e-4, sat(dot(n, hVec))), 44.0) * wetness * glowAmt * 0.034*sat(2.0*reflSky.r);
-    col += vec3(0.95, 0.72, 0.42) * sandGlint;
+    float grazing = pow(sat(1.0+dot(ray,n)),3.1);
+    float radiance = sat(reflSky.r*3.2);
+    float shards = smoothstep(0.71,0.91,silica.w)*smoothstep(0.59,0.73,runnels.w);
+    float grains = mix((0.53+0.61*silica.w+0.4*silica.y),1.0,footprint);
+    col *= mix(grains,1.0,0.66*film);
+    col += (0.016+0.081*grazing)*shards*(1.0-footprint)*vec3(0.79,0.82,0.93);
+    col += vec3(0.95, 0.72, 0.42)*(sandGlint+film*radiance*0.13*pow(sat(dot(n,hVec)),73.0));
 
     // Delicate lacy white swash foam webs trailing on the wet black sand along the surf margin
     float swashZone = exp(-sq((waterEdge - 0.03) * 29.0)) * smoothstep(-1.4, 0.4, dx);
@@ -451,8 +525,8 @@ vec3 shadeSand(vec3 p, vec3 nIn, vec3 ray, float zScroll, float t, vec3 breakDir
     float laceB = noise2Z(vec2(p.x * 11.5 + laceA * 2.4, pzLin * 11.0), 264.0);
     float laceWeb = smoothstep(0.46, 0.81, laceA * 0.46 + laceB * 0.54) * swashZone * (0.45 + 0.65 * fAmt);
     vec3 foamCol = mix(vec3(0.46, 0.54, 0.58), vec3(0.86, 0.84, 0.80), sat(glowAmt * 0.55 + 0.35));
-    col = mix(col, foamCol, sat(laceWeb*0.58*(1.0-smoothstep(0.004,0.039,waterEdge))));
-    return col*(0.693+0.36*silica.g+0.24*silica.a);
+    col = mix(col, foamCol, sat(laceWeb*0.58*(1.0-smoothstep(0.004,0.059,waterEdge-0.013*(silica.a-0.5)))));
+    return col*(0.993+(0.42*(silica.g-0.51)+0.27*(silica.a-0.5))*(1.0-footprint));
 }
 
 // Shade foaming North Atlantic breaking rollers sweeping into the cove
@@ -499,6 +573,9 @@ vec3 shadeSurf(vec3 p, vec3 ray, float zScroll, float t, vec3 breakDir) {
     vec4 aerated = mineral(foamUV+vec2(0.037*laceB,0.037*laceA));
     vec4 spume = mineral(foamUV*2.0+vec2(laceB*0.091));
     float lace = sat((spume.y-0.45)*2.1+0.52*(1.0-aerated.z)+aerated.x*0.721+0.23*spume.w);
+    // Broken aerated lip on the leading face of a crest.
+    float lip = smoothstep(0.014,0.237,-n.x)*smoothstep(0.029,0.161,hC+0.34);
+    float comb = smoothstep(0.32,0.82,0.81*lace+0.31*laceA);
     float shoreBreak = (1.0 - smoothstep(0.01, 0.081, wDepth)) * (0.56 + 0.44 * cavities);
     float rollerFoam = smoothstep(0.46, 0.84, crestH + (laceB - 0.5) * 0.36) * (0.45 + 0.60 * fAmt) * (0.38 + 0.62 * cavities);
     float webStreaks = smoothstep(0.62, 0.86, laceA * 0.45 + laceB * 0.55) * 0.42 * (0.45 + 0.65 * fAmt) * cavities;
@@ -506,12 +583,12 @@ vec3 shadeSurf(vec3 p, vec3 ray, float zScroll, float t, vec3 breakDir) {
 
     vec3 foamCol = mix(vec3(0.48, 0.56, 0.60), vec3(0.88, 0.86, 0.82) + vec3(0.14, 0.09, 0.04) * glowAmt, sat(crestH * 0.55 + 0.45));
     float strike = smoothstep(0.364,0.737,crestH+0.29*(lace-0.61)+0.19*(laceA-0.51));
-    float white = sat(0.88*foamMask+0.301*strike+0.31*(1.0-smoothstep(0.0,0.019,wDepth)));
+    float white = sat(0.91*foamMask+0.411*strike+(0.52+0.46*fAmt)*lip*comb+0.31*(1.0-smoothstep(0.0,0.019,wDepth)));
     white = sat(white*(0.301+0.921*lace+0.19*(1.0-aerated.z)));
     white *= 0.87+0.29*spume.y;
     float depth = length(p);
     float farFilter = smoothstep(5.0,19.0,depth);
-    white = mix(white,foamMask*0.82,0.73*farFilter);
+    white = mix(white,sat(foamMask*0.81+0.59*lip*comb),0.69*farFilter);
     col = mix(col,waterBody+vec3(0.099,0.119,0.139),0.61*farFilter);
     vec3 waterPoint = p+vec3(0.0,0.14,zScroll);
     float vis = opening(waterPoint,normalize(reflDir+vec3(0.0,0.26,0.0)));
@@ -543,19 +620,19 @@ vec4 draw(vec2 uv) {
     vec3 back = mix(seaway,sky,smoothstep(-0.025,-0.021,ray.y));
     vec3 col = back;
     float shore = 92.0;
-    if (ray.y< -0.011) {
-        float a = 0.81;
-        float b = min(92.0,(eye.y+0.61)/(-ray.y));
-        for (int i = 0; i<11; i++) {
+    if (ray.y< -0.022) {
+        float a = max(0.81,(eye.y-0.168)/(-ray.y));
+        float b = min(92.0,(eye.y+0.621)/(-ray.y));
+        for (int i = 0; i<10; i++) {
             float mid = 0.5*(a+b);
             vec3 testP = eye+ray*mid;
-            if (testP.y>beachHeight(testP.xz,scroll)) { a = mid; } else { b = mid; }
+            if (testP.y>beachSample(testP.xz,scroll)) { a = mid; } else { b = mid; }
         }
-        if (eye.y+b*ray.y<=beachHeight(eye.xz+ray.xz*b,scroll)) { shore = b; }
+        if (eye.y+b*ray.y<=beachSample(eye.xz+ray.xz*b,scroll)) { shore = b; }
     }
     vec4 hit = traceRift(eye,ray,min(shore,36.0),scroll);
     float ocean = min(93.0,min(hit.w,shore)+0.001);
-    if (ray.y< -0.016) { ocean = traceSurf(eye,ray,ocean,scroll,t); }
+    if (ray.y< -0.026) { ocean = traceSurf(eye,ray,ocean,scroll,t); }
     float depth = min(ocean,min(hit.w,shore));
     vec3 p = eye+ray*depth;
     if (depth<91.0) {
@@ -576,7 +653,7 @@ vec4 draw(vec2 uv) {
     }
     // Wind-blown spray in a shallow layer above the water. Each step
     // accounts for the length of the visible ray inside the cove.
-    if (ray.y<0.15) {
+    if (ray.y<0.15 && eye.x+max(0.0,ray.x)*min(19.0,depth)>0.51) {
         float path = min(19.0,depth);
         float tau = 0.0;
         for (int i = 0; i<6; i++) {

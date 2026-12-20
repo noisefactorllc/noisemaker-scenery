@@ -88,6 +88,7 @@ vec4 draw(vec2 pixel) {
         vec3 q = rd*distance+origin;
         q.y += 0.019*distance;
         float rho = deck(q);
+        if (rho<=0.0) { continue; }
         float d = 0.68*deck(q+sun*0.27)+0.32*deck(q+sun*0.74);
         float light = exp(-4.21*d-0.73*rho);
         float stepA = 1.0-exp(-rho*range*0.43);
