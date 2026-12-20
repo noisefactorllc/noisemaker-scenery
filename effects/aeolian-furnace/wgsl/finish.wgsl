@@ -63,7 +63,7 @@ fn expose(c: vec3f) -> vec3f {
 
 fn camera() -> vec3f {
     var phase: f32 = 6.28318530718*fract(uniforms.time);
-    return vec3f(2.31*(uniforms.travel-0.5),1.14+0.61*uniforms.altitude+0.71*sq(sin(phase)),3.81*(uniforms.approach-0.5));
+    return vec3f(2.31*(uniforms.travel-0.5),1.59+0.49*uniforms.altitude+0.39*sq(sin(phase)),2.88*(uniforms.approach-0.5));
 
 }
 
@@ -71,8 +71,8 @@ fn viewRay(uv: vec2f) -> vec3f {
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
     var phase: f32 = 6.28318530718*fract(uniforms.time);
     film = turn(film,-0.069*cos(phase));
-    var yz: vec2f = turn(vec2f(film.y,0.81),-(0.17+0.047*sin(phase*2.0)));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),-(-0.21*cos(phase+0.6)));
+    var yz: vec2f = turn(vec2f(film.y,0.81),-(0.089+0.021*sin(phase*2.0)));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),-(-0.085*cos(phase+0.6)));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
@@ -97,25 +97,35 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3f(4.0,0.83137,0.06275)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += (1.0-smoothstep(0.75,3.9,p.y))*vec3f(4.0,0.83137,0.06275)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
-    return light*uniforms.motes;
+    return light*uniforms.motes*0.42;
 }
 
 fn draw(uv: vec2f) -> vec4f {
-    var pixel: vec2i = vec2i(uv*vec2f(textureDimensions(worldTex,0)));
-    var sampleColor: vec4f = textureLoad(worldTex,pixel,0);
+    // Reconstruct HDR radiance before bloom. Keep focus and particles at display resolution.
+    var size: vec2i = vec2i(textureDimensions(worldTex,0));
+    var exact: vec2f = uv*vec2f(size)-vec2f(0.5);
+    var pixel: vec2i = min(vec2i(uv*vec2f(size)),size-vec2i(1));
+    var lo: vec2i = max(vec2i(floor(exact)),vec2i(0));
+    var hi: vec2i = min(vec2i(floor(exact))+vec2i(1),size-vec2i(1));
+    var f: vec2f = fract(exact);
+    var a0: vec4f = textureLoad(worldTex,lo,0);
+    var a1: vec4f = textureLoad(worldTex,vec2i(hi.x,lo.y),0);
+    var b0: vec4f = textureLoad(worldTex,vec2i(lo.x,hi.y),0);
+    var b1: vec4f = textureLoad(worldTex,hi,0);
+    var sampleColor: vec4f = mix(mix(a0,a1,f.x),mix(b0,b1,f.x),f.y);
     var radiance: vec3f = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(uniforms.time));
     var halo: vec3f = vec3f(0.0);
-    var hi: vec2i = vec2i(textureDimensions(worldTex,0))-vec2i(1);
+
     for (var i: i32 = 0; i < 8; i++) {
         var a: f32 = f32(i)*2.39996;
-        var delta: vec2f = vec2f(cos(a),sin(a))*(0.96+0.14*f32(i*i))*uniforms.resolution.y/720.0;
-        var spill: vec3f = textureLoad(worldTex,clamp(pixel+vec2i(round(delta)),vec2i(0),hi),0).rgb;
+        var delta: vec2f = vec2f(cos(a),sin(a))*(0.96+0.14*f32(i*i))*f32(size.y)/720.0;
+        var spill: vec3f = textureLoad(worldTex,clamp(pixel+vec2i(round(delta)),vec2i(0),size-vec2i(1)),0).rgb;
         halo += max(spill-vec3f(0.54),vec3f(0.0));
     }
     radiance += halo*0.051;
-    var grain: f32 = (hashCell(vec2f(pixel))-0.5)*0.007;
+    var grain: f32 = (hashCell(floor(uv*uniforms.resolution))-0.5)*0.007;
     return vec4f(clamp(expose(radiance)+vec3f(grain),vec3f(0.0),vec3f(1.0)),1.0);
 }
 

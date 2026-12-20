@@ -65,7 +65,7 @@ vec3 expose(vec3 c) {
 
 vec3 camera() {
     float phase = 6.28318530718*fract(time);
-    return vec3(2.31*(travel-0.5),1.14+0.61*altitude+0.71*sq(sin(phase)),3.81*(approach-0.5));
+    return vec3(2.31*(travel-0.5),1.59+0.49*altitude+0.39*sq(sin(phase)),2.88*(approach-0.5));
 
 }
 
@@ -73,8 +73,8 @@ vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
     float phase = 6.28318530718*fract(time);
     film = turn(film,-0.069*cos(phase));
-    vec2 yz = turn(vec2(film.y,0.81),-(0.17+0.047*sin(phase*2.0)));
-    vec2 xz = turn(vec2(film.x,yz.y),-(-0.21*cos(phase+0.6)));
+    vec2 yz = turn(vec2(film.y,0.81),-(0.089+0.021*sin(phase*2.0)));
+    vec2 xz = turn(vec2(film.x,yz.y),-(-0.085*cos(phase+0.6)));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -99,25 +99,35 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         float r = dot(delta,delta)/sq(rad);
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3(4.0,0.83137,0.06275)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += (1.0-smoothstep(0.75,3.9,p.y))*vec3(4.0,0.83137,0.06275)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
-    return light*motes;
+    return light*motes*0.42;
 }
 
 vec4 draw(vec2 uv) {
-    ivec2 pixel = ivec2(uv*vec2(textureSize(worldTex,0)));
-    vec4 sampleColor = texelFetch(worldTex,pixel,0);
+    // Reconstruct HDR radiance before bloom. Keep focus and particles at display resolution.
+    ivec2 size = ivec2(textureSize(worldTex,0));
+    vec2 exact = uv*vec2(size)-vec2(0.5);
+    ivec2 pixel = min(ivec2(uv*vec2(size)),size-ivec2(1));
+    ivec2 lo = max(ivec2(floor(exact)),ivec2(0));
+    ivec2 hi = min(ivec2(floor(exact))+ivec2(1),size-ivec2(1));
+    vec2 f = fract(exact);
+    vec4 a0 = texelFetch(worldTex,lo,0);
+    vec4 a1 = texelFetch(worldTex,ivec2(hi.x,lo.y),0);
+    vec4 b0 = texelFetch(worldTex,ivec2(lo.x,hi.y),0);
+    vec4 b1 = texelFetch(worldTex,hi,0);
+    vec4 sampleColor = mix(mix(a0,a1,f.x),mix(b0,b1,f.x),f.y);
     vec3 radiance = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
     vec3 halo = vec3(0.0);
-    ivec2 hi = ivec2(textureSize(worldTex,0))-ivec2(1);
+
     for (int i = 0; i < 8; i++) {
         float a = float(i)*2.39996;
-        vec2 delta = vec2(cos(a),sin(a))*(0.96+0.14*float(i*i))*resolution.y/720.0;
-        vec3 spill = texelFetch(worldTex,clamp(pixel+ivec2(round(delta)),ivec2(0),hi),0).rgb;
+        vec2 delta = vec2(cos(a),sin(a))*(0.96+0.14*float(i*i))*float(size.y)/720.0;
+        vec3 spill = texelFetch(worldTex,clamp(pixel+ivec2(round(delta)),ivec2(0),size-ivec2(1)),0).rgb;
         halo += max(spill-vec3(0.54),vec3(0.0));
     }
     radiance += halo*0.051;
-    float grain = (hashCell(vec2(pixel))-0.5)*0.007;
+    float grain = (hashCell(floor(uv*resolution))-0.5)*0.007;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }
 

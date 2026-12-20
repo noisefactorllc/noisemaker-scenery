@@ -60,39 +60,49 @@ fn draw(pixel: vec2f) -> vec4f {
     var side: f32 = 1.0-4.0*fract(g*0.5);
     var key: f32 = a;
 
-    // Swept vanes built from contiguous chords of a rotating curved blade.
-    var z: f32 = 8.1+g*3.71;
-    var x: f32 = side*(4.1+seed*0.36*z);
-    if (g == 0.0) { x = -3.19; }
-    var r: f32 = 2.34+1.39*seed;
-    var hub: vec3f = vec3f(x,r*1.39+0.46,z);
-    var yaw: f32 = 0.0;
+    // The foundry's first two tripods frame the river. Stagger the far bank.
+    var z: f32 = 9.6+g*3.86;
+    var x: f32 = side*(3.9+0.57*seed*z);
+    if (g == 0.0) { x = -2.16; z = 8.42; }
+    if (g == 1.0) { x = 4.39; z = 15.86; }
+    if (g > 1.0) { z = 44.0+seed*13.0; x = (g-7.0)*6.7+2.7*(seed-0.5); }
+    var r: f32 = 2.24+1.31*seed;
+    if (g == 0.0) { r = 3.51; }
+    if (g > 1.0) { r *= 0.73; }
+    var hub: vec3f = vec3f(x,r*1.38+0.26,z);
+    var yaw: f32 = 0.06+seed*0.16;
     var direction: vec3f = vec3f(0.0,1.0,0.0);
     var center: vec3f = hub;
-    var extent: vec3f = r*vec3f(0.139,0.139,0.18);
-    key = 2.0;
-    if (j < 15.0) {
-        var blade: f32 = floor(j/5.0);
-        var radial: f32 = (j-5.0*blade)*0.2;
-        var spin: f32 = blade*2.0943951+t*(1.0+floor(seed*2.0))+seed*6.28;
-        var a0: f32 = spin+0.79*sq(radial);
-        var a1: f32 = spin+0.79*sq(radial+0.2);
-        var p0: vec3f = radial*vec3f(cos(a0),sin(a0),uniforms.pitch*0.21);
-        var p1: vec3f = (radial+0.2)*vec3f(cos(a1),sin(a1),uniforms.pitch*0.21);
-        center += 0.5*r*(p0+p1);
+    var extent: vec3f = r*vec3f(1.0,1.0,0.26);
+    key = t*(1.0+floor(seed*2.0))+seed*6.28+0.051;
+    if (j > 0.0) {
+        var top: vec3f = hub+vec3f(0.09,0.0,0.38);
+        var k: f32 = j-1.0;
+        var layer: f32 = floor(k/3.0);
+        var a0: f32 = 2.0943951*(k-layer*3.0)+0.4;
+        var a1: f32 = a0+2.0943951;
+        var leg: vec3f = vec3f(0.362*r*cos(a0),-top.y-0.55,0.34*r*sin(a0));
+        var nextLeg: vec3f = vec3f(0.362*r*cos(a1),-top.y-0.55,0.34*r*sin(a1));
+        var p0: vec3f = top+leg;
+        var p1: vec3f = top;
+        var width: f32 = 0.062;
+        if (layer > 0.0) {
+            var sectionT: f32 = 0.12+layer*0.132;
+            p0 = top+leg*sectionT;
+            p1 = top+nextLeg*(sectionT+0.11);
+            width = 0.015;
+        }
+        // Deck and collar under the spindle. The other crossbars stay open.
+        if (j == 18.0) {
+            p0 = top-vec3f(0.0,0.76,0.0);
+            p1 = top+vec3f(0.0,0.15,0.0);
+            width = 0.225;
+        }
+        center = (p0+p1)*0.5;
         direction = p1-p0;
-        extent = r*vec3f((0.074+0.046*uniforms.pitch)*(1.0-0.91*radial),length(direction)*0.56,0.017);
-        key = radial;
-    } else if (j > 15.0) {
-        var theta: f32 = 2.0943951*j;
-        var foot: vec3f = vec3f(x+0.86*cos(theta),-0.41,z+0.74*sin(theta)+0.43);
-        var support: vec3f = hub+vec3f(0.0,0.0,0.44);
-        center = 0.5*(foot+support);
-        direction = support-foot;
-        extent = vec3f(0.089,0.5*length(direction)+0.13,0.094);
-        key = 3.0;
+        extent = vec3f(width,length(direction)*0.5+0.038,width);
+        key = -1.0;
     }
-
     var axis: vec3f = normalize(direction);
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
     var front: vec3f = cross(right,axis);

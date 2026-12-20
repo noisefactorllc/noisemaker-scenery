@@ -139,11 +139,16 @@
     },
     "_world": {
       "width": {
-        "scale": 1.0
+        "scale": 0.86
       },
       "height": {
-        "scale": 1.0
+        "scale": 0.86
       },
+      "format": "rgba16f"
+    },
+    "_thermal": {
+      "width": 256,
+      "height": 224,
       "format": "rgba16f"
     }
   },
@@ -186,13 +191,24 @@
       }
     },
     {
+      "name": "thermal",
+      "program": "thermal",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_thermal"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "thermalTex": "_thermal"
       },
       "outputs": {
         "color": "_world"
