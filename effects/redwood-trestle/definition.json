@@ -1,0 +1,123 @@
+{
+  "name": "Redwood Trestle",
+  "func": "redwoodTrestle",
+  "description": "Glide along a boulder-strewn coastal redwood creek beneath a weathered timber railroad trestle pierced by diagonal morning sunbeams.",
+  "tags": [
+    "forest",
+    "bridge",
+    "water",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "drift": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "drift"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "sunbeams": {
+      "type": "float",
+      "default": 0.74,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sunbeams"
+    },
+    "mist": {
+      "type": "float",
+      "default": 0.52,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "mist"
+    },
+    "foliage": {
+      "type": "float",
+      "default": 0.72,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "foliage"
+    },
+    "water": {
+      "type": "float",
+      "default": 0.62,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "water"
+    },
+    "warmth": {
+      "type": "float",
+      "default": 0.66,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "warmth"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet creekGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet creekDrift = osc(type: oscKind.sine, min: 0.30, max: 0.70, speed: 1, offset: 0.0)\nlet eyeLift = osc(type: oscKind.sine, min: 0.40, max: 0.62, speed: 2, offset: 0.25)\nlet rayPulse = osc(type: oscKind.sine, min: 0.64, max: 0.86, speed: 1, offset: 0.14)\nlet groveMist = osc(type: oscKind.sine, min: 0.42, max: 0.66, speed: 1, offset: 0.36)\nlet dawnGold = osc(type: oscKind.sine, min: 0.56, max: 0.78, speed: 1, offset: 0.22)\n\nredwoodTrestle(\n  travel: creekGlide,\n  drift: creekDrift,\n  altitude: eyeLift,\n  sunbeams: rayPulse,\n  mist: groveMist,\n  foliage: 0.72,\n  water: 0.62,\n  warmth: dawnGold\n)\n  .subchain(name: \"optics\", id: \"rdwd\") {\n    .fxaa(strength: 0.54, sharpness: 1.04)\n    .bloom(threshold: 0.74, softKnee: 0.18, radius: 16, intensity: 0.18, taps: 15)\n    .grade(vibrance: 0.09, vignetteAmount: 0.20, vigHiProtect: 0.85)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": { "slot": 0, "components": "xy" },
+    "time":       { "slot": 0, "components": "z" },
+    "travel":     { "slot": 0, "components": "w" },
+    "drift":      { "slot": 1, "components": "x" },
+    "altitude":   { "slot": 1, "components": "y" },
+    "sunbeams":   { "slot": 1, "components": "z" },
+    "mist":       { "slot": 1, "components": "w" },
+    "foliage":    { "slot": 2, "components": "x" },
+    "water":      { "slot": 2, "components": "y" },
+    "warmth":     { "slot": 2, "components": "z" }
+  },
+  "textures": {
+    "_world": {
+      "width": { "scale": 0.85 },
+      "height": { "scale": 0.85 },
+      "format": "rgba16f"
+    },
+    "_glow": {
+      "width": { "scale": 0.5 },
+      "height": { "scale": 0.5 },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {},
+      "outputs": { "color": "_world" }
+    },
+    {
+      "name": "glow",
+      "program": "glow",
+      "inputs": { "worldTex": "_world" },
+      "outputs": { "color": "_glow" }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
+      "outputs": { "color": "outputTex" }
+    }
+  ]
+}
