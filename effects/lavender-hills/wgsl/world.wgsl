@@ -153,7 +153,7 @@ fn mapFarmstead(p : vec3f, zScroll : f32) -> vec2f {
     let erCoarse = (noise2(vec2f(q.x * 3.8 + q.z * 2.7, q.y * 4.4 - q.x * 1.6)) - 0.5) * 0.26
                  + (noise2(vec2f(q.z * 4.2 - q.y * 2.2, q.x * 3.6 + q.y * 2.5)) - 0.5) * 0.18;
     let erFine = (1.0 - abs(noise2(vec2f(q.x * 11.5 - q.z * 8.5, q.y * 12.0 + q.x * 5.0)) * 2.0 - 1.0) - 0.5) * 0.14;
-    let foliageChip = erCoarse + erFine;
+    let foliageChip = max(0.0, erCoarse + erFine + 0.09);
 
     let hC1 = sat(q.y / 3.45);
     let c1v = vec2f(q.x + 2.08 + 0.05 * sin(q.y * 1.4), q.z + 0.35);
@@ -429,9 +429,11 @@ fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
     var col = skyCol;
     var bestT = maxDist;
 
+    var hitSurface = false;
     let fT = traceField(eye, ray, maxDist, zScroll, t);
     if (fT < maxDist - 0.2) {
         bestT = fT;
+        hitSurface = true;
         col = shadeField(eye + ray * fT, eye, ray, zScroll, t, sunDir);
     }
 
@@ -539,13 +541,14 @@ fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
                 let farmCol = shadeFarmstead(p, n, fb.y, zScroll, sunDir);
                 col = mix(col, farmCol, farmVis);
                 bestT = mix(bestT, tm, farmVis);
+                hitSurface = true;
             }
             break;
         }
         tm += max(0.04, fb.x * 0.78);
     }
 
-    if (bestT < maxDist - 0.1) {
+    if (hitSurface) {
         let fog = 1.0 - exp(-max(0.0, bestT - 12.0) * (0.015 + 0.022 * sat(uniforms.haze)));
         let farFade = smoothstep(32.0, maxDist - 2.0, bestT);
         col = mix(col, skyCol, sat(max(fog * 0.62, farFade)));

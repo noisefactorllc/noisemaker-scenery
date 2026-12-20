@@ -159,11 +159,11 @@ vec2 mapFarmstead(vec3 p, float zScroll) {
     float dRoof2 = max(sdBox(q - vec3(-1.32, 1.22, 0.12), vec3(0.70, 0.24, 0.70)), q.y - roofY2);
     float dRoof = min(min(dRoof1, dRidge1), dRoof2);
 
-    // Multi-scale branch-oriented 3D foliage erosion (chipped botanical silhouettes, no smooth spheres)
+    // Inward-only branch-oriented 3D foliage carving (chipped botanical silhouettes without detached floating leaf islands)
     float erCoarse = (noise2(vec2(q.x * 3.8 + q.z * 2.7, q.y * 4.4 - q.x * 1.6)) - 0.5) * 0.26
                    + (noise2(vec2(q.z * 4.2 - q.y * 2.2, q.x * 3.6 + q.y * 2.5)) - 0.5) * 0.18;
     float erFine = (1.0 - abs(noise2(vec2(q.x * 11.5 - q.z * 8.5, q.y * 12.0 + q.x * 5.0)) * 2.0 - 1.0) - 0.5) * 0.14;
-    float foliageChip = erCoarse + erFine;
+    float foliageChip = max(0.0, erCoarse + erFine + 0.09);
 
     // Sentinel dark Italian cypress spires with vertical feathery branch-tuft flutes
     float hC1 = sat(q.y / 3.45);
@@ -456,9 +456,11 @@ void main() {
     vec3 col = skyCol;
     float bestT = maxDist;
 
+    bool hitSurface = false;
     float fT = traceField(eye, ray, maxDist, zScroll, t);
     if (fT < maxDist - 0.2) {
         bestT = fT;
+        hitSurface = true;
         col = shadeField(eye + ray * fT, eye, ray, zScroll, t, sunDir);
     }
 
@@ -570,13 +572,14 @@ void main() {
                 vec3 farmCol = shadeFarmstead(p, n, fb.y, zScroll, sunDir);
                 col = mix(col, farmCol, farmVis);
                 bestT = mix(bestT, tm, farmVis);
+                hitSurface = true;
             }
             break;
         }
         tm += max(0.04, fb.x * 0.78);
     }
 
-    if (bestT < maxDist - 0.1) {
+    if (hitSurface) {
         float fog = 1.0 - exp(-max(0.0, bestT - 12.0) * (0.015 + 0.022 * sat(haze)));
         float farFade = smoothstep(32.0, maxDist - 2.0, bestT);
         col = mix(col, skyCol, sat(max(fog * 0.62, farFade)));
