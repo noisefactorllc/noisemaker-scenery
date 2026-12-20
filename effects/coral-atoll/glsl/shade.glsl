@@ -21,10 +21,16 @@ float sat(float a) { return clamp(a,0.0,1.0); }
 
 float wrapMod(float x, float m) { return x-m*floor(x/m); }
 
+// A single direction in air defines both Snell's window and the
+// underwater beam axis. The horizontal wave train repeats in world space.
+vec3 airSun() { return normalize(vec3(0.527,0.807,1.0)); }
+vec3 sunlight() { return -refract(-airSun(),vec3(0.0,1.0,0.0),0.75); }
+vec2 slopeSun() { return sunlight().xz/sunlight().y; }
+
 // A soft colony shadow uses the same upward growth envelope as the tips.
 // Store cover and blocker height in coordinates perpendicular to the sun.
 vec4 draw(vec2 pixel) {
-    vec2 p = vec2(pixel.x-161.0,pixel.y-1.0)/32.0;
+    vec2 p = vec2(pixel.x-101.0,pixel.y-1.0)/20.0;
     float high = -1.0;
     float sum = 0.0;
     float cloud = 0.0;
@@ -37,7 +43,7 @@ vec4 draw(vec2 pixel) {
         if (abs(delta.x)>3.3 || abs(delta.y)>4.81) { continue; }
         vec4 gene = texelFetch(rootTex,ivec2(1,i),0);
         float h = base.y+size*0.623;
-        vec2 q = (delta+vec2(0.51724,1.07427)*h+vec2(0.32*size*gene.w,0.0))/size;
+        vec2 q = (delta+slopeSun()*h+vec2(0.32*size*gene.w,0.0))/size;
         q.y -= 0.24*q.x;
         float r = length(q*vec2(1.0,0.88));
         float w = (1.0-smoothstep(0.39,1.09,r));

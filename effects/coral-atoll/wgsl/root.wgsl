@@ -14,8 +14,17 @@ struct Uniforms {
     surface: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var bedSampler: sampler;
-@group(0) @binding(2) var bedTex: texture_2d<f32>;
+@group(0) @binding(1) var bedTex: texture_2d<f32>;
+
+fn bedLinear(uv: vec2f) -> vec4f {
+    var extent: vec2f = vec2f(textureDimensions(bedTex,0));
+    var p: vec2f = clamp(uv*extent-vec2f(0.5),vec2f(0.0),extent-vec2f(1.001));
+    var a: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var lo: vec4f = mix(textureLoad(bedTex,a,0),textureLoad(bedTex,a+vec2i(1,0),0),f.x);
+    var hi: vec4f = mix(textureLoad(bedTex,a+vec2i(0,1),0),textureLoad(bedTex,a+vec2i(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -36,7 +45,7 @@ fn camera() -> vec3f {
 }
 
 fn bedAt(p: vec2f) -> vec4f {
-    return textureSampleLevel(bedTex,bedSampler,vec2f(clamp(0.5+p.x/9.6,0.001,0.999),(fract(p.y/18.0)*1440.0+1.0)/1442.0),0.0);
+    return bedLinear(vec2f(clamp(0.5+p.x/9.6,0.001,0.999),(fract(p.y/18.0)*1080.0+1.0)/1082.0));
 }
 
 // Anchor colonies in staggered shelves on the measured reef surface.

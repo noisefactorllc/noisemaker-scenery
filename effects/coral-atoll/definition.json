@@ -121,10 +121,10 @@
   "textures": {
     "_world": {
       "width": {
-        "scale": 0.914
+        "scale": 0.839
       },
       "height": {
-        "scale": 0.914
+        "scale": 0.839
       },
       "format": "rgba16f"
     },
@@ -138,8 +138,8 @@
       "format": "rgba16f"
     },
     "_bed": {
-      "width": 768,
-      "height": 1442,
+      "width": 576,
+      "height": 1082,
       "format": "rgba16f"
     },
     "_root": {
@@ -168,13 +168,32 @@
       "format": "rgba32f"
     },
     "_shade": {
-      "width": 322,
-      "height": 578,
+      "width": 202,
+      "height": 362,
       "format": "rgba16f"
     },
     "_wave": {
-      "width": 770,
+      "width": 386,
       "height": 578,
+      "format": "rgba16f"
+    },
+    "_beam": {
+      "width": 124,
+      "height": 172,
+      "format": "rgba32f"
+    },
+    "_flux": {
+      "width": 194,
+      "height": 290,
+      "format": "rgba16f"
+    },
+    "_rays": {
+      "width": {
+        "scale": 0.35
+      },
+      "height": {
+        "scale": 0.35
+      },
       "format": "rgba16f"
     },
     "_school": {
@@ -262,6 +281,36 @@
       }
     },
     {
+      "name": "beam",
+      "program": "beam",
+      "inputs": {
+        "waveTex": "_wave"
+      },
+      "outputs": {
+        "color": "_beam"
+      }
+    },
+    {
+      "name": "flux",
+      "program": "flux",
+      "inputs": {
+        "beamTex": "_beam"
+      },
+      "outputs": {
+        "color": "_flux"
+      }
+    },
+    {
+      "name": "rays",
+      "program": "rays",
+      "inputs": {
+        "fluxTex": "_flux"
+      },
+      "outputs": {
+        "color": "_rays"
+      }
+    },
+    {
       "name": "school",
       "program": "school",
       "inputs": {},
@@ -280,7 +329,9 @@
         "boxTex": "_box",
         "tileTex": "_tile",
         "shadeTex": "_shade",
-        "schoolTex": "_school"
+        "schoolTex": "_school",
+        "fluxTex": "_flux",
+        "raysTex": "_rays"
       },
       "outputs": {
         "color": "_world"

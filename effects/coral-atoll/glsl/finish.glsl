@@ -4,7 +4,8 @@
 
 precision highp float;
 
-uniform sampler2D worldTex;
+precision highp int;
+uniform highp sampler2D worldTex;
 uniform sampler2D glowTex;
 uniform vec2 resolution;
 uniform float sunbeams;
@@ -17,10 +18,22 @@ vec3 acesFilm(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
+
+vec3 resolveWorld(vec2 uv) {
+    vec2 dims = vec2(textureSize(worldTex,0));
+    vec2 p = clamp(uv*dims-vec2(0.5),vec2(0.0),dims-vec2(1.001));
+    ivec2 a = ivec2(floor(p));
+    vec2 f = fract(p);
+    vec2 w = mix(f,f*f*(vec2(3.0)-2.0*f),0.48);
+    vec3 lo = mix(texelFetch(worldTex,a,0).rgb,texelFetch(worldTex,a+ivec2(1,0),0).rgb,w.x);
+    vec3 hi = mix(texelFetch(worldTex,a+ivec2(0,1),0).rgb,texelFetch(worldTex,a+ivec2(1),0).rgb,w.x);
+    return mix(lo,hi,w.y);
+}
+
 void main() {
     vec2 uv = v_texCoord;
     vec2 px = 1.0 / max(resolution * 0.5, vec2(1.0));
-    vec3 col = texture(worldTex, uv).rgb;
+    vec3 col = resolveWorld(uv);
     vec3 g0 = texture(glowTex, uv).rgb;
     vec3 g1 = 0.25 * (
         texture(glowTex, clamp(uv + vec2(px.x * 2.4, 0.0), vec2(0.001), vec2(0.999))).rgb +
@@ -31,7 +44,7 @@ void main() {
     col += (0.55 * g0 + 0.45 * g1) * mix(0.16, 0.30, clamp(sunbeams, 0.0, 1.0));
     float peak = max(col.r, max(col.g, col.b));
     float excess = max(0.0, peak - 0.508);
-    col *= (0.508 + excess / (1.0 + 2.21 * excess)) / max(peak, 0.508);
+    col *= (0.508 + excess / (1.0 + 2.57 * excess)) / max(peak, 0.508);
     col = acesFilm(col * 1.04);
     col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));

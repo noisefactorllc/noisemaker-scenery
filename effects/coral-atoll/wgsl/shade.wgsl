@@ -20,10 +20,16 @@ fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 
 fn wrapMod(x: f32, m: f32) -> f32 { return x-m*floor(x/m); }
 
+// A single direction in air defines both Snell's window and the
+// underwater beam axis. The horizontal wave train repeats in world space.
+fn airSun() -> vec3f { return normalize(vec3f(0.527,0.807,1.0)); }
+fn sunlight() -> vec3f { return -refract(-airSun(),vec3f(0.0,1.0,0.0),0.75); }
+fn slopeSun() -> vec2f { return sunlight().xz/sunlight().y; }
+
 // A soft colony shadow uses the same upward growth envelope as the tips.
 // Store cover and blocker height in coordinates perpendicular to the sun.
 fn draw(pixel: vec2f) -> vec4f {
-    var p: vec2f = vec2f(pixel.x-161.0,pixel.y-1.0)/32.0;
+    var p: vec2f = vec2f(pixel.x-101.0,pixel.y-1.0)/20.0;
     var high: f32 = -1.0;
     var sum: f32 = 0.0;
     var cloud: f32 = 0.0;
@@ -36,7 +42,7 @@ fn draw(pixel: vec2f) -> vec4f {
         if (abs(delta.x)>3.3 || abs(delta.y)>4.81) { continue; }
         var gene: vec4f = textureLoad(rootTex,vec2i(1,i),0);
         var h: f32 = base.y+size*0.623;
-        var q: vec2f = (delta+vec2f(0.51724,1.07427)*h+vec2f(0.32*size*gene.w,0.0))/size;
+        var q: vec2f = (delta+slopeSun()*h+vec2f(0.32*size*gene.w,0.0))/size;
         q.y -= 0.24*q.x;
         var r: f32 = length(q*vec2f(1.0,0.88));
         var w: f32 = (1.0-smoothstep(0.39,1.09,r));

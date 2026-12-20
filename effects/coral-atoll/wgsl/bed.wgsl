@@ -87,7 +87,7 @@ fn outcrop(p: vec2f, count: f32) -> vec3f {
     return vec3f(h*18.0/count,tone,crown);
 }
 fn draw(pixel: vec2f) -> vec4f {
-    var p: vec2f = vec2f(pixel.x-384.0,pixel.y-1.0)/80.0;
+    var p: vec2f = vec2f(pixel.x-288.0,pixel.y-1.0)/60.0;
     var x: f32 = abs(p.x-bend(p.y));
     var grains: f32 = noise2Z(p*29.0,522.0);
     var f: f32 = fbm3Z(p*(16.0/18.0),16.0);

@@ -14,17 +14,66 @@ struct Uniforms {
     surface: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var bedSampler: sampler;
-@group(0) @binding(2) var bedTex: texture_2d<f32>;
-@group(0) @binding(3) var waveSampler: sampler;
-@group(0) @binding(4) var waveTex: texture_2d<f32>;
-@group(0) @binding(5) var rootTex: texture_2d<f32>;
-@group(0) @binding(6) var stemTex: texture_2d<f32>;
-@group(0) @binding(7) var boxTex: texture_2d<f32>;
-@group(0) @binding(8) var tileTex: texture_2d<f32>;
-@group(0) @binding(9) var shadeSampler: sampler;
-@group(0) @binding(10) var shadeTex: texture_2d<f32>;
-@group(0) @binding(11) var schoolTex: texture_2d<f32>;
+@group(0) @binding(1) var bedTex: texture_2d<f32>;
+@group(0) @binding(2) var waveTex: texture_2d<f32>;
+@group(0) @binding(3) var rootTex: texture_2d<f32>;
+@group(0) @binding(4) var stemTex: texture_2d<f32>;
+@group(0) @binding(5) var boxTex: texture_2d<f32>;
+@group(0) @binding(6) var tileTex: texture_2d<f32>;
+@group(0) @binding(7) var shadeTex: texture_2d<f32>;
+@group(0) @binding(8) var schoolTex: texture_2d<f32>;
+@group(0) @binding(9) var fluxTex: texture_2d<f32>;
+@group(0) @binding(10) var raysTex: texture_2d<f32>;
+
+fn waveLinear(uv: vec2f) -> vec4f {
+    var extent: vec2f = vec2f(textureDimensions(waveTex,0));
+    var p: vec2f = clamp(uv*extent-vec2f(0.5),vec2f(0.0),extent-vec2f(1.001));
+    var a: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var lo: vec4f = mix(textureLoad(waveTex,a,0),textureLoad(waveTex,a+vec2i(1,0),0),f.x);
+    var hi: vec4f = mix(textureLoad(waveTex,a+vec2i(0,1),0),textureLoad(waveTex,a+vec2i(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
+fn bedLinear(uv: vec2f) -> vec4f {
+    var extent: vec2f = vec2f(textureDimensions(bedTex,0));
+    var p: vec2f = clamp(uv*extent-vec2f(0.5),vec2f(0.0),extent-vec2f(1.001));
+    var a: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var lo: vec4f = mix(textureLoad(bedTex,a,0),textureLoad(bedTex,a+vec2i(1,0),0),f.x);
+    var hi: vec4f = mix(textureLoad(bedTex,a+vec2i(0,1),0),textureLoad(bedTex,a+vec2i(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
+fn fluxLinear(uv: vec2f) -> vec4f {
+    var extent: vec2f = vec2f(textureDimensions(fluxTex,0));
+    var p: vec2f = clamp(uv*extent-vec2f(0.5),vec2f(0.0),extent-vec2f(1.001));
+    var a: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var lo: vec4f = mix(textureLoad(fluxTex,a,0),textureLoad(fluxTex,a+vec2i(1,0),0),f.x);
+    var hi: vec4f = mix(textureLoad(fluxTex,a+vec2i(0,1),0),textureLoad(fluxTex,a+vec2i(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
+fn raysLinear(uv: vec2f) -> vec4f {
+    var extent: vec2f = vec2f(textureDimensions(raysTex,0));
+    var p: vec2f = clamp(uv*extent-vec2f(0.5),vec2f(0.0),extent-vec2f(1.001));
+    var a: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var lo: vec4f = mix(textureLoad(raysTex,a,0),textureLoad(raysTex,a+vec2i(1,0),0),f.x);
+    var hi: vec4f = mix(textureLoad(raysTex,a+vec2i(0,1),0),textureLoad(raysTex,a+vec2i(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
+fn shadeLinear(uv: vec2f) -> vec4f {
+    var extent: vec2f = vec2f(textureDimensions(shadeTex,0));
+    var p: vec2f = clamp(uv*extent-vec2f(0.5),vec2f(0.0),extent-vec2f(1.001));
+    var a: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var lo: vec4f = mix(textureLoad(shadeTex,a,0),textureLoad(shadeTex,a+vec2i(1,0),0),f.x);
+    var hi: vec4f = mix(textureLoad(shadeTex,a+vec2i(0,1),0),textureLoad(shadeTex,a+vec2i(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -92,7 +141,7 @@ fn fbm3Z(p: vec2f, repY: f32) -> f32 {
 }
 
 fn bedAt(p: vec2f) -> vec4f {
-    return textureSampleLevel(bedTex,bedSampler,vec2f(clamp(0.5+p.x/9.6,0.001,0.999),(fract(p.y/18.0)*1440.0+1.0)/1442.0),0.0);
+    return bedLinear(vec2f(clamp(0.5+p.x/9.6,0.001,0.999),(fract(p.y/18.0)*1080.0+1.0)/1082.0));
 }
 
 fn terrain(eye: vec3f, ray: vec3f) -> f32 {
@@ -114,7 +163,7 @@ fn terrain(eye: vec3f, ray: vec3f) -> f32 {
             return b;
         }
         h = 0.024+d*0.003+max(0.0,y-0.119)*0.338;
-        if (abs(p.x)<0.89) { h = max(h,min((0.89-abs(p.x))/max(0.001,ox),max(0.0,p.y-0.38))); }
+        if (abs(p.x)<0.71) { h = max(h,min((0.71-abs(p.x))/max(0.001,ox),max(0.0,p.y-0.53))); }
         d += h;
     }
     return 24.0;
@@ -129,10 +178,9 @@ fn garden(eye: vec3f, ray: vec3f, uv: vec2f, d: f32) -> vec4f {
         var mask: u32 = u32(bits[group]);
         for (var n: i32 = 0; n<24; n++) {
             if (mask==0u) { break; }
-            var used: u32 = mask&1u;
-            mask = mask>>1u;
-            if (used==0u) { continue; }
-            var i: i32 = group*24+n;
+            var first: u32 = mask&(~mask+1u);
+            var i: i32 = group*24+i32(bitcast<u32>(f32(first))>>23u)-127;
+            mask = mask&(mask-1u);
             var base: vec4f = textureLoad(rootTex,vec2i(0,i),0);
             if (base.z-eye.z>ray.z*best.x+1.5*base.w) { continue; }
             var kind: f32 = textureLoad(rootTex,vec2i(1,i),0).z;
@@ -181,67 +229,96 @@ fn garden(eye: vec3f, ray: vec3f, uv: vec2f, d: f32) -> vec4f {
     return best;
 }
 
-fn waveAt(p: vec2f) -> vec4f {
-    return textureSampleLevel(waveTex,waveSampler,(vec2f(clamp(p.x+6.0,0.0,11.999),fract(p.y/9.0)*9.0)*64.0+vec2f(1.0))/vec2f(770.0,578.0),0.0);
+// A single direction in air defines both Snell's window and the
+// underwater beam axis. The horizontal wave train repeats in world space.
+fn airSun() -> vec3f { return normalize(vec3f(0.527,0.807,1.0)); }
+fn sunlight() -> vec3f { return -refract(-airSun(),vec3f(0.0,1.0,0.0),0.75); }
+fn slopeSun() -> vec2f { return sunlight().xz/sunlight().y; }
+fn seaUV(p: vec2f) -> vec2f {
+    return (fract(p/vec2f(6.0,9.0))*vec2f(384.0,576.0)+vec2f(1.0))/vec2f(386.0,578.0);
 }
-fn sunlight() -> vec3f { return normalize(vec3f(0.39,0.754,0.81)); }
+
+fn waveAt(p: vec2f) -> vec4f { return waveLinear(seaUV(p)); }
+
+fn causticAt(p: vec2f, depth: f32) -> f32 {
+    var uv: vec2f = (fract(p/vec2f(6.0,9.0))*vec2f(192.0,288.0)+vec2f(1.0))/vec2f(194.0,290.0);
+    var flux: vec2f = fluxLinear(uv).xy;
+    return mix(flux.x,flux.y,smoothstep(1.29,3.227,depth));
+}
+
+// Search across the visible displacement interval before refining the
+// first crossing. A nearer crest can hide the underside of the next one.
+fn seaHit(eye: vec3f, ray: vec3f) -> f32 {
+    if (ray.y<0.035) { return 25.0; }
+    var nearD: f32 = (3.456-0.322-eye.y)/ray.y;
+    var farD: f32 = min(14.1,(3.456+0.322-eye.y)/ray.y);
+    if (nearD>farD) { return 25.0; }
+    var a: f32 = nearD;
+    var b: f32 = nearD;
+    var found: bool = false;
+    for (var j: i32 = 1; j<=18; j++) {
+        b = mix(nearD,farD,f32(j)/18.0);
+        var p: vec3f = eye+ray*b;
+        if (p.y>3.456+waveAt(p.xz).x) { found = true; break; }
+        a = b;
+    }
+    if (!found) { return 25.0; }
+    for (var j: i32 = 0; j<6; j++) {
+        var mid: f32 = (a+b)*0.5;
+        var p: vec3f = eye+ray*mid;
+        if (p.y>3.456+waveAt(p.xz).x) { b = mid; } else { a = mid; }
+    }
+    return 0.5*(a+b);
+}
+
 fn seaColor(ray: vec3f) -> vec3f {
     var sun: f32 = sat(dot(ray,sunlight()));
-    return vec3f(0.00053,0.083,0.173)*(0.30+0.98*sat(2.6*ray.y+0.39))+vec3f(0.0041,0.12,0.168)*uniforms.sunbeams*pow(sun,5.0);
+    return vec3f(0.00053,0.117,0.209)*(0.30+0.98*sat(2.6*ray.y+0.39))+vec3f(0.0041,0.12,0.168)*uniforms.sunbeams*pow(sun,5.0);
 }
+
 fn seaRoof(p: vec3f, ray: vec3f) -> vec3f {
-    var f: vec4f = waveAt(p.xz);
-    var g: vec4f = waveAt(vec2f(p.x*0.41,p.z));
-    var foam: f32 = fbm3Z(p.xz*8.0+vec2f(sin(phase()),cos(phase()))*1.89,144.0);
-    var chop: f32 = fbm3Z(p.xz*17.0+vec2f(cos(phase()),sin(phase()))*1.49,306.0);
-    f.y += (foam-0.46)*0.953;
-    f.z += (chop-0.46)*0.73;
-    var n: vec3f = normalize(vec3f(f.y+g.y*0.51,-1.0,f.z+g.z*0.67));
-    var r: vec3f = reflect(ray,n);
-    var glint: f32 = sat(dot(ray,normalize(sunlight()+vec3f(n.x,0.0,n.z)*0.71)));
-    var snell: f32 = smoothstep(0.64,0.81,abs(dot(n,ray)));
-    var spark: f32 = pow(glint,73.0);
-    var look: vec3f = mix(vec3f(0.002,0.034,0.068),vec3f(0.104,0.18,0.21),sat(0.43-r.y*0.49+f.z));
-    look += (0.013+0.03*uniforms.surface)*f.x*vec3f(0.55,0.93,1.0);
-    return look+vec3f(0.66,0.672,0.707)*(0.64*spark+snell)*(0.17+uniforms.sunbeams);
+    var g: vec4f = waveAt(p.xz);
+    // Capillary normals modulate the short glints. The longer slopes
+    // determine refraction, total internal reflection and the contact point.
+    var cap: vec4f = waveAt(p.xz*4.0+vec2f(0.131,-0.074));
+    var micro: vec4f = waveAt(p.xz*11.0+vec2f(1.18,0.057));
+    var grazing: f32 = smoothstep(0.14,0.57,ray.y);
+    var slope: vec2f = g.yz+0.279*cap.yz+(0.047+0.12*grazing)*micro.yz;
+    var down: vec3f = normalize(vec3f(slope.x,-1.0,slope.y));
+    var reflection: vec3f = reflect(ray,down);
+    var back: f32 = sat(-dot(down,ray));
+    var c2: f32 = 1.0-1.7777778*(1.0-back*back);
+    var outRay: vec3f = refract(ray,down,1.3333333);
+    var skyView: f32 = smoothstep(-0.013,0.047,c2);
+    var ca: f32 = sqrt(max(0.0,c2));
+    var fresnel: f32 = 0.0204+0.9796*pow(1.0-ca,5.0);
+    var shine: f32 = sat(dot(outRay,airSun()));
+    var zenith: f32 = sat(outRay.y);
+    var incoming: vec3f = mix(vec3f(0.57,0.657,0.716),vec3f(0.157,0.352,0.58),zenith);
+    incoming += vec3f(1.03,0.94,0.81)*(0.58*pow(shine,34.0)+3.6*pow(shine,580.0));
+    var band: f32 = 0.076+0.89*sat(-reflection.y);
+    var d: f32 = min(18.0,p.y/max(0.057,-reflection.y));
+    var receiver: vec3f = p+d*reflection;
+    var field: f32 = causticAt(receiver.xz+3.456*slopeSun(),3.456);
+    var channel: f32 = 1.0-smoothstep(0.61,2.27,abs(receiver.x-bend(receiver.z)));
+    var returns: vec3f = mix(vec3f(0.018,0.073,0.096),vec3f(0.173,0.256,0.257),channel*band)*(0.41+0.49*field);
+    returns = mix(returns,seaColor(reflection),smoothstep(4.0,16.0,d));
+    var sheen: f32 = pow(sat(dot(ray,sunlight())),8.0);
+    returns += vec3f(0.39,0.79,0.84)*(0.039+0.253*sheen)*sq(1.0-back);
+    var sparkle: f32 = bell((8.6+3.7*grazing)*(dot(slope,ray.xz)+0.298));
+    var glint: f32 = sat(dot(ray,normalize(vec3f(0.447,0.542,1.0))));
+    returns += vec3f(0.94,0.92,0.83)*uniforms.sunbeams*(0.048+0.78*pow(glint,12.0))*sparkle*(0.41+1.49*cap.w);
+    return mix(returns,incoming*(0.28+0.86*uniforms.sunbeams),skyView*(1.0-fresnel));
 }
-fn waterPath(rgb: vec3f, eye: vec3f, ray: vec3f, depth: f32) -> vec3f {
-    var t: f32 = phase();
+fn waterPath(rgb: vec3f, uv: vec2f, ray: vec3f, depth: f32) -> vec3f {
     var dist: f32 = depth*smoothstep(0.74,7.3,depth)*(1.46-0.93*uniforms.clarity);
-    dist *= 1.0-0.55*smoothstep(0.134,0.331,ray.y);
-    var trans: vec3f = exp(-dist*vec3f(0.269,0.171,0.152))*(1.0-smoothstep(10.1,14.1,depth));
-    var light: f32 = 0.0;
+    dist *= 1.0-0.81*smoothstep(0.124,0.317,ray.y);
+    var trans: vec3f = exp(-dist*vec3f(0.229,0.152,0.143))*(1.0-smoothstep(10.1,14.1,depth));
     var sun: vec3f = sunlight();
-    var origin: vec2f = eye.xz+(3.456-eye.y)*sun.xz/sun.y;
-    var slope: vec2f = ray.xz-ray.y*sun.xz/sun.y;
-    var span: f32 = min(depth,11.0);
-    for (var i: i32 = 0; i<9; i++) {
-        var d: f32 = (f32(i)+0.5)*span/9.0;
-        var q: vec2f = origin+slope*d;
-        var coef: vec4f = waveAt(q);
-        light += (0.14+0.021*coef.x+0.46*sq(coef.z))*smoothstep(0.3,2.34,d)*exp(-d*0.149);
-    }
-    var scatter: f32 = light*(span*0.111)*uniforms.sunbeams*(0.008+0.151*pow(sat(dot(ray,sun)),6.0));
-    // Integrate drifting light sheets where waves focus into the channel.
-    // Use their world intersections so a nearer fan can truncate a shaft.
-    var shafts: f32 = 0.0;
-    var z: f32 = floor(eye.z/1.5);
-    for (var i: i32 = 1; i<9; i++) {
-        var s: f32 = z+f32(i);
-        var k: f32 = wrapMod(s,12.0);
-        var d: f32 = (1.5*s-eye.z)/ray.z;
-        if (d<0.7 || d>span+0.46) { continue; }
-        var at: vec3f = eye+ray*d;
-        var cx: f32 = at.x+(3.456-at.y)*(0.34+0.21*sin(7.31*k)+0.12*at.x)-1.07+0.86*sin(4.74*k)+0.22*sin(t+k);
-        var wave: f32 = 1.63*sin(k*1.37+t)+0.43*sin(t*2.0-4.5*k);
-        var beam: f32 = 0.54+0.44*sin((8.0+3.5*cos(3.8*k))*cx+wave+0.82*sin(25.0*cx+t));
-        var fuzz: f32 = 0.31+0.67*sq(sin(32.0*cx+wave*1.62));
-        var aperture: f32 = bell(cx*0.72)*smoothstep(0.38,3.14,at.y);
-        var fade: f32 = smoothstep(1.1,3.1,d)*(1.0-smoothstep(8.7,11.0,d))*smoothstep(-0.46,0.34,span-d);
-        shafts += fade*aperture*(0.19+sq(beam)*fuzz);
-    }
-    scatter += shafts*uniforms.sunbeams*0.061;
-    return rgb*trans+seaColor(ray)*(vec3f(1.0)-trans)+vec3f(0.49,0.81,0.9)*scatter;
+    var light: vec4f = raysLinear(uv);
+    var segment: vec4f = (vec4f(depth)-vec4f(0.0,1.875,4.3125,7.3125))/vec4f(1.875,2.4375,3.0,3.5625);
+    var scatter: f32 = dot(light,clamp(segment,vec4f(0.0),vec4f(1.0)))*uniforms.sunbeams*(0.009+0.439*pow(sat(dot(ray,sun)),4.0));
+    return rgb*trans+seaColor(ray)*(vec3f(1.0)-trans)+vec3f(0.5,0.79,0.85)*scatter;
 }
 
 fn shoal(eye: vec3f, ray: vec3f, depth: f32) -> vec4f {
@@ -336,14 +413,14 @@ fn papilla(u: vec2f, count: f32) -> vec3f {
 fn lightSurface(p: vec3f, n: vec3f, ray: vec3f, color: vec3f, ao: f32, rough: f32) -> vec3f {
     var sun: vec3f = sunlight();
     var ground: vec2f = p.xz-sun.xz/sun.y*p.y;
-    var at: vec2f = (vec2f(clamp(ground.x+5.0,0.0,10.0),fract(ground.y/18.0)*18.0)*32.0+vec2f(1.0))/vec2f(322.0,578.0);
-    var oc: vec4f = textureSampleLevel(shadeTex,shadeSampler,at,0.0);
+    var at: vec2f = (vec2f(clamp(ground.x+5.0,0.0,10.0),fract(ground.y/18.0)*18.0)*20.0+vec2f(1.0))/vec2f(202.0,362.0);
+    var oc: vec4f = shadeLinear(at);
     var cover: f32 = oc.w*smoothstep(0.013,0.26,oc.y-p.y);
     var diff: f32 = sat(dot(n,sun)*0.74+0.29);
-    var f: f32 = waveAt(p.xz+(3.456-p.y)*sun.xz/sun.y).x;
+    var f: f32 = causticAt(p.xz+(3.456-p.y)*slopeSun(),3.456-p.y);
     var spec: f32 = pow(sat(dot(n,normalize(sun-ray))),mix(68.0,7.0,rough));
-    var caustic: f32 = uniforms.caustics*(0.69+2.8*f);
-    var light: vec3f = (0.12+0.88*ao)*(0.132+0.993*diff)*(0.443+caustic)*vec3f(1.02,1.0,0.92);
+    var caustic: f32 = uniforms.caustics*(0.091+0.46*f+0.411*min(f*f,13.0));
+    var light: vec3f = (0.12+0.88*ao)*(0.132+0.993*diff)*(0.372+caustic)*vec3f(1.02,1.0,0.92);
     var ambient: vec3f = vec3f(0.018,0.042,0.064)*(0.45+0.55*n.y)*ao;
     return color*(ambient+(1.0-0.588*cover)*light)+vec3f(spec*ao*0.17*(1.0-rough)*(1.0-cover));
 }
@@ -357,7 +434,7 @@ fn reefColor(p: vec3f, ray: vec3f, t: f32) -> vec3f {
     var grit: f32 = noise2Z(q*219.0,3942.0);
     var bio: f32 = fbm3Z(q*10.0,180.0);
     var cover: f32 = smoothstep(0.07,0.94,data.g);
-    var sand: vec3f = vec3f(0.484,0.583,0.492)*(0.49+0.61*grit);
+    var sand: vec3f = vec3f(0.484,0.583,0.492)*(0.63+0.42*grit);
     var rock: vec3f = mix(vec3f(0.077,0.063,0.086),vec3f(0.469,0.394,0.251),sat(0.26+bio-0.45))*(0.44+1.1*pores);
     var tissue: vec3f = mix(vec3f(0.388,0.148,0.135),vec3f(0.537,0.387,0.173),smoothstep(0.378,0.58,bio));
     rock = mix(rock,tissue*(0.42+1.25*data.w)*(0.67+0.66*grit),data.b);
@@ -406,7 +483,7 @@ fn draw(uv: vec2f) -> vec4f {
     var eye: vec3f = camera();
     var ray: vec3f = sight(uv);
     var rock: f32 = terrain(eye,ray);
-    var top: f32 = (3.456-eye.y)/max(0.001,ray.y);
+    var top: f32 = seaHit(eye,ray);
     var hit: vec4f = garden(eye,ray,uv,min(rock,top));
     var p: vec3f = eye+ray*hit.x;
     var color: vec3f = seaColor(ray);
@@ -423,7 +500,7 @@ fn draw(uv: vec2f) -> vec4f {
         color = mix(color,fish.rgb,fade);
         hit.x = mix(hit.x,fish.w,fade);
     }
-    return vec4f(waterPath(color,eye,ray,hit.x)+bubbles(eye,ray,hit.x),1.0);
+    return vec4f(waterPath(color,uv,ray,hit.x)+bubbles(eye,ray,hit.x),1.0);
 }
 
 @fragment

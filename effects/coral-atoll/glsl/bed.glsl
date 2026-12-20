@@ -88,7 +88,7 @@ vec3 outcrop(vec2 p, float count) {
     return vec3(h*18.0/count,tone,crown);
 }
 vec4 draw(vec2 pixel) {
-    vec2 p = vec2(pixel.x-384.0,pixel.y-1.0)/80.0;
+    vec2 p = vec2(pixel.x-288.0,pixel.y-1.0)/60.0;
     float x = abs(p.x-bend(p.y));
     float grains = noise2Z(p*29.0,522.0);
     float f = fbm3Z(p*(16.0/18.0),16.0);

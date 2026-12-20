@@ -17,6 +17,16 @@ uniform float surface;
 uniform highp sampler2D bedTex;
 out vec4 fragColor;
 
+vec4 bedLinear(vec2 uv) {
+    vec2 extent = vec2(textureSize(bedTex,0));
+    vec2 p = clamp(uv*extent-vec2(0.5),vec2(0.0),extent-vec2(1.001));
+    ivec2 a = ivec2(floor(p));
+    vec2 f = fract(p);
+    vec4 lo = mix(texelFetch(bedTex,a,0),texelFetch(bedTex,a+ivec2(1,0),0),f.x);
+    vec4 hi = mix(texelFetch(bedTex,a+ivec2(0,1),0),texelFetch(bedTex,a+ivec2(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
 float hashCell(vec2 p) {
     uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
     h = (h ^ (h >> 16u))*2246822519u;
@@ -36,7 +46,7 @@ vec3 camera() {
 }
 
 vec4 bedAt(vec2 p) {
-    return textureLod(bedTex,vec2(clamp(0.5+p.x/9.6,0.001,0.999),(fract(p.y/18.0)*1440.0+1.0)/1442.0),0.0);
+    return bedLinear(vec2(clamp(0.5+p.x/9.6,0.001,0.999),(fract(p.y/18.0)*1080.0+1.0)/1082.0));
 }
 
 // Anchor colonies in staggered shelves on the measured reef surface.
