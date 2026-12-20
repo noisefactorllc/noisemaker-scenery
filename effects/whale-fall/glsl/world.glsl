@@ -19,8 +19,52 @@ uniform float snow;
 uniform highp sampler2D bedTex;
 uniform highp sampler2D faunaTex;
 uniform highp sampler2D tilesTex;
+uniform highp sampler2D waveTex;
+uniform highp sampler2D fluxTex;
+uniform highp sampler2D raysTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
+
+vec4 waveLinear(vec2 uv) {
+    vec2 extent = vec2(textureSize(waveTex,0));
+    vec2 p = clamp(uv*extent-vec2(0.5),vec2(0.0),extent-vec2(1.001));
+    ivec2 a = ivec2(floor(p));
+    vec2 f = fract(p);
+    vec4 lo = mix(texelFetch(waveTex,a,0),texelFetch(waveTex,a+ivec2(1,0),0),f.x);
+    vec4 hi = mix(texelFetch(waveTex,a+ivec2(0,1),0),texelFetch(waveTex,a+ivec2(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
+vec4 bedLinear(vec2 uv) {
+    vec2 extent = vec2(textureSize(bedTex,0));
+    vec2 p = clamp(uv*extent-vec2(0.5),vec2(0.0),extent-vec2(1.001));
+    ivec2 a = ivec2(floor(p));
+    vec2 f = fract(p);
+    vec4 lo = mix(texelFetch(bedTex,a,0),texelFetch(bedTex,a+ivec2(1,0),0),f.x);
+    vec4 hi = mix(texelFetch(bedTex,a+ivec2(0,1),0),texelFetch(bedTex,a+ivec2(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
+vec4 fluxLinear(vec2 uv) {
+    vec2 extent = vec2(textureSize(fluxTex,0));
+    vec2 p = clamp(uv*extent-vec2(0.5),vec2(0.0),extent-vec2(1.001));
+    ivec2 a = ivec2(floor(p));
+    vec2 f = fract(p);
+    vec4 lo = mix(texelFetch(fluxTex,a,0),texelFetch(fluxTex,a+ivec2(1,0),0),f.x);
+    vec4 hi = mix(texelFetch(fluxTex,a+ivec2(0,1),0),texelFetch(fluxTex,a+ivec2(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
+vec4 raysLinear(vec2 uv) {
+    vec2 extent = vec2(textureSize(raysTex,0));
+    vec2 p = clamp(uv*extent-vec2(0.5),vec2(0.0),extent-vec2(1.001));
+    ivec2 a = ivec2(floor(p));
+    vec2 f = fract(p);
+    vec4 lo = mix(texelFetch(raysTex,a,0),texelFetch(raysTex,a+ivec2(1,0),0),f.x);
+    vec4 hi = mix(texelFetch(raysTex,a+ivec2(0,1),0),texelFetch(raysTex,a+ivec2(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
 
 float hashCell(vec2 p) {
     uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
@@ -87,11 +131,7 @@ float smoothMin(float a, float b, float r) {
 vec4 seabed(vec2 p) {
     vec2 g = vec2(383.5+p.x/(0.0123+0.0041*p.y),log(0.5*(p.y+3.1))/0.00489-0.5);
     g = clamp(g,vec2(0.0),vec2(766.99,702.99));
-    ivec2 a = ivec2(floor(g));
-    vec2 f = fract(g);
-    vec4 lo = mix(texelFetch(bedTex,a,0),texelFetch(bedTex,a+ivec2(1,0),0),f.x);
-    vec4 hi = mix(texelFetch(bedTex,a+ivec2(0,1),0),texelFetch(bedTex,a+ivec2(1),0),f.x);
-    return mix(lo,hi,f.y);
+    return bedLinear((g+vec2(0.5))/vec2(768.0,704.0));
 }
 float hazeNoise(vec2 q) {
     vec2 p = q;
@@ -105,46 +145,94 @@ float hazeNoise(vec2 q) {
     return v;
 }
 
-
 vec3 marine(vec3 c, float d) {
     vec3 absorption = exp(-vec3(0.162,0.104,0.071)*d);
     vec3 haze = vec3(0.002,0.062,0.138)*(1.0-exp(-0.16*d));
     return c*absorption+haze;
 }
-float caustic(vec3 p, float t) {
-    vec2 q = (p.xz+vec2(0.241,0.196)*p.y)*1.667;
-    float w = noise2(0.831*q+vec2(0.473*sin(t),0.381*cos(t)));
-    float a = noise2(q+vec2(2.041*w));
-    float b = noise2(q*2.177+vec2(a,0.138*sin(2.0*t)));
-    return 0.396+0.721*w+1.08*bell(18.62*(a+0.431*b-0.679));
-}
-vec3 daylight(vec3 eye, vec3 d, float dist, float t) {
-    vec3 p = eye+d*min(38.0,dist);
-    vec2 h = (p.xy-vec2(0.53,1.57))/max(2.0,p.z);
-    vec2 point = vec2(0.087,0.487);
-    float w = noise2(h*vec2(9.73,14.61)+vec2(0.671*sin(t),0.53*cos(t)));
-    vec2 v = h-point;
-    float len = length(v);
-    float slope = v.x/sqrt(0.004916+v.y*v.y);
-    vec2 q = vec2(7.71*slope+0.413*sin(t),len*1.54+0.561*cos(t));
-    float l = hazeNoise(q);
-    float beam = sq(sat(1.64*l-0.374))+0.59*pow(noise2(4.614*q),5.0);
-    vec3 shafts = vec3(0.006,0.394,0.891)*beam*bell(3.177*v.x)*(0.32+1.77*sq(sat(h.y+0.35)));
-    shafts += vec3(0.051,0.631,1.362)*exp(-4.967*len)*(0.77+0.663*w);
-    shafts *= (1.0-exp(-dist*0.051))*(0.341+1.63*sunlight);
-    return shafts;
-}
-vec3 deep(vec3 d, float t) {
-    vec2 uv = d.xy/d.z;
-    vec2 delta = uv-vec2(0.087,0.487);
-    float h = length(delta);
-    vec3 c = mix(vec3(0.001,0.018,0.041),vec3(0.002,0.081,0.177),bell(3.1*uv.y));
-    float w = hazeNoise(uv*vec2(26.16,91.71)+vec2(0.91*sin(t),0.67*cos(2.0*t)));
-    c += vec3(0.581,4.51,6.77)*sunlight*bell(h*5.174)*sq(0.391+w);
-    c += vec3(1.831,2.271,3.71)*sunlight*bell(h*9.13)*sq(w);
-    return c;
+
+// A single direction in air defines both Snell's window and the
+// underwater beam axis. The horizontal wave train repeats in world space.
+vec3 airSun() { return normalize(vec3(0.142,0.747,1.0)); }
+vec3 subSun() { return -refract(-airSun(),vec3(0.0,1.0,0.0),0.75); }
+vec2 slopeSun() { return subSun().xz/subSun().y; }
+vec2 seaUV(vec2 p) {
+    return (fract(p/vec2(6.0,9.0))*vec2(384.0,576.0)+vec2(1.0))/vec2(386.0,578.0);
 }
 
+vec4 waveAt(vec2 p) { return waveLinear(seaUV(p)); }
+
+float causticAt(vec2 p, float depth) {
+    vec2 uv = (fract(p/vec2(6.0,9.0))*vec2(240.0,360.0)+vec2(1.0))/vec2(242.0,362.0);
+    vec2 flux = fluxLinear(uv).xy;
+    return mix(flux.x,flux.y,smoothstep(1.29,3.227,depth));
+}
+
+// Search across the visible displacement interval before refining the
+// first crossing. A nearer crest can hide the underside of the next one.
+float seaHit(vec3 eye, vec3 ray) {
+    if (ray.y<0.035) { return 25.0; }
+    float nearD = (3.456-0.322-eye.y)/ray.y;
+    float farD = min(14.1,(3.456+0.322-eye.y)/ray.y);
+    if (nearD>farD) { return 25.0; }
+    float a = nearD;
+    float b = nearD;
+    bool found = false;
+    for (int j = 1; j<=18; j++) {
+        b = mix(nearD,farD,float(j)/18.0);
+        vec3 p = eye+ray*b;
+        if (p.y>3.456+waveAt(p.xz).x) { found = true; break; }
+        a = b;
+    }
+    if (!found) { return 25.0; }
+    for (int j = 0; j<6; j++) {
+        float mid = (a+b)*0.5;
+        vec3 p = eye+ray*mid;
+        if (p.y>3.456+waveAt(p.xz).x) { b = mid; } else { a = mid; }
+    }
+    return 0.5*(a+b);
+}
+
+// Distances in the wave field measure 2.75 scene units. Filter the
+// capillary slopes as the footprint lengthens on a grazing line of sight.
+vec3 undertow(vec3 p, vec3 ray) {
+    vec4 g = waveAt(p.xz);
+    vec4 cap = waveAt(3.0*p.xz+vec2(1.27,0.17));
+    vec4 fine = waveAt(9.0*p.xz);
+    vec2 slope = g.yz+0.31*cap.yz+0.16*smoothstep(0.14,0.71,ray.y)*fine.yz;
+    vec3 n = normalize(vec3(slope.x,-1.0,slope.y));
+    vec3 outRay = refract(ray,n,1.3333333);
+    vec3 reflection = reflect(ray,n);
+    float c = sat(-dot(ray,n));
+    float k = 1.0-1.7777778*(1.0-c*c);
+    float disk = smoothstep(0.0,0.077,k)*(0.98-0.98*pow(1.0-sqrt(max(0.0,k)),5.0));
+    float flash = pow(sat(dot(outRay,airSun())),113.0);
+    float mirror = bell(1.47*(reflection.y+0.15));
+    float net = causticAt(p.xz+reflection.xz*2.18,2.81);
+    float lace = bell((c-0.629)*12.13)*(0.37+2.63*cap.w);
+    float clear = 0.178+1.27*bell(0.509*(p.x-0.49))*bell(0.38*(p.z-6.43));
+    float light = (0.057+0.54*mirror)*(0.167+0.277*net)+1.817*lace+disk*(1.19+8.3*flash);
+    return clear/(1.0+0.155*light)*(vec3(0.047,1.27,2.61)*light+vec3(0.36,1.06,1.29)*sq(light))*sunlight;
+}
+float caustic(vec3 p) {
+    float depth = 3.456-p.y/2.75;
+    vec2 q = p.xz/2.75+depth*slopeSun();
+    float flux = causticAt(q,depth);
+    return 0.438+0.293*flux+0.191*min(flux*flux,9.0);
+}
+vec3 deep(vec3 p, vec3 ray, float top) {
+    vec3 farWater = mix(vec3(0.001,0.018,0.041),vec3(0.002,0.081,0.177),bell(3.1*ray.y));
+    if (top>=38.63) { return farWater; }
+    return farWater+undertow(p/2.75,ray)*(1.0-smoothstep(21.4,38.63,top));
+}
+
+vec3 daylight(vec2 uv, float dist) {
+    if (dist<1.58) { return vec3(0.0); }
+    vec4 light = raysLinear(uv);
+    vec4 visible = smoothstep(vec4(1.58,4.0,8.0,15.0),vec4(7.0,13.0,22.0,33.0),vec4(dist));
+    float power = dot(light,visible);
+    return vec3(0.093,2.267,4.71)*power;
+}
 float hitBed(vec3 eye, vec3 ray) {
     if (ray.y > 0.351) { return 99.0; }
     float d = 0.131;
@@ -175,7 +263,7 @@ vec3 gravel(vec3 p, vec3 ray, float t, float dist) {
     float grit = noise2(q*169.2);
     float crumbs = noise2(q*59.271);
     vec3 n = normalize(vec3(dx,2.0*e.x,dz)+e.x*vec3(grit-0.5,0.0,crumbs-0.5));
-    vec3 l = normalize(vec3(0.14,0.72,0.61));
+    vec3 l = subSun();
     float k = sat(dot(n,l));
     float gleam = pow(sat(dot(l,reflect(ray,n))),23.0);
     float dark = smoothstep(0.284,0.471,g.y);
@@ -184,7 +272,7 @@ vec3 gravel(vec3 p, vec3 ray, float t, float dist) {
     sand *= (0.476+0.927*grit+0.671*crumbs)*g.y*sq(k);
     sand += vec3(0.371,0.651,1.131)*gleam*sq(crumbs)*(0.481+dark);
     sand += vec3(1.13,0.831,0.41)*fragment*(0.111+0.991*k);
-    sand *= (0.361+sunlight*caustic(p,t))*smoothstep(-0.121,0.411,abs(p.x-spine(p.z)));
+    sand *= (0.361+sunlight*caustic(p))*smoothstep(-0.121,0.411,abs(p.x-spine(p.z)));
     float shelf = smoothstep(1.21,3.734,abs(p.x-spine(p.z)+0.111*p.z));
     float wash = sq(1.0-shelf)*(0.176+0.95*fbm(p.xz*2.977))*(0.184+0.441*g.w+0.67*grit);
     sand += vec3(0.194,0.329,0.411)*wash*(0.531+0.651*sq(k))*smoothstep(0.551,1.331,abs(p.x-spine(p.z)));
@@ -195,6 +283,22 @@ float calcite(vec3 p) {
     vec2 offset = vec2(41.0,73.0)*floor(p.z);
     float h = fract(p.z);
     return mix(noise2(p.xy+offset),noise2(p.xy+offset+vec2(41.0,73.0)),h*h*(3.0-2.0*h));
+}
+
+// Two offset lattices seed rounded cavities. The gradient points into
+// the pore and turns the specular lobe along its exposed mineral rim.
+vec4 cancellous(vec3 p) {
+    vec4 best = vec4(0.0,0.0,0.0,1.0);
+    for (int j = 0; j<2; j++) {
+        vec3 loc = p+vec3(0.5*float(j));
+        vec3 cell = floor(loc);
+        float key = hashCell(cell.xy+vec2(cell.z*73.0+float(j)*211.0,cell.z*13.0));
+        vec3 delta = fract(loc)-vec3(0.5)-0.191*(fract(vec3(31.31,73.77,15.23)*key)-vec3(0.5));
+        float r = 0.081+0.239*key*key;
+        float t = length(delta)-r;
+        if (t<best.w) { best = vec4(-delta*(1.0-smoothstep(0.024,0.081,t)),t); }
+    }
+    return best;
 }
 
 // Elliptical arch segments, individually broken, leaning and thinning toward their tips.
@@ -241,10 +345,14 @@ vec4 ribs(vec3 eye, vec3 ray, float limit) {
         if (close.x*side < -0.491 || close.y < -0.761) { continue; }
         if (abs(length(close.xy/shape.xy)-1.0)*min(shape.x,shape.y) > span+r) { continue; }
         float d = max(0.064,middle-span);
-        for (int j = 0; j < 15; j++) {
+        for (int j = 0; j < 18; j++) {
             vec3 q = local+d*dir;
             float gap = ribDistance(q,shape,side).x;
             if (gap < 0.042) {
+                if (d<7.83 && erosion>0.001) {
+                    float pore = cancellous((eye+d*ray)*5.378).w;
+                    gap += 0.034*erosion*(1.0-smoothstep(-0.19,0.031,pore))*(1.0-smoothstep(5.1,7.83,d));
+                }
                 float rough = noise2(vec2(q.x+q.z*0.371,q.y+q.z*0.75)*17.19);
                 gap += 0.021*(rough-0.4);
             }
@@ -257,7 +365,7 @@ vec4 ribs(vec3 eye, vec3 ray, float limit) {
                 result = vec4(norm,d);
                 break;
             }
-            d += gap*0.691;
+            d += gap*0.609;
             if (d > middle+span || d >= result.a) { break; }
         }
     }
@@ -322,28 +430,40 @@ vec3 ivory(vec3 p, vec3 normal, vec3 ray, float d, float t) {
     float pit = smoothstep(0.661,0.811,c+0.27*(mid-0.47));
     float dent = smoothstep(0.6,0.76,fibers*0.63+0.49*grit);
     vec3 grain = vec3(c-0.5,grit-0.5,fibers-0.5);
-    vec3 n = normalize(normal+grain*(0.217+0.68*dent+0.417*pit)*erosion);
+    vec4 rimPit = cancellous(p*5.378);
+    vec4 finePit = cancellous(p*20.49+vec3(0.358*mid));
+    float boneMask = erosion*(1.0-smoothstep(5.1,10.21,d));
+    float socket = boneMask*(1.0-smoothstep(-0.156,0.021,rimPit.w));
+    float shell = bell((rimPit.w+0.018)*12.03)*boneMask*(1.0-smoothstep(0.024,0.081,rimPit.w));
+    float honey = (1.0-smoothstep(-0.11,0.063,finePit.w))*boneMask;
+    vec3 gradient = 3.61*shell*rimPit.xyz+3.17*boneMask*bell(finePit.w*11.03)*finePit.xyz;
+    vec3 n = normalize(normal+gradient-normal*dot(normal,gradient)+grain*(0.19+0.34*dent+0.33*pit)*erosion);
     float lower = 1.0-smoothstep(0.21,1.491,p.y+0.013*p.z);
     float crust = smoothstep(0.691,0.883,patches+0.044*lower+0.083*grit);
     vec3 material = mix(vec3(0.914,0.856,0.697),vec3(0.116,0.043,0.017),crust);
-    float cavity = max(pit,dent*0.746)*erosion;
+    float cavity = max(max(pit*0.49,dent*0.616)*erosion,max(socket,0.89*honey));
+    float rust = smoothstep(0.524,0.708,patches+0.086*lower+0.085*shell);
+    material *= mix(vec3(1.09,1.044,0.896),vec3(0.621,0.303,0.122),rust*erosion);
+    material += vec3(0.327,0.364,0.311)*shell;
     float porous = smoothstep(0.531,0.741,low+0.071*fibers);
     material *= 1.0-0.321*porous;
-    material *= (0.44+0.598*grit+0.291*fibers)*(1.0-1.01*cavity);
-    vec3 l = normalize(vec3(0.071-p.x*0.187,0.89,0.561));
+    material *= (0.44+0.598*grit+0.291*fibers)*(1.0-0.967*cavity);
+    vec3 l = subSun();
     float light = sat(dot(n,l));
     float rim = sq(1.0-sat(-dot(n,ray)));
     float ao = smoothstep(0.0,0.359,p.y-trench(p.z)+0.057);
-    float weave = caustic(p,t);
+    float weave = caustic(p);
     vec3 spec = vec3(0.017,0.651,1.734)*(rim*light+0.33*sq(light))*weave;
     vec3 lamp = normalize(vec3(-0.291,0.431,-0.85));
-    vec3 col = material*(vec3(0.138,0.211,0.281)*(0.41+sq(light))+vec3(0.327,1.537,2.211)*light*sunlight*weave);
-    col += material*vec3(1.131,0.961,0.814)*sq(sat(dot(lamp,n)))*exp(-0.111*d);
+    vec3 col = material*(vec3(0.138,0.211,0.281)*(0.41+sq(light))+vec3(0.354,1.396,2.073)*light*sunlight*weave);
+    col += material*vec3(1.65,1.23,0.899)*sq(sat(dot(lamp,n)))*exp(-0.111*d);
     col += vec3(0.091,0.497,0.791)*material*sat(n.y+0.29)*bell((p.y-2.3)*0.87);
-    col += vec3(0.071,0.941,2.181)*rim*sat(n.y+0.41)*grit;
+    col += vec3(0.063,0.824,1.863)*rim*sat(n.y+0.41)*grit;
     col += spec*(1.0-cavity)*(0.411+0.491*sunlight);
     col += vec3(0.837,1.197,1.76)*pow(sat(dot(l,reflect(ray,n))),16.0)*fibers;
-    return col*(0.261+0.739*ao);
+    float shine = pow(sat(dot(n,normalize(l-ray))),mix(98.0,14.0,sat(0.53*porous+cavity)));
+    col += vec3(0.637,1.28,1.65)*shine*shell*weave;
+    return col*(0.173+0.827*ao)*(1.0-0.793*cavity);
 }
 
 vec4 fish(vec3 eye, vec3 ray, vec4 a, vec4 b, vec4 hit, float i, float t) {
@@ -528,7 +648,7 @@ vec3 ink(vec3 eye, vec3 ray, vec4 hit, float t) {
         float eddy = hazeNoise(q*1.581+shift);
         float plume = hazeNoise(q*3.9+vec2(1.731*eddy)+shift*2.0);
         float depth = smoothstep(0.14,0.47,eddy*0.68+plume*0.51-0.249*sq(x/width));
-        float strength = smoothstep(-0.183,0.114,p.y)*depth;
+        float strength = smoothstep(-0.183,0.114,p.y)*depth*smoothstep(0.0,1.28,hit.a-z);
         vec3 cloud = vec3(0.002,0.016,0.039)*(0.11+0.71*plume);
         cloud += vec3(0.087,0.221,0.391)*sq(1.0-depth)*eddy;
         col = mix(col,cloud,strength*0.853);
@@ -550,11 +670,13 @@ vec4 draw(vec2 uv) {
     } else if (floorT < 98.0) {
         color = marine(gravel(p,ray,t,floorT),floorT);
     } else {
-        color = deep(ray,t);
+        float top = seaHit(eye/2.75,ray)*2.75;
+        color = deep(eye+ray*top,ray,top);
+        hit.a = min(hit.a,mix(top,min(99.0,(9.504-eye.y)/max(0.02,ray.y)),smoothstep(32.73,38.63,top)));
     }
     vec4 object = colonies(eye,ray,vec4(color,hit.a),t);
     vec3 ambient = ink(eye,ray,object,t);
-    return vec4(ambient+daylight(eye,ray,object.a,t),object.a);
+    return vec4(ambient+daylight(uv,object.a),object.a);
 }
 
 void main() { fragColor = draw(v_texCoord); }
