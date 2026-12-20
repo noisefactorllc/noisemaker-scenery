@@ -1,0 +1,121 @@
+{
+  "name": "Lichen Tundra",
+  "func": "lichenTundra",
+  "description": "Glide above a winding meltwater stream through autumn bearberry, heather, and pale reindeer-lichen tundra beneath rippled emerald aurora curtains and jagged polar peaks.",
+  "tags": [
+    "landscape",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.25,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "drift": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.001,
+      "uniform": "drift"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "aurora": {
+      "type": "float",
+      "default": 0.78,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.001,
+      "uniform": "aurora"
+    },
+    "lichen": {
+      "type": "float",
+      "default": 0.76,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.001,
+      "uniform": "lichen"
+    },
+    "foliage": {
+      "type": "float",
+      "default": 0.74,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.001,
+      "uniform": "foliage"
+    },
+    "ripples": {
+      "type": "float",
+      "default": 0.48,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.001,
+      "uniform": "ripples"
+    },
+    "stars": {
+      "type": "float",
+      "default": 0.75,
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.001,
+      "uniform": "stars"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet streamGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet bankSway = osc(type: oscKind.sine, min: 0.38, max: 0.62, speed: 1, offset: 0.14)\nlet skyBreath = osc(type: oscKind.sine, min: 0.44, max: 0.58, speed: 1, offset: 0.62)\nlet curtainPulse = osc(type: oscKind.sine, min: 0.68, max: 0.90, speed: 1, offset: 0.35)\n\nlichenTundra(\n  travel: streamGlide,\n  drift: bankSway,\n  altitude: skyBreath,\n  aurora: curtainPulse,\n  lichen: 0.76,\n  foliage: 0.74,\n  ripples: 0.48,\n  stars: 0.75\n)\n  .subchain(name: \"optics\", id: \"ltun\") {\n    .fxaa(strength: 0.52, sharpness: 1.0)\n    .bloom(threshold: 0.78, softKnee: 0.18, radius: 16, intensity: 0.14, taps: 15)\n    .grade(vibrance: 0.08, vignetteAmount: 0.18, vigHiProtect: 0.85)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": { "slot": 0, "components": "xy" },
+    "time": { "slot": 0, "components": "z" },
+    "travel": { "slot": 0, "components": "w" },
+    "drift": { "slot": 1, "components": "x" },
+    "altitude": { "slot": 1, "components": "y" },
+    "aurora": { "slot": 1, "components": "z" },
+    "lichen": { "slot": 1, "components": "w" },
+    "foliage": { "slot": 2, "components": "x" },
+    "ripples": { "slot": 2, "components": "y" },
+    "stars": { "slot": 2, "components": "z" }
+  },
+  "textures": {
+    "_world": {
+      "width": { "scale": 1.0 },
+      "height": { "scale": 1.0 },
+      "format": "rgba16f"
+    },
+    "_glow": {
+      "width": { "scale": 0.5 },
+      "height": { "scale": 0.5 },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {},
+      "outputs": { "color": "_world" }
+    },
+    {
+      "name": "glow",
+      "program": "glow",
+      "inputs": { "worldTex": "_world" },
+      "outputs": { "color": "_glow" }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
+      "outputs": { "color": "outputTex" }
+    }
+  ]
+}
