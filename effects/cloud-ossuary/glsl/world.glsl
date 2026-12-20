@@ -18,6 +18,8 @@ uniform highp sampler2D poseTex;
 uniform highp sampler2D boundsTex;
 uniform highp sampler2D solarTex;
 uniform highp sampler2D landTex;
+uniform highp sampler2D strataTex;
+uniform highp sampler2D bankTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -54,10 +56,18 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
-
+float spine(float z) {
+    return 1.831*sin(0.291*z)+0.093*z+8.691*smoothstep(13.0,29.0,z);
+}
+float scaleAt(float z) {
+    return 1.0-0.842*smoothstep(11.0,27.0,z);
+}
+float crest(float z) {
+    return 0.251*sin(z*0.631)+0.049*z+1.137*smoothstep(16.0,22.0,z)-1.31*smoothstep(22.0,26.3,z);
+}
 vec3 camera() {
     float phase = 6.28318530718*fract(time);
-    return vec3(1.71*sin(0.26*(6.3*approach-0.27))+0.71*(travel-0.5),1.79+0.84*altitude,6.3*approach-0.27);
+    return vec3(spine(6.3*approach-0.27)+0.113+0.591*(travel-0.5),1.539+0.846*altitude+crest(6.3*approach-0.27),6.3*approach-0.27);
 
 }
 
@@ -65,8 +75,8 @@ vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
     float phase = 6.28318530718*fract(time);
     film = turn(film,0.053*cos(phase));
-    vec2 yz = turn(vec2(film.y,0.79),-(0.018+0.097*sin(phase)));
-    vec2 xz = turn(vec2(film.x,yz.y),-(0.32*cos(0.26*(6.3*approach+2.0))));
+    vec2 yz = turn(vec2(film.y,0.679),0.228+0.021*sin(phase));
+    vec2 xz = turn(vec2(film.x,yz.y),-(0.386*cos(0.291*(6.3*approach+2.97))+0.263));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -74,7 +84,7 @@ vec3 viewRay(vec2 uv) {
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
     vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 20; g++) {
+    for (int g = 0; g < 28; g++) {
         vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
         vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
         vec3 t0g = (lo.xyz-eye)*inv;
@@ -84,41 +94,59 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
         float start = max(0.0,max(entry.x,max(entry.y,entry.z)));
         if (start >= best.x || start > min(exitT.x,min(exitT.y,exitT.z))) { continue; }
         for (int i = int(lo.w); i < int(hi.w); i++) {
-            vec3 rel = eye-texelFetch(poseTex,ivec2(0,i),0).xyz;
-            vec4 u = texelFetch(poseTex,ivec2(1,i),0);
-            vec4 v = texelFetch(poseTex,ivec2(2,i),0);
-            vec4 w = texelFetch(poseTex,ivec2(3,i),0);
-            vec3 o = vec3(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
-            vec3 d = vec3(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
-            vec3 extent = vec3(u.w,v.w,w.w);
-            vec3 invLocal = vec3(1.0)/(d+vec3(1e-8));
-            vec3 a = o/extent;
-            vec3 b = d/extent;
-            float scale = 1.0/dot(b,b);
-            float mid = -dot(a,b)*scale;
-            vec3 foot = a+b*mid;
-            float r2 = 1.0-dot(foot,foot);
-            if (r2 <= 0.0) { continue; }
-            float halfT = sqrt(r2*scale);
-            float nearT = mid-halfT;
-            float farT = mid+halfT;
-            if (nearT > 0.0 && nearT < min(farT,best.x)) {
-                best = vec3(nearT,float(i),farT-nearT);
+
+            // A swept sphere with linearly changing radius. Intersect the
+            // tangent cone between its end caps and both spherical joints.
+            vec4 startP = texelFetch(poseTex,ivec2(0,i),0);
+            vec4 endP = texelFetch(poseTex,ivec2(1,i),0);
+            vec4 basis = texelFetch(poseTex,ivec2(2,i),0);
+            vec3 o = eye-startP.xyz;
+            float len = abs(basis.w);
+            float k = (startP.w-endP.w)/len;
+            float axial = dot(o,basis.xyz);
+            float proj = dot(ray,basis.xyz);
+            float rel = dot(o,ray);
+            float rem = dot(o,o);
+            float ortho = 1.0-k*k;
+            float a = ortho-proj*proj;
+            float b = ortho*rel+proj*(k*startP.w-axial);
+            float c = ortho*rem-axial*axial+2.0*k*startP.w*axial-startP.w*startP.w;
+            float disc = b*b-a*c;
+            if (disc>0.0 && abs(a)>0.0000001) {
+                float at = (-b-sqrt(disc))/a;
+                float h = axial+at*proj;
+                if (h>=k*startP.w && h<=len+k*endP.w && at>0.0 && at<best.x) {
+                    best = vec3(at,float(i),sqrt(disc));
+                }
+            }
+            float r = rel*rel-rem+startP.w*startP.w;
+            if (r>0.0) {
+                float t = -rel-sqrt(r);
+                if (t>0.0 && t<best.x) { best = vec3(t,float(i),sqrt(r)); }
+            }
+            // Assign shared joints to the next segment's initial sphere,
+            // including the transverse connector back to the first rib.
+            // Preserve an enlarged cap when the taper had to be limited.
+            vec3 tail = eye-endP.xyz;
+            float u = dot(tail,ray);
+            float v = u*u-dot(tail,tail)+endP.w*endP.w;
+            if (v>0.0 && basis.w>0.0) {
+                float t = -u-sqrt(v);
+                if (t>0.0 && t<best.x) { best = vec3(t,float(i),sqrt(v)); }
             }
         }
     }
     return best;
 }
-vec3 sun() { return normalize(vec3(0.14,0.21,1.0)); }
-
+vec3 sun() { return normalize(vec3(1.213,0.396,1.0)); }
 float transmission(vec3 p) {
-    vec2 xy = (p.xy-p.z*sun().xy/sun().z)/0.077+vec2(255.5,127.5);
+    vec2 xy = (p.xy-p.z*sun().xy/sun().z)/0.091+vec2(457.5,170.5);
     if (min(xy.x,xy.y) < 0.0 || xy.x > 510.99 || xy.y > 254.99) { return 1.0; }
     ivec2 base = ivec2(floor(xy));
     vec2 f = fract(xy);
     vec4 z = vec4(texelFetch(solarTex,base,0).x,texelFetch(solarTex,base+ivec2(1,0),0).x,
                   texelFetch(solarTex,base+ivec2(0,1),0).x,texelFetch(solarTex,base+ivec2(1,1),0).x);
-    vec4 amount = smoothstep(vec4(-0.15),vec4(0.36),vec4(p.z)-z+vec4(0.29));
+    vec4 amount = smoothstep(vec4(-0.15),vec4(0.36),vec4(p.z)-z+vec4(0.139));
     float light = mix(mix(amount.x,amount.y,f.x),mix(amount.z,amount.w,f.x),f.y);
     float border = min(min(xy.x,xy.y),min(511.0-xy.x,255.0-xy.y));
     return mix(1.0,light,smoothstep(0.0,19.0,border));
@@ -126,19 +154,24 @@ float transmission(vec3 p) {
 
 
 float floorAt(vec2 p) {
-    vec2 pixel = clamp(p/0.084+vec2(319.5,85.5),vec2(0.0),vec2(638.999,510.999));
-    ivec2 i = ivec2(floor(pixel));
-    vec2 f = fract(pixel);
-    return mix(mix(texelFetch(landTex,i,0).r,texelFetch(landTex,i+ivec2(1,0),0).r,f.x),
-               mix(texelFetch(landTex,i+ivec2(0,1),0).r,texelFetch(landTex,i+ivec2(1,1),0).r,f.x),f.y);
+    vec2 pixel = clamp(vec2((p.x-spine(p.y))/0.014,p.y/0.027)+vec2(159.5,64.5),vec2(0.0),vec2(318.999,1150.999));
+    return textureLod(landTex,(pixel+vec2(0.5))/vec2(320.0,1152.0),0.0).x;
 }
-
 float terrain(vec3 eye, vec3 ray, float limit) {
+    if (ray.y>0.163) { return 180.0; }
     float d = 0.35;
     float last = 0.0;
-    for (int k = 0; k < 60; k++) {
+    for (int k = 0; k < 66; k++) {
         d = min(d,min(38.0,limit));
         vec3 p = eye+ray*d;
+        if (p.z>28.0) { break; }
+        float separation = abs(p.x-spine(p.z))-2.103;
+        if (separation>0.5) {
+            if (d>=limit || d>=38.0) { break; }
+            last = d;
+            d += separation/(abs(ray.x)+0.621*abs(ray.z)+0.001+0.889*smoothstep(6.0,13.0,p.z));
+            continue;
+        }
         float h = p.y-floorAt(p.xz);
         if (h < 0.0) {
             for (int i = 0; i < 7; i++) {
@@ -150,128 +183,159 @@ float terrain(vec3 eye, vec3 ray, float limit) {
         }
         if (d >= limit || d >= 38.0) { break; }
         last = d;
-        d += max(0.06+d*0.039,h*0.52);
+        d += max(0.013+d*0.009,min(0.52+d*0.037,h*0.39));
     }
     return 180.0;
 }
 
 
-vec3 horizon(vec3 eye, vec3 ray, float t) {
+vec4 mineral(vec2 p) {
+    vec2 uv = (abs(fract(p*0.5)*2.0-vec2(1.0))*638.999+vec2(0.5))/640.0;
+    return textureLod(strataTex,uv,0.0);
+}
 
-    vec2 dir = ray.xy/max(0.12,ray.z);
-    vec2 cloudUV = dir*vec2(3.2,9.0)+0.29*vec2(sin(t),cos(t));
-    float vapor = fbm(cloudUV);
-    vec3 high = vec3(0.19,0.13,0.11);
-    vec3 low = vec3(1.96,1.01,0.46);
-    vec3 sky = mix(high,low,exp(-4.7*max(0.0,dir.y-0.13*vapor)))*(0.23+1.2*vapor*vapor);
-    float glare = length(ray-sun());
-    sky += low*(0.66*exp(-4.0*glare)+3.51*exp(-38.0*glare));
-    for (int k = 0; k < 4; k++) {
-        float f = float(k);
-        float farZ = 141.0-27.0*f;
-        vec2 a = (eye.xy+dir*(farZ-eye.z))/farZ;
-        float x = a.x*(4.1-f*0.44)+61.71*f;
-        float peak = fbm(vec2(x,8.23+f));
-        float h = (0.054+0.99*sq(peak))*(1.0-0.205*f)*(0.46);
-        float below = h-a.y;
-        if (below > 0.0) {
-            float crag = fbm(vec2(18.0*x,9.0*below+32.0*peak));
-            float stone = (0.23+1.01*crag)*exp(-below*4.13);
-            sky = mix(vec3(0.21,0.149,0.13)*stone,low,0.016+(3.0-f)*0.098);
-
-        }
+vec3 cancellous(vec3 p, vec3 rawN, vec3 ray, vec2 patchUV, vec3 tangent, float weathering, float distance, float lit) {
+    vec3 n = rawN;
+    vec3 east = normalize(tangent);
+    vec3 north = cross(n,east);
+    vec2 stepUV = vec2(0.0029,0.0)*max(1.0,0.19*distance);
+    float quality = 1.0-smoothstep(3.0,23.0,distance);
+    vec2 slope = vec2(dot(ray,east),dot(ray,north));
+    vec2 uv = patchUV;
+    // March into the porous layer at oblique angles so the mouth
+    // of a cavity masks its back wall, even on a moving rib.
+    float recess = 0.0;
+    for (int j = 0; j<5; j++) {
+        float level = float(j)*0.2;
+        vec2 q = patchUV+slope*0.031*level*quality;
+        float weight = smoothstep(level,level+0.15,mineral(q).z*weathering);
+        recess += (1.0-recess)*weight*0.31;
+        uv += slope*(0.0062*quality*weight);
     }
-    return sky;
+    vec4 base = mineral(uv);
+    vec4 micro = mineral(uv*4.0);
+    vec4 fibers = mineral(uv*vec2(3.0,0.331));
+    float density = sat(weathering*(0.57+base.x));
+    float coarse = base.y+0.36*base.z*(1.0-density);
+    vec4 du = mineral(uv+stepUV);
+    vec4 dv = mineral(uv+stepUV.yx);
+    float ex = du.y+0.36*du.z*(1.0-density)-coarse;
+    float ey = dv.y+0.36*dv.z*(1.0-density)-coarse;
+    float fissure = smoothstep(0.62,0.81,micro.z+0.23*base.z);
+    float knot = smoothstep(0.39,0.81,fibers.x+base.y*0.31);
+    float rough = sat(0.217+0.283*base.x+0.173*micro.a+0.213*weathering+0.19*recess);
+    n = normalize(n-(east*ex+north*ey)*(0.35+1.61*quality)+north*(micro.w-0.5)*0.32*quality+east*(fibers.y-0.449)*0.731*quality);
+    float wear = sat(-0.129+0.911*base.x+0.34*micro.y+0.32*knot);
+    vec3 ivory = mix(vec3(0.176,0.137,0.091),vec3(0.963,0.872,0.751),wear);
+    float ambient = sat(0.417+0.479*n.y);
+    float direct = sat(dot(n,sun()))*lit;
+    float rim = pow(sat(1.0-dot(n,-ray)),4.0);
+    float occl = 1.0-sat(0.619*recess+0.636*base.z*density+0.527*fissure*density*quality);
+    vec3 diffuse = vec3(0.244,0.235,0.261)*(0.519+2.449*ambient)+vec3(0.171,0.086,0.037)*sat(-n.y);
+    diffuse += vec3(5.19,3.657,2.139)*direct;
+    // Mineral gloss follows the individual lamellae. Broad porous patches
+    // scatter their glint across a wider angle than polished ivory.
+    float alpha = max(0.084,rough*rough);
+    vec3 hv = sun()-ray;
+    vec3 halfDir = hv*inversesqrt(max(0.0001,dot(hv,hv)));
+    float nv = max(0.021,dot(n,-ray));
+    float nl = sat(dot(n,sun()));
+    float nh = sat(dot(n,halfDir));
+    float vm = nv*sqrt(sq(nl)*(1.0-sq(alpha))+sq(alpha));
+    float lm = nl*sqrt(sq(nv)*(1.0-sq(alpha))+sq(alpha));
+    float d = sq(alpha)/max(0.00001,3.14159265*sq(1.0+sq(nh)*(sq(alpha)-1.0)));
+    float fresnel = 0.038+0.962*pow(1.0-sat(dot(sun(),halfDir)),5.0);
+    float glaze = nl*d*0.5*fresnel/max(0.005,vm+lm);
+    vec3 backlit = vec3(1.0,0.673,0.418)*(0.694*rim+3.31*glaze)*lit;
+    float contact = mix(0.867,1.0,smoothstep(0.07,1.11,p.y-crest(p.z)));
+    return (ivory*diffuse*mix(0.673,1.431,micro.w)+backlit)*(0.071+0.929*occl)*contact;
 }
 
-vec3 ground(vec3 p, vec3 ray, float t, float sunlit) {
-
-    vec2 d = vec2(0.081,0.0);
-    vec3 norm = normalize(vec3(floorAt(p.xz-d)-floorAt(p.xz+d),0.162,floorAt(p.xz-d.yx)-floorAt(p.xz+d.yx)));
-    float fine = fbm(p.xz*13.9);
-    float field = fbm(p.xz*1.86);
-    float light = max(0.0,dot(norm,sun()))*sunlit;
-    float glare = pow(max(0.0,dot(reflect(ray,norm),sun())),14.0);
-    vec3 soil = mix(vec3(0.23,0.11,0.061),vec3(0.96,0.61,0.36),smoothstep(0.29,0.76,field));
-    return soil*(0.3+1.8*fine*fine)*(0.24+1.22*light)+vec3(0.36)*glare*fine*sunlit;
-}
-
-vec3 objectLight(vec3 p, vec3 ray, vec3 hit, float t, float sunlit) {
-
+vec3 objectLight(vec3 p, vec3 ray, vec3 hit, float lit) {
     int i = int(hit.y);
-    vec4 origin = texelFetch(poseTex,ivec2(0,i),0);
-    vec4 u = texelFetch(poseTex,ivec2(1,i),0);
-    vec4 v = texelFetch(poseTex,ivec2(2,i),0);
-    vec4 w = texelFetch(poseTex,ivec2(3,i),0);
-    vec3 rel = p-origin.xyz;
-    vec3 q = vec3(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
-    vec3 size = vec3(u.w,v.w,w.w);
-    vec3 st = q/size;
-    float key = origin.w;
-
-    vec3 grad = st/size;
-    vec3 normal = normalize(grad.x*u.xyz+grad.y*v.xyz+grad.z*w.xyz);
-
-
-    vec2 face = vec2(p.z+0.77*p.x,p.y-0.64*p.x);
-    float enamel = fbm(face*4.1);
-    float grit = noise2(face*73.0);
-    vec2 poreUV = vec2(p.x,p.z);
-    if (abs(normal.z) > abs(normal.y)) { poreUV = p.xy; }
-    if (abs(normal.x) > max(abs(normal.y),abs(normal.z))) { poreUV = p.zy; }
-    poreUV = poreUV*13.1+vec2(0.84*enamel,0.48*grit);
-    vec2 cell = abs(fract(poreUV)-vec2(0.5));
-    float radius = 0.31*hashCell(floor(poreUV))*smoothstep(0.17,0.56,1.0-enamel);
-    float r = length(cell)-radius;
-    float fill = smoothstep(-0.083,0.113,r);
-    vec3 ivory = mix(vec3(0.13,0.057,0.031),vec3(0.93,0.69,0.46),0.21+enamel);
-    float direct = sat(dot(normal,sun()))*sunlit;
-    float rim = pow(sat(1.0-abs(dot(ray,normal))),3.0);
-    float occlusion = smoothstep(0.06,1.14,p.y);
-    vec3 light = vec3(0.26,0.26,0.27)+vec3(1.41,0.89,0.46)*direct;
-    light += vec3(0.61,0.31,0.14)*sat(-normal.y);
-    return (ivory*light*(0.69+0.81*grit)*fill+vec3(1.11,0.69,0.24)*rim*sunlit)*(0.37+0.63*occlusion);
-
+    vec4 a = texelFetch(poseTex,ivec2(0,i),0);
+    vec4 basis = texelFetch(poseTex,ivec2(2,i),0);
+    vec4 key = texelFetch(poseTex,ivec2(3,i),0);
+    float k = key.x;
+    float f = clamp((dot(p-a.xyz,basis.xyz)-k*a.w)/(1.0-k*k),0.0,abs(basis.w));
+    vec3 n = normalize(p-a.xyz-f*basis.xyz);
+    // Wrap once over the transported radial frame. Arc length fixes
+    // the position along the bone as its joints articulate.
+    vec3 lateral = normalize(cross(vec3(0.0,0.0,1.0),basis.xyz));
+    vec3 field = cross(basis.xyz,lateral);
+    vec2 circle = vec2(-dot(n,field),dot(n,lateral));
+    float phi = atan(circle.y,circle.x+0.00001)*0.3183098862;
+    float s = key.z+f+dot(n,basis.xyz)*0.219;
+    vec2 uv = vec2(phi+0.21*key.y,s*0.51+key.y*3.611);
+    uv += vec2(0.13,-0.061)*mineral(uv).x;
+    vec3 tangent = cross(basis.xyz,n)+0.00001*lateral;
+    float damage = 0.089+0.927*(1.0-smoothstep(0.0,1.63,s));
+    damage += 0.47*smoothstep(0.53,0.78,mineral(uv).x);
+    if (key.w>0.5) {
+        damage = 0.117+0.111*key.y;
+        uv = vec2(p.z+0.319*p.y,p.x+0.547*p.y)*0.491;
+    }
+    damage = min(1.0,damage);
+    float foot = 0.46+0.54*smoothstep(-0.12,0.39,p.y-floorAt(p.xz+n.xz*0.13));
+    return foot*cancellous(p,n,ray,uv,tangent,damage,hit.x,lit);
 }
 
-vec3 mist(vec3 eye, vec3 ray, vec3 col, float depth, float t, float offset) {
-
-    vec2 slope = ray.xy/max(0.14,ray.z);
-    vec2 windUV = vec2(cos(t),sin(t));
-    float vapor = noise2(slope*vec2(9.1,17.0)+windUV*0.32);
-    float path = 1.0-exp(-min(depth,52.0)*0.024*(0.22+veil)*(0.56+0.84*vapor));
-    vec3 color = mix(col,vec3(0.86,0.54,0.31)*(0.5+vapor),path);
-
-    // Rolling cloud sea below the vertebrae.
-    if (ray.y < 0.0) {
-        vec3 plane = eye+ray*min(180.0,(eye.y+3.7)/max(-ray.y,0.02));
-        float billow = fbm(plane.xz*0.19+windUV*0.26);
-        float wake = fbm(plane.xz*0.41+vec2(billow*1.68));
-        float top = 2.74*billow-3.17+1.17*wake;
-        vec3 cumulus = mix(vec3(0.27,0.14,0.11),vec3(2.61,1.54,0.74),sq(wake+0.23*billow));
-        color = mix(color,cumulus,smoothstep(0.01,0.091,-ray.y)*smoothstep(-1.92,0.34,top-eye.y-depth*ray.y));
+vec3 ground(vec3 p, vec3 ray, float d, float lit) {
+    vec2 e = vec2(0.015+min(0.037,d*0.002),0.0);
+    vec3 n = normalize(vec3(floorAt(p.xz-e)-floorAt(p.xz+e),2.0*e.x,floorAt(p.xz-e.yx)-floorAt(p.xz+e.yx)));
+    float dirt = 1.0-smoothstep(0.671,1.37,abs(p.x-spine(p.z)));
+    // Local horizons also shade the recesses between transverse ridges.
+    float horizon = 0.0;
+    for (int j = 0; j<5; j++) {
+        float stepSize = 0.048*pow(2.0,float(j));
+        vec3 testP = p+stepSize*sun();
+        horizon = max(horizon,(floorAt(testP.xz)-testP.y-0.007)/stepSize);
     }
-    return color;
+    float visible = 1.0-smoothstep(0.009,0.137,horizon);
+    vec2 q = vec2(p.x-0.29*spine(p.z),p.z+0.18*p.y);
+    vec3 bone = cancellous(p,n,ray,q*0.57,vec3(n.y,-n.x,0.0),0.09+0.336*(1.0-dirt),d,lit*visible);
+    float pebbles = mineral(p.xz*0.941).y;
+    vec2 off = vec2(0.21,0.0);
+    float bowl = floorAt(p.xz+off)+floorAt(p.xz-off)+floorAt(p.xz+off.yx)+floorAt(p.xz-off.yx)-4.0*p.y;
+    float cavities = smoothstep(0.0,0.391,bowl);
+    return (1.0-0.547*cavities)*mix(bone,bone*vec3(0.99,0.894,0.79)*(0.721+pebbles),dirt);
+}
+
+vec4 background(vec2 uv) {
+    ivec2 dim = ivec2(textureSize(bankTex,0));
+    vec2 q = clamp(vec2(dim)*uv-vec2(0.5),vec2(0.0),vec2(dim)-vec2(1.001));
+    vec2 f = fract(q);
+    ivec2 i = ivec2(q);
+    return mix(mix(texelFetch(bankTex,i,0),texelFetch(bankTex,i+ivec2(1,0),0),f.x),
+               mix(texelFetch(bankTex,i+ivec2(0,1),0),texelFetch(bankTex,i+ivec2(1,1),0),f.x),f.y);
 }
 
 vec4 draw(vec2 uv) {
-    float t = 6.28318530718*fract(time);
     vec3 eye = camera();
     vec3 ray = viewRay(uv);
+    vec4 cloud = background(uv);
+    vec3 front = viewRay(vec2(0.5));
+    float glare = 0.679*length(ray/dot(ray,front)-sun()/max(dot(sun(),front),0.13));
+    vec3 bg = cloud.rgb+vec3(2.37,1.88,1.61)*(1.0-smoothstep(0.016,0.021,glare));
     vec3 hit = trace(eye,ray,180.0);
     float landT = terrain(eye,ray,hit.x);
+    vec3 ledge = eye+ray*landT;
+    if (ledge.y<crest(ledge.z)-0.327*scaleAt(ledge.z) || ledge.z>23.87) { landT = 180.0; }
     float depth = min(hit.x,landT);
     vec3 p = eye+ray*depth;
+    if (depth>=179.0 || p.y< -4.5) { return vec4(bg,cloud.w); }
     vec3 color = vec3(0.0);
-    if (landT < hit.x) {
-        color = ground(p,ray,t,transmission(p));
-    } else if (hit.y >= 0.0) {
-        color = objectLight(p,ray,hit,t,transmission(p));
+    float lit = transmission(p);
+    if (landT<hit.x) {
+        color = ground(p,ray,depth,lit);
     } else {
-        color = horizon(eye,ray,t);
+        color = objectLight(p,ray,hit,lit);
     }
-    float dither = hashCell(floor(uv*resolution));
-    return vec4(mist(eye,ray,color,depth,t,dither),depth);
+    float air = 1.0-exp(-0.013*depth*(0.48+veil));
+    float edge = max(smoothstep(23.0,32.0,depth),1.0-smoothstep(-4.21,-1.01,p.y));
+    vec3 mist = vec3(0.639,0.394,0.243)*(0.471+0.611*exp(-4.17*glare));
+    color = mix(color,mist,air);
+    return vec4(mix(color,bg,edge),depth);
 }
 
 void main() { fragColor = draw(v_texCoord); }

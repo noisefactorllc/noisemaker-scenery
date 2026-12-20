@@ -119,12 +119,12 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 260,
+      "height": 364,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 20,
+      "height": 28,
       "format": "rgba32f"
     },
     "_solar": {
@@ -133,16 +133,35 @@
       "format": "rgba32f"
     },
     "_land": {
-      "width": 640,
-      "height": 512,
-      "format": "rgba32f"
+      "width": 320,
+      "height": 1152,
+      "format": "rgba16f"
     },
     "_world": {
       "width": {
-        "scale": 1.0
+        "scale": 0.866
       },
       "height": {
-        "scale": 1.0
+        "scale": 0.866
+      },
+      "format": "rgba16f"
+    },
+    "_strata": {
+      "width": 640,
+      "height": 640,
+      "format": "rgba16f"
+    },
+    "_tops": {
+      "width": 512,
+      "height": 512,
+      "format": "rgba16f"
+    },
+    "_bank": {
+      "width": {
+        "scale": 0.541
+      },
+      "height": {
+        "scale": 0.541
       },
       "format": "rgba16f"
     }
@@ -186,13 +205,42 @@
       }
     },
     {
+      "name": "strata",
+      "program": "strata",
+      "inputs": {},
+      "outputs": {
+        "color": "_strata"
+      }
+    },
+    {
+      "name": "tops",
+      "program": "tops",
+      "inputs": {},
+      "outputs": {
+        "color": "_tops"
+      }
+    },
+    {
+      "name": "bank",
+      "program": "bank",
+      "inputs": {
+        "strataTex": "_strata",
+        "topsTex": "_tops"
+      },
+      "outputs": {
+        "color": "_bank"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "strataTex": "_strata",
+        "bankTex": "_bank"
       },
       "outputs": {
         "color": "_world"

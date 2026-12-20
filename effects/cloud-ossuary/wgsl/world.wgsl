@@ -17,7 +17,11 @@ struct Uniforms {
 @group(0) @binding(1) var poseTex: texture_2d<f32>;
 @group(0) @binding(2) var boundsTex: texture_2d<f32>;
 @group(0) @binding(3) var solarTex: texture_2d<f32>;
-@group(0) @binding(4) var landTex: texture_2d<f32>;
+@group(0) @binding(4) var landSampler: sampler;
+@group(0) @binding(5) var landTex: texture_2d<f32>;
+@group(0) @binding(6) var strataSampler: sampler;
+@group(0) @binding(7) var strataTex: texture_2d<f32>;
+@group(0) @binding(8) var bankTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -52,10 +56,18 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
-
+fn spine(z: f32) -> f32 {
+    return 1.831*sin(0.291*z)+0.093*z+8.691*smoothstep(13.0,29.0,z);
+}
+fn scaleAt(z: f32) -> f32 {
+    return 1.0-0.842*smoothstep(11.0,27.0,z);
+}
+fn crest(z: f32) -> f32 {
+    return 0.251*sin(z*0.631)+0.049*z+1.137*smoothstep(16.0,22.0,z)-1.31*smoothstep(22.0,26.3,z);
+}
 fn camera() -> vec3f {
     var phase: f32 = 6.28318530718*fract(uniforms.time);
-    return vec3f(1.71*sin(0.26*(6.3*uniforms.approach-0.27))+0.71*(uniforms.travel-0.5),1.79+0.84*uniforms.altitude,6.3*uniforms.approach-0.27);
+    return vec3f(spine(6.3*uniforms.approach-0.27)+0.113+0.591*(uniforms.travel-0.5),1.539+0.846*uniforms.altitude+crest(6.3*uniforms.approach-0.27),6.3*uniforms.approach-0.27);
 
 }
 
@@ -63,8 +75,8 @@ fn viewRay(uv: vec2f) -> vec3f {
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
     var phase: f32 = 6.28318530718*fract(uniforms.time);
     film = turn(film,0.053*cos(phase));
-    var yz: vec2f = turn(vec2f(film.y,0.79),-(0.018+0.097*sin(phase)));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),-(0.32*cos(0.26*(6.3*uniforms.approach+2.0))));
+    var yz: vec2f = turn(vec2f(film.y,0.679),0.228+0.021*sin(phase));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),-(0.386*cos(0.291*(6.3*uniforms.approach+2.97))+0.263));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
@@ -72,7 +84,7 @@ fn viewRay(uv: vec2f) -> vec3f {
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
     var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
-    for (var g: i32 = 0; g < 20; g++) {
+    for (var g: i32 = 0; g < 28; g++) {
         var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
         var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
         var t0g: vec3f = (lo.xyz-eye)*inv;
@@ -82,41 +94,59 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
         var start: f32 = max(0.0,max(entry.x,max(entry.y,entry.z)));
         if (start >= best.x || start > min(exitT.x,min(exitT.y,exitT.z))) { continue; }
         for (var i: i32 = i32(lo.w); i < i32(hi.w); i++) {
-            var rel: vec3f = eye-textureLoad(poseTex,vec2i(0,i),0).xyz;
-            var u: vec4f = textureLoad(poseTex,vec2i(1,i),0);
-            var v: vec4f = textureLoad(poseTex,vec2i(2,i),0);
-            var w: vec4f = textureLoad(poseTex,vec2i(3,i),0);
-            var o: vec3f = vec3f(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
-            var d: vec3f = vec3f(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
-            var extent: vec3f = vec3f(u.w,v.w,w.w);
-            var invLocal: vec3f = vec3f(1.0)/(d+vec3f(1e-8));
-            var a: vec3f = o/extent;
-            var b: vec3f = d/extent;
-            var scale: f32 = 1.0/dot(b,b);
-            var mid: f32 = -dot(a,b)*scale;
-            var foot: vec3f = a+b*mid;
-            var r2: f32 = 1.0-dot(foot,foot);
-            if (r2 <= 0.0) { continue; }
-            var halfT: f32 = sqrt(r2*scale);
-            var nearT: f32 = mid-halfT;
-            var farT: f32 = mid+halfT;
-            if (nearT > 0.0 && nearT < min(farT,best.x)) {
-                best = vec3f(nearT,f32(i),farT-nearT);
+
+            // A swept sphere with linearly changing radius. Intersect the
+            // tangent cone between its end caps and both spherical joints.
+            var startP: vec4f = textureLoad(poseTex,vec2i(0,i),0);
+            var endP: vec4f = textureLoad(poseTex,vec2i(1,i),0);
+            var basis: vec4f = textureLoad(poseTex,vec2i(2,i),0);
+            var o: vec3f = eye-startP.xyz;
+            var len: f32 = abs(basis.w);
+            var k: f32 = (startP.w-endP.w)/len;
+            var axial: f32 = dot(o,basis.xyz);
+            var proj: f32 = dot(ray,basis.xyz);
+            var rel: f32 = dot(o,ray);
+            var rem: f32 = dot(o,o);
+            var ortho: f32 = 1.0-k*k;
+            var a: f32 = ortho-proj*proj;
+            var b: f32 = ortho*rel+proj*(k*startP.w-axial);
+            var c: f32 = ortho*rem-axial*axial+2.0*k*startP.w*axial-startP.w*startP.w;
+            var disc: f32 = b*b-a*c;
+            if (disc>0.0 && abs(a)>0.0000001) {
+                var at: f32 = (-b-sqrt(disc))/a;
+                var h: f32 = axial+at*proj;
+                if (h>=k*startP.w && h<=len+k*endP.w && at>0.0 && at<best.x) {
+                    best = vec3f(at,f32(i),sqrt(disc));
+                }
+            }
+            var r: f32 = rel*rel-rem+startP.w*startP.w;
+            if (r>0.0) {
+                var t: f32 = -rel-sqrt(r);
+                if (t>0.0 && t<best.x) { best = vec3f(t,f32(i),sqrt(r)); }
+            }
+            // Assign shared joints to the next segment's initial sphere,
+            // including the transverse connector back to the first rib.
+            // Preserve an enlarged cap when the taper had to be limited.
+            var tail: vec3f = eye-endP.xyz;
+            var u: f32 = dot(tail,ray);
+            var v: f32 = u*u-dot(tail,tail)+endP.w*endP.w;
+            if (v>0.0 && basis.w>0.0) {
+                var t: f32 = -u-sqrt(v);
+                if (t>0.0 && t<best.x) { best = vec3f(t,f32(i),sqrt(v)); }
             }
         }
     }
     return best;
 }
-fn sun() -> vec3f { return normalize(vec3f(0.14,0.21,1.0)); }
-
+fn sun() -> vec3f { return normalize(vec3f(1.213,0.396,1.0)); }
 fn transmission(p: vec3f) -> f32 {
-    var xy: vec2f = (p.xy-p.z*sun().xy/sun().z)/0.077+vec2f(255.5,127.5);
+    var xy: vec2f = (p.xy-p.z*sun().xy/sun().z)/0.091+vec2f(457.5,170.5);
     if (min(xy.x,xy.y) < 0.0 || xy.x > 510.99 || xy.y > 254.99) { return 1.0; }
     var base: vec2i = vec2i(floor(xy));
     var f: vec2f = fract(xy);
     var z: vec4f = vec4f(textureLoad(solarTex,base,0).x,textureLoad(solarTex,base+vec2i(1,0),0).x,
                   textureLoad(solarTex,base+vec2i(0,1),0).x,textureLoad(solarTex,base+vec2i(1,1),0).x);
-    var amount: vec4f = smoothstep(vec4f(-0.15),vec4f(0.36),vec4f(p.z)-z+vec4f(0.29));
+    var amount: vec4f = smoothstep(vec4f(-0.15),vec4f(0.36),vec4f(p.z)-z+vec4f(0.139));
     var light: f32 = mix(mix(amount.x,amount.y,f.x),mix(amount.z,amount.w,f.x),f.y);
     var border: f32 = min(min(xy.x,xy.y),min(511.0-xy.x,255.0-xy.y));
     return mix(1.0,light,smoothstep(0.0,19.0,border));
@@ -124,19 +154,24 @@ fn transmission(p: vec3f) -> f32 {
 
 
 fn floorAt(p: vec2f) -> f32 {
-    var pixel: vec2f = clamp(p/0.084+vec2f(319.5,85.5),vec2f(0.0),vec2f(638.999,510.999));
-    var i: vec2i = vec2i(floor(pixel));
-    var f: vec2f = fract(pixel);
-    return mix(mix(textureLoad(landTex,i,0).r,textureLoad(landTex,i+vec2i(1,0),0).r,f.x),
-               mix(textureLoad(landTex,i+vec2i(0,1),0).r,textureLoad(landTex,i+vec2i(1,1),0).r,f.x),f.y);
+    var pixel: vec2f = clamp(vec2f((p.x-spine(p.y))/0.014,p.y/0.027)+vec2f(159.5,64.5),vec2f(0.0),vec2f(318.999,1150.999));
+    return textureSampleLevel(landTex,landSampler,(pixel+vec2f(0.5))/vec2f(320.0,1152.0),0.0).x;
 }
-
 fn terrain(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
+    if (ray.y>0.163) { return 180.0; }
     var d: f32 = 0.35;
     var last: f32 = 0.0;
-    for (var k: i32 = 0; k < 60; k++) {
+    for (var k: i32 = 0; k < 66; k++) {
         d = min(d,min(38.0,limit));
         var p: vec3f = eye+ray*d;
+        if (p.z>28.0) { break; }
+        var separation: f32 = abs(p.x-spine(p.z))-2.103;
+        if (separation>0.5) {
+            if (d>=limit || d>=38.0) { break; }
+            last = d;
+            d += separation/(abs(ray.x)+0.621*abs(ray.z)+0.001+0.889*smoothstep(6.0,13.0,p.z));
+            continue;
+        }
         var h: f32 = p.y-floorAt(p.xz);
         if (h < 0.0) {
             for (var i: i32 = 0; i < 7; i++) {
@@ -148,128 +183,159 @@ fn terrain(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
         }
         if (d >= limit || d >= 38.0) { break; }
         last = d;
-        d += max(0.06+d*0.039,h*0.52);
+        d += max(0.013+d*0.009,min(0.52+d*0.037,h*0.39));
     }
     return 180.0;
 }
 
 
-fn horizon(eye: vec3f, ray: vec3f, t: f32) -> vec3f {
+fn mineral(p: vec2f) -> vec4f {
+    var uv: vec2f = (abs(fract(p*0.5)*2.0-vec2f(1.0))*638.999+vec2f(0.5))/640.0;
+    return textureSampleLevel(strataTex,strataSampler,uv,0.0);
+}
 
-    var dir: vec2f = ray.xy/max(0.12,ray.z);
-    var cloudUV: vec2f = dir*vec2f(3.2,9.0)+0.29*vec2f(sin(t),cos(t));
-    var vapor: f32 = fbm(cloudUV);
-    var high: vec3f = vec3f(0.19,0.13,0.11);
-    var low: vec3f = vec3f(1.96,1.01,0.46);
-    var sky: vec3f = mix(high,low,exp(-4.7*max(0.0,dir.y-0.13*vapor)))*(0.23+1.2*vapor*vapor);
-    var glare: f32 = length(ray-sun());
-    sky += low*(0.66*exp(-4.0*glare)+3.51*exp(-38.0*glare));
-    for (var k: i32 = 0; k < 4; k++) {
-        var f: f32 = f32(k);
-        var farZ: f32 = 141.0-27.0*f;
-        var a: vec2f = (eye.xy+dir*(farZ-eye.z))/farZ;
-        var x: f32 = a.x*(4.1-f*0.44)+61.71*f;
-        var peak: f32 = fbm(vec2f(x,8.23+f));
-        var h: f32 = (0.054+0.99*sq(peak))*(1.0-0.205*f)*(0.46);
-        var below: f32 = h-a.y;
-        if (below > 0.0) {
-            var crag: f32 = fbm(vec2f(18.0*x,9.0*below+32.0*peak));
-            var stone: f32 = (0.23+1.01*crag)*exp(-below*4.13);
-            sky = mix(vec3f(0.21,0.149,0.13)*stone,low,0.016+(3.0-f)*0.098);
-
-        }
+fn cancellous(p: vec3f, rawN: vec3f, ray: vec3f, patchUV: vec2f, tangent: vec3f, weathering: f32, distance: f32, lit: f32) -> vec3f {
+    var n: vec3f = rawN;
+    var east: vec3f = normalize(tangent);
+    var north: vec3f = cross(n,east);
+    var stepUV: vec2f = vec2f(0.0029,0.0)*max(1.0,0.19*distance);
+    var quality: f32 = 1.0-smoothstep(3.0,23.0,distance);
+    var slope: vec2f = vec2f(dot(ray,east),dot(ray,north));
+    var uv: vec2f = patchUV;
+    // March into the porous layer at oblique angles so the mouth
+    // of a cavity masks its back wall, even on a moving rib.
+    var recess: f32 = 0.0;
+    for (var j: i32 = 0; j<5; j++) {
+        var level: f32 = f32(j)*0.2;
+        var q: vec2f = patchUV+slope*0.031*level*quality;
+        var weight: f32 = smoothstep(level,level+0.15,mineral(q).z*weathering);
+        recess += (1.0-recess)*weight*0.31;
+        uv += slope*(0.0062*quality*weight);
     }
-    return sky;
+    var base: vec4f = mineral(uv);
+    var micro: vec4f = mineral(uv*4.0);
+    var fibers: vec4f = mineral(uv*vec2f(3.0,0.331));
+    var density: f32 = sat(weathering*(0.57+base.x));
+    var coarse: f32 = base.y+0.36*base.z*(1.0-density);
+    var du: vec4f = mineral(uv+stepUV);
+    var dv: vec4f = mineral(uv+stepUV.yx);
+    var ex: f32 = du.y+0.36*du.z*(1.0-density)-coarse;
+    var ey: f32 = dv.y+0.36*dv.z*(1.0-density)-coarse;
+    var fissure: f32 = smoothstep(0.62,0.81,micro.z+0.23*base.z);
+    var knot: f32 = smoothstep(0.39,0.81,fibers.x+base.y*0.31);
+    var rough: f32 = sat(0.217+0.283*base.x+0.173*micro.a+0.213*weathering+0.19*recess);
+    n = normalize(n-(east*ex+north*ey)*(0.35+1.61*quality)+north*(micro.w-0.5)*0.32*quality+east*(fibers.y-0.449)*0.731*quality);
+    var wear: f32 = sat(-0.129+0.911*base.x+0.34*micro.y+0.32*knot);
+    var ivory: vec3f = mix(vec3f(0.176,0.137,0.091),vec3f(0.963,0.872,0.751),wear);
+    var ambient: f32 = sat(0.417+0.479*n.y);
+    var direct: f32 = sat(dot(n,sun()))*lit;
+    var rim: f32 = pow(sat(1.0-dot(n,-ray)),4.0);
+    var occl: f32 = 1.0-sat(0.619*recess+0.636*base.z*density+0.527*fissure*density*quality);
+    var diffuse: vec3f = vec3f(0.244,0.235,0.261)*(0.519+2.449*ambient)+vec3f(0.171,0.086,0.037)*sat(-n.y);
+    diffuse += vec3f(5.19,3.657,2.139)*direct;
+    // Mineral gloss follows the individual lamellae. Broad porous patches
+    // scatter their glint across a wider angle than polished ivory.
+    var alpha: f32 = max(0.084,rough*rough);
+    var hv: vec3f = sun()-ray;
+    var halfDir: vec3f = hv*inverseSqrt(max(0.0001,dot(hv,hv)));
+    var nv: f32 = max(0.021,dot(n,-ray));
+    var nl: f32 = sat(dot(n,sun()));
+    var nh: f32 = sat(dot(n,halfDir));
+    var vm: f32 = nv*sqrt(sq(nl)*(1.0-sq(alpha))+sq(alpha));
+    var lm: f32 = nl*sqrt(sq(nv)*(1.0-sq(alpha))+sq(alpha));
+    var d: f32 = sq(alpha)/max(0.00001,3.14159265*sq(1.0+sq(nh)*(sq(alpha)-1.0)));
+    var fresnel: f32 = 0.038+0.962*pow(1.0-sat(dot(sun(),halfDir)),5.0);
+    var glaze: f32 = nl*d*0.5*fresnel/max(0.005,vm+lm);
+    var backlit: vec3f = vec3f(1.0,0.673,0.418)*(0.694*rim+3.31*glaze)*lit;
+    var contact: f32 = mix(0.867,1.0,smoothstep(0.07,1.11,p.y-crest(p.z)));
+    return (ivory*diffuse*mix(0.673,1.431,micro.w)+backlit)*(0.071+0.929*occl)*contact;
 }
 
-fn ground(p: vec3f, ray: vec3f, t: f32, sunlit: f32) -> vec3f {
-
-    var d: vec2f = vec2f(0.081,0.0);
-    var norm: vec3f = normalize(vec3f(floorAt(p.xz-d)-floorAt(p.xz+d),0.162,floorAt(p.xz-d.yx)-floorAt(p.xz+d.yx)));
-    var fine: f32 = fbm(p.xz*13.9);
-    var field: f32 = fbm(p.xz*1.86);
-    var light: f32 = max(0.0,dot(norm,sun()))*sunlit;
-    var glare: f32 = pow(max(0.0,dot(reflect(ray,norm),sun())),14.0);
-    var soil: vec3f = mix(vec3f(0.23,0.11,0.061),vec3f(0.96,0.61,0.36),smoothstep(0.29,0.76,field));
-    return soil*(0.3+1.8*fine*fine)*(0.24+1.22*light)+vec3f(0.36)*glare*fine*sunlit;
-}
-
-fn objectLight(p: vec3f, ray: vec3f, hit: vec3f, t: f32, sunlit: f32) -> vec3f {
-
+fn objectLight(p: vec3f, ray: vec3f, hit: vec3f, lit: f32) -> vec3f {
     var i: i32 = i32(hit.y);
-    var origin: vec4f = textureLoad(poseTex,vec2i(0,i),0);
-    var u: vec4f = textureLoad(poseTex,vec2i(1,i),0);
-    var v: vec4f = textureLoad(poseTex,vec2i(2,i),0);
-    var w: vec4f = textureLoad(poseTex,vec2i(3,i),0);
-    var rel: vec3f = p-origin.xyz;
-    var q: vec3f = vec3f(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
-    var size: vec3f = vec3f(u.w,v.w,w.w);
-    var st: vec3f = q/size;
-    var key: f32 = origin.w;
-
-    var grad: vec3f = st/size;
-    var normal: vec3f = normalize(grad.x*u.xyz+grad.y*v.xyz+grad.z*w.xyz);
-
-
-    var face: vec2f = vec2f(p.z+0.77*p.x,p.y-0.64*p.x);
-    var enamel: f32 = fbm(face*4.1);
-    var grit: f32 = noise2(face*73.0);
-    var poreUV: vec2f = vec2f(p.x,p.z);
-    if (abs(normal.z) > abs(normal.y)) { poreUV = p.xy; }
-    if (abs(normal.x) > max(abs(normal.y),abs(normal.z))) { poreUV = p.zy; }
-    poreUV = poreUV*13.1+vec2f(0.84*enamel,0.48*grit);
-    var cell: vec2f = abs(fract(poreUV)-vec2f(0.5));
-    var radius: f32 = 0.31*hashCell(floor(poreUV))*smoothstep(0.17,0.56,1.0-enamel);
-    var r: f32 = length(cell)-radius;
-    var fill: f32 = smoothstep(-0.083,0.113,r);
-    var ivory: vec3f = mix(vec3f(0.13,0.057,0.031),vec3f(0.93,0.69,0.46),0.21+enamel);
-    var direct: f32 = sat(dot(normal,sun()))*sunlit;
-    var rim: f32 = pow(sat(1.0-abs(dot(ray,normal))),3.0);
-    var occlusion: f32 = smoothstep(0.06,1.14,p.y);
-    var light: vec3f = vec3f(0.26,0.26,0.27)+vec3f(1.41,0.89,0.46)*direct;
-    light += vec3f(0.61,0.31,0.14)*sat(-normal.y);
-    return (ivory*light*(0.69+0.81*grit)*fill+vec3f(1.11,0.69,0.24)*rim*sunlit)*(0.37+0.63*occlusion);
-
+    var a: vec4f = textureLoad(poseTex,vec2i(0,i),0);
+    var basis: vec4f = textureLoad(poseTex,vec2i(2,i),0);
+    var key: vec4f = textureLoad(poseTex,vec2i(3,i),0);
+    var k: f32 = key.x;
+    var f: f32 = clamp((dot(p-a.xyz,basis.xyz)-k*a.w)/(1.0-k*k),0.0,abs(basis.w));
+    var n: vec3f = normalize(p-a.xyz-f*basis.xyz);
+    // Wrap once over the transported radial frame. Arc length fixes
+    // the position along the bone as its joints articulate.
+    var lateral: vec3f = normalize(cross(vec3f(0.0,0.0,1.0),basis.xyz));
+    var field: vec3f = cross(basis.xyz,lateral);
+    var circle: vec2f = vec2f(-dot(n,field),dot(n,lateral));
+    var phi: f32 = atan2(circle.y,circle.x+0.00001)*0.3183098862;
+    var s: f32 = key.z+f+dot(n,basis.xyz)*0.219;
+    var uv: vec2f = vec2f(phi+0.21*key.y,s*0.51+key.y*3.611);
+    uv += vec2f(0.13,-0.061)*mineral(uv).x;
+    var tangent: vec3f = cross(basis.xyz,n)+0.00001*lateral;
+    var damage: f32 = 0.089+0.927*(1.0-smoothstep(0.0,1.63,s));
+    damage += 0.47*smoothstep(0.53,0.78,mineral(uv).x);
+    if (key.w>0.5) {
+        damage = 0.117+0.111*key.y;
+        uv = vec2f(p.z+0.319*p.y,p.x+0.547*p.y)*0.491;
+    }
+    damage = min(1.0,damage);
+    var foot: f32 = 0.46+0.54*smoothstep(-0.12,0.39,p.y-floorAt(p.xz+n.xz*0.13));
+    return foot*cancellous(p,n,ray,uv,tangent,damage,hit.x,lit);
 }
 
-fn mist(eye: vec3f, ray: vec3f, col: vec3f, depth: f32, t: f32, offset: f32) -> vec3f {
-
-    var slope: vec2f = ray.xy/max(0.14,ray.z);
-    var windUV: vec2f = vec2f(cos(t),sin(t));
-    var vapor: f32 = noise2(slope*vec2f(9.1,17.0)+windUV*0.32);
-    var path: f32 = 1.0-exp(-min(depth,52.0)*0.024*(0.22+uniforms.veil)*(0.56+0.84*vapor));
-    var color: vec3f = mix(col,vec3f(0.86,0.54,0.31)*(0.5+vapor),path);
-
-    // Rolling cloud sea below the vertebrae.
-    if (ray.y < 0.0) {
-        var plane: vec3f = eye+ray*min(180.0,(eye.y+3.7)/max(-ray.y,0.02));
-        var billow: f32 = fbm(plane.xz*0.19+windUV*0.26);
-        var wake: f32 = fbm(plane.xz*0.41+vec2f(billow*1.68));
-        var top: f32 = 2.74*billow-3.17+1.17*wake;
-        var cumulus: vec3f = mix(vec3f(0.27,0.14,0.11),vec3f(2.61,1.54,0.74),sq(wake+0.23*billow));
-        color = mix(color,cumulus,smoothstep(0.01,0.091,-ray.y)*smoothstep(-1.92,0.34,top-eye.y-depth*ray.y));
+fn ground(p: vec3f, ray: vec3f, d: f32, lit: f32) -> vec3f {
+    var e: vec2f = vec2f(0.015+min(0.037,d*0.002),0.0);
+    var n: vec3f = normalize(vec3f(floorAt(p.xz-e)-floorAt(p.xz+e),2.0*e.x,floorAt(p.xz-e.yx)-floorAt(p.xz+e.yx)));
+    var dirt: f32 = 1.0-smoothstep(0.671,1.37,abs(p.x-spine(p.z)));
+    // Local horizons also shade the recesses between transverse ridges.
+    var horizon: f32 = 0.0;
+    for (var j: i32 = 0; j<5; j++) {
+        var stepSize: f32 = 0.048*pow(2.0,f32(j));
+        var testP: vec3f = p+stepSize*sun();
+        horizon = max(horizon,(floorAt(testP.xz)-testP.y-0.007)/stepSize);
     }
-    return color;
+    var visible: f32 = 1.0-smoothstep(0.009,0.137,horizon);
+    var q: vec2f = vec2f(p.x-0.29*spine(p.z),p.z+0.18*p.y);
+    var bone: vec3f = cancellous(p,n,ray,q*0.57,vec3f(n.y,-n.x,0.0),0.09+0.336*(1.0-dirt),d,lit*visible);
+    var pebbles: f32 = mineral(p.xz*0.941).y;
+    var off: vec2f = vec2f(0.21,0.0);
+    var bowl: f32 = floorAt(p.xz+off)+floorAt(p.xz-off)+floorAt(p.xz+off.yx)+floorAt(p.xz-off.yx)-4.0*p.y;
+    var cavities: f32 = smoothstep(0.0,0.391,bowl);
+    return (1.0-0.547*cavities)*mix(bone,bone*vec3f(0.99,0.894,0.79)*(0.721+pebbles),dirt);
+}
+
+fn background(uv: vec2f) -> vec4f {
+    var dim: vec2i = vec2i(textureDimensions(bankTex,0));
+    var q: vec2f = clamp(vec2f(dim)*uv-vec2f(0.5),vec2f(0.0),vec2f(dim)-vec2f(1.001));
+    var f: vec2f = fract(q);
+    var i: vec2i = vec2i(q);
+    return mix(mix(textureLoad(bankTex,i,0),textureLoad(bankTex,i+vec2i(1,0),0),f.x),
+               mix(textureLoad(bankTex,i+vec2i(0,1),0),textureLoad(bankTex,i+vec2i(1,1),0),f.x),f.y);
 }
 
 fn draw(uv: vec2f) -> vec4f {
-    var t: f32 = 6.28318530718*fract(uniforms.time);
     var eye: vec3f = camera();
     var ray: vec3f = viewRay(uv);
+    var cloud: vec4f = background(uv);
+    var front: vec3f = viewRay(vec2f(0.5));
+    var glare: f32 = 0.679*length(ray/dot(ray,front)-sun()/max(dot(sun(),front),0.13));
+    var bg: vec3f = cloud.rgb+vec3f(2.37,1.88,1.61)*(1.0-smoothstep(0.016,0.021,glare));
     var hit: vec3f = trace(eye,ray,180.0);
     var landT: f32 = terrain(eye,ray,hit.x);
+    var ledge: vec3f = eye+ray*landT;
+    if (ledge.y<crest(ledge.z)-0.327*scaleAt(ledge.z) || ledge.z>23.87) { landT = 180.0; }
     var depth: f32 = min(hit.x,landT);
     var p: vec3f = eye+ray*depth;
+    if (depth>=179.0 || p.y< -4.5) { return vec4f(bg,cloud.w); }
     var color: vec3f = vec3f(0.0);
-    if (landT < hit.x) {
-        color = ground(p,ray,t,transmission(p));
-    } else if (hit.y >= 0.0) {
-        color = objectLight(p,ray,hit,t,transmission(p));
+    var lit: f32 = transmission(p);
+    if (landT<hit.x) {
+        color = ground(p,ray,depth,lit);
     } else {
-        color = horizon(eye,ray,t);
+        color = objectLight(p,ray,hit,lit);
     }
-    var dither: f32 = hashCell(floor(uv*uniforms.resolution));
-    return vec4f(mist(eye,ray,color,depth,t,dither),depth);
+    var air: f32 = 1.0-exp(-0.013*depth*(0.48+uniforms.veil));
+    var edge: f32 = max(smoothstep(23.0,32.0,depth),1.0-smoothstep(-4.21,-1.01,p.y));
+    var mist: vec3f = vec3f(0.639,0.394,0.243)*(0.471+0.611*exp(-4.17*glare));
+    color = mix(color,mist,air);
+    return vec4f(mix(color,bg,edge),depth);
 }
 
 @fragment

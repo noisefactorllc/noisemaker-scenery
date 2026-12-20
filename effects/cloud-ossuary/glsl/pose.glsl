@@ -49,43 +49,111 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
-// Store the local frame and the surface key once per solid.
+float spine(float z) {
+    return 1.831*sin(0.291*z)+0.093*z+8.691*smoothstep(13.0,29.0,z);
+}
+float scaleAt(float z) {
+    return 1.0-0.842*smoothstep(11.0,27.0,z);
+}
+float crest(float z) {
+    return 0.251*sin(z*0.631)+0.049*z+1.137*smoothstep(16.0,22.0,z)-1.31*smoothstep(22.0,26.3,z);
+}
+
+// Endpoints of a continuous horn, with short avulsed ribs to starboard.
+vec4 joint(float z, float side, float seed, float u, float row) {
+    float sweep = 1.797+0.41*seed;
+    float reach = 2.37+0.291*seed+0.23*sin(row+breath*2.4);
+    float lengthScale = 0.859+0.109*seed+0.059*sin(row*4.311);
+    if (side>0.0) { lengthScale = mix(0.069+0.211*seed,0.691,smoothstep(0.621,0.929,seed)*smoothstep(0.0,2.0,row)); }
+    float v = u*lengthScale;
+    float angle = v*sweep+0.43*curl*v*v-0.53;
+    float span = 1.591+reach*(cos(angle)-0.862);
+    float y = crest(z)+0.221+0.947*reach*(0.498+sin(angle));
+    float r = (0.161+0.113*seed)*pow(max(0.0,1.0-v),0.831)+0.259*exp(-v*13.3);
+    r *= mix(1.0,0.31,smoothstep(0.71,1.0,u));
+    r *= 0.923+0.109*noise2(vec2(v*11.3,row));
+    if (side>0.0) { r *= (0.517+0.301*seed);
+        span += (0.297*seed-0.471)*smoothstep(0.19,1.0,u);
+        y -= 0.341*seed*u*u; }
+    float flex = 0.081*sin(8.9*v+row);
+    float size = scaleAt(z);
+    return vec4(spine(z)+side*(span+flex)*size,mix(crest(z),y,size),z+(0.58*v+0.137*seed)*size,max(0.009,r*size));
+}
+
 vec4 draw(vec2 pixel) {
-    float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/13.0);
-    float j = floor(pixel.y)-g*13.0;
-    float seed = hashCell(vec2(g,17.0));
-    float a = hashCell(vec2(g,j));
-    float b = hashCell(vec2(g,j+23.0));
-    float c = hashCell(vec2(g,j+45.0));
-    float side = 1.0-4.0*fract(g*0.5);
-    float key = a;
-
-    float row = floor(g*0.5);
-    float z = 3.81+row*2.67;
-    float bend = sin(0.26*z);
-    float yaw = seed*0.47;
-    float reach = 2.07+0.77*seed+0.33*sin(row+breath*2.4);
-    float sweep = (1.56+0.96*seed)*mix(1.0,0.33,step(0.0,side)*step(0.21,seed));
-    float u = (j+0.14)/11.0;
-    float theta = u*sweep+0.51*curl*u*u-0.39;
-    float radius = (0.54+0.23*seed)*(1.03-0.94*u);
-    vec3 center = vec3(1.71*bend+side*(reach*cos(theta)-0.44),0.94+reach*1.31*(0.39+sin(theta)),z-1.81*u);
-    vec3 direction = vec3(-side*sin(theta),1.31*cos(theta),-0.81/reach);
-    vec3 extent = vec3(radius,0.22+reach*sweep*0.104,1.13*radius);
-    if (j == 12.0) {
-        center = vec3(1.71*bend+side*0.56,0.04,z);
-        direction = vec3(side,0.21,-0.31);
-        extent = vec3(0.72,2.08,1.04);
+    float idx = floor(pixel.y);
+    float row = floor(idx/26.0);
+    float left = 18.0-3.0*step(5.0,row);
+    float j = idx-26.0*row;
+    float g = row*2.0;
+    float steps = left-4.0;
+    if (j>=left) {
+        g += 1.0;
+        j -= left;
+        steps = 22.0-left;
     }
-
-    vec3 axis = normalize(direction);
-    vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));
-    vec3 front = cross(right,axis);
-    if (pixel.x < 1.0) { return vec4(center,key); }
-    if (pixel.x < 2.0) { return vec4(right,extent.x); }
-    if (pixel.x < 3.0) { return vec4(axis,extent.y); }
-    return vec4(front,extent.z);
+    float seed = hashCell(vec2(g,17.0));
+    float side = 4.0*fract(g*0.5)-1.0;
+    float z = 2.569+row*1.663+0.213*sin(1.92*row);
+    vec4 a = joint(z,side,seed,j/steps,row);
+    vec4 b = joint(z,side,seed,(j+1.0)/steps,row);
+    if (j==steps) {
+        a = vec4(spine(z)+side*0.511*scaleAt(z),crest(z)+0.073*scaleAt(z),z,0.196*scaleAt(z));
+        b = joint(z,side,seed,0.0,row);
+    }
+    if (j>steps) {
+        float r = hashCell(vec2(g,j));
+        float u = (2.0+2.0*(j-steps-1.0))/9.0;
+        if (side>0.0) { u = 0.543+0.287*r+0.043*(j-steps-1.0); }
+        a = joint(z,side,seed,u,row);
+        vec4 k = joint(z,side,seed,u+0.083,row);
+        vec3 da = normalize(k.xyz-a.xyz);
+        float hook = (0.139+r*0.429)*scaleAt(z);
+        vec3 delta = da*(hook*0.813)+vec3(-side*(0.113+0.231*r),0.077,hook*(1.461*r-0.737));
+        if (side<0.0) { delta = vec3(-0.39*hook,-0.97*hook,hook*0.73); }
+        b = vec4(a.xyz+delta,0.009);
+        a.w *= 0.481;
+        if (side>0.0) {
+            float shard = hashCell(vec2(g*7.11,j));
+            vec3 splinter = da*(0.217+0.379*shard);
+            splinter += vec3(-0.13*shard+0.042*r,0.249*(seed-0.471),0.151*(j-steps-2.0));
+            b = vec4(a.xyz+splinter*scaleAt(z),0.009+0.017*r);
+        }
+    }
+    // The distant end lifts clear of the clouds. Give it an underside,
+    // with vertebrae that narrow and overlap as the path turns away.
+    if (j==steps+3.0 && side>0.0 && row>=5.0) {
+        float end = 2.569+(row+1.0)*1.663+0.213*sin(1.92*(row+1.0));
+        a = vec4(spine(z),crest(z)-0.237*scaleAt(z),z,0.363*scaleAt(z));
+        b = vec4(spine(end),crest(end)-0.183*scaleAt(end),end,0.291*scaleAt(end));
+    }
+    if (j==steps+3.0 && side<0.0 && row>6.0) {
+        float mid = z+0.84;
+        a = vec4(spine(mid),crest(mid),mid,0.361*scaleAt(mid));
+        b = joint(mid,side,seed,0.37,row);
+    }
+    float len = max(0.00001,length(b.xyz-a.xyz));
+    vec3 axis = (b.xyz-a.xyz)/len;
+    b.w = clamp(b.w,a.w-0.78*len,a.w+0.78*len);
+    if (pixel.x<1.0) { return a; }
+    if (pixel.x<2.0) { return b; }
+    // The sign reserves a shared endcap for its adjacent segment.
+    if (pixel.x<3.0) {
+        float signedLength = len;
+        if (j==steps || (j<steps-1.0 && (a.w-b.w)<0.77998*len)) { signedLength = -len; }
+        return vec4(axis,signedLength);
+    }
+    // Carry arc length across the joins for fiber-aligned striations.
+    float arc = 0.0;
+    if (j<steps) {
+        for (int h = 0; h<14; h++) {
+            if (float(h)>=j) { break; }
+            vec4 l = joint(z,side,seed,float(h)/steps,row);
+            vec4 r = joint(z,side,seed,(float(h)+1.0)/steps,row);
+            arc += length(l.xyz-r.xyz);
+        }
+    }
+    return vec4((a.w-b.w)/len,seed,arc,step(steps,j));
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

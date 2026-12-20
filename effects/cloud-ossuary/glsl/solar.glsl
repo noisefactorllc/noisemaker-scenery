@@ -18,12 +18,11 @@ uniform highp sampler2D poseTex;
 uniform highp sampler2D boundsTex;
 out vec4 fragColor;
 
-vec3 sun() { return normalize(vec3(0.14,0.21,1.0)); }
-
+vec3 sun() { return normalize(vec3(1.213,0.396,1.0)); }
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
     vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 20; g++) {
+    for (int g = 0; g < 28; g++) {
         vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
         vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
         vec3 t0g = (lo.xyz-eye)*inv;
@@ -33,38 +32,56 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
         float start = max(0.0,max(entry.x,max(entry.y,entry.z)));
         if (start >= best.x || start > min(exitT.x,min(exitT.y,exitT.z))) { continue; }
         for (int i = int(lo.w); i < int(hi.w); i++) {
-            vec3 rel = eye-texelFetch(poseTex,ivec2(0,i),0).xyz;
-            vec4 u = texelFetch(poseTex,ivec2(1,i),0);
-            vec4 v = texelFetch(poseTex,ivec2(2,i),0);
-            vec4 w = texelFetch(poseTex,ivec2(3,i),0);
-            vec3 o = vec3(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
-            vec3 d = vec3(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
-            vec3 extent = vec3(u.w,v.w,w.w);
-            vec3 invLocal = vec3(1.0)/(d+vec3(1e-8));
-            vec3 a = o/extent;
-            vec3 b = d/extent;
-            float scale = 1.0/dot(b,b);
-            float mid = -dot(a,b)*scale;
-            vec3 foot = a+b*mid;
-            float r2 = 1.0-dot(foot,foot);
-            if (r2 <= 0.0) { continue; }
-            float halfT = sqrt(r2*scale);
-            float nearT = mid-halfT;
-            float farT = mid+halfT;
-            if (nearT > 0.0 && nearT < min(farT,best.x)) {
-                best = vec3(nearT,float(i),farT-nearT);
+
+            // A swept sphere with linearly changing radius. Intersect the
+            // tangent cone between its end caps and both spherical joints.
+            vec4 startP = texelFetch(poseTex,ivec2(0,i),0);
+            vec4 endP = texelFetch(poseTex,ivec2(1,i),0);
+            vec4 basis = texelFetch(poseTex,ivec2(2,i),0);
+            vec3 o = eye-startP.xyz;
+            float len = abs(basis.w);
+            float k = (startP.w-endP.w)/len;
+            float axial = dot(o,basis.xyz);
+            float proj = dot(ray,basis.xyz);
+            float rel = dot(o,ray);
+            float rem = dot(o,o);
+            float ortho = 1.0-k*k;
+            float a = ortho-proj*proj;
+            float b = ortho*rel+proj*(k*startP.w-axial);
+            float c = ortho*rem-axial*axial+2.0*k*startP.w*axial-startP.w*startP.w;
+            float disc = b*b-a*c;
+            if (disc>0.0 && abs(a)>0.0000001) {
+                float at = (-b-sqrt(disc))/a;
+                float h = axial+at*proj;
+                if (h>=k*startP.w && h<=len+k*endP.w && at>0.0 && at<best.x) {
+                    best = vec3(at,float(i),sqrt(disc));
+                }
+            }
+            float r = rel*rel-rem+startP.w*startP.w;
+            if (r>0.0) {
+                float t = -rel-sqrt(r);
+                if (t>0.0 && t<best.x) { best = vec3(t,float(i),sqrt(r)); }
+            }
+            // Assign shared joints to the next segment's initial sphere,
+            // including the transverse connector back to the first rib.
+            // Preserve an enlarged cap when the taper had to be limited.
+            vec3 tail = eye-endP.xyz;
+            float u = dot(tail,ray);
+            float v = u*u-dot(tail,tail)+endP.w*endP.w;
+            if (v>0.0 && basis.w>0.0) {
+                float t = -u-sqrt(v);
+                if (t>0.0 && t<best.x) { best = vec3(t,float(i),sqrt(v)); }
             }
         }
     }
     return best;
 }
 
-// Parallel solar rays through an orthographic slice shared by surfaces and mist.
 vec4 draw(vec2 pixel) {
     vec3 axis = sun()/sun().z;
-    vec3 start = vec3((pixel-vec2(256.0,128.0))*0.077,0.0)+axis*142.0;
-    vec3 hit = trace(start,-axis,150.0);
-    return vec4(142.0-hit.x,hit.z,0.0,1.0);
+    vec3 start = vec3((pixel-vec2(458.0,171.0))*0.091,0.0)+axis*41.0;
+    vec3 hit = trace(start,-sun(),69.0);
+    return vec4(41.0-hit.x*sun().z,hit.z,0.0,1.0);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

@@ -63,9 +63,19 @@ vec3 expose(vec3 c) {
 }
 
 
+
+float spine(float z) {
+    return 1.831*sin(0.291*z)+0.093*z+8.691*smoothstep(13.0,29.0,z);
+}
+float scaleAt(float z) {
+    return 1.0-0.842*smoothstep(11.0,27.0,z);
+}
+float crest(float z) {
+    return 0.251*sin(z*0.631)+0.049*z+1.137*smoothstep(16.0,22.0,z)-1.31*smoothstep(22.0,26.3,z);
+}
 vec3 camera() {
     float phase = 6.28318530718*fract(time);
-    return vec3(1.71*sin(0.26*(6.3*approach-0.27))+0.71*(travel-0.5),1.79+0.84*altitude,6.3*approach-0.27);
+    return vec3(spine(6.3*approach-0.27)+0.113+0.591*(travel-0.5),1.539+0.846*altitude+crest(6.3*approach-0.27),6.3*approach-0.27);
 
 }
 
@@ -73,8 +83,8 @@ vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
     float phase = 6.28318530718*fract(time);
     film = turn(film,0.053*cos(phase));
-    vec2 yz = turn(vec2(film.y,0.79),-(0.018+0.097*sin(phase)));
-    vec2 xz = turn(vec2(film.x,yz.y),-(0.32*cos(0.26*(6.3*approach+2.0))));
+    vec2 yz = turn(vec2(film.y,0.679),0.228+0.021*sin(phase));
+    vec2 xz = turn(vec2(film.x,yz.y),-(0.386*cos(0.291*(6.3*approach+2.97))+0.263));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -106,7 +116,16 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
 
 vec4 draw(vec2 uv) {
     ivec2 pixel = ivec2(uv*vec2(textureSize(worldTex,0)));
-    vec4 sampleColor = texelFetch(worldTex,pixel,0);
+    vec2 dims = vec2(textureSize(worldTex,0));
+    vec2 q = clamp(uv*dims-vec2(0.5),vec2(0.0),dims-vec2(1.001));
+    ivec2 lo = ivec2(q);
+    vec2 f = fract(q);
+    vec4 ab = texelFetch(worldTex,lo,0);
+    vec4 ac = texelFetch(worldTex,lo+ivec2(1,0),0);
+    vec4 ad = texelFetch(worldTex,lo+ivec2(0,1),0);
+    vec4 ae = texelFetch(worldTex,lo+ivec2(1,1),0);
+    vec4 sampleColor = mix(mix(ab,ac,f.x),mix(ad,ae,f.x),f.y);
+    sampleColor.a = texelFetch(worldTex,pixel,0).a;
     vec3 radiance = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
     vec3 halo = vec3(0.0);
     ivec2 hi = ivec2(textureSize(worldTex,0))-ivec2(1);
@@ -117,6 +136,9 @@ vec4 draw(vec2 uv) {
         halo += max(spill-vec3(0.54),vec3(0.0));
     }
     radiance += halo*0.031;
+    float peak = max(max(radiance.r,radiance.g),radiance.b);
+    float surplus = max(peak-0.89,0.0);
+    radiance *= (0.89+surplus/(1.0+surplus*0.831))/max(0.89,peak);
     float grain = (hashCell(vec2(pixel))-0.5)*0.007;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }
