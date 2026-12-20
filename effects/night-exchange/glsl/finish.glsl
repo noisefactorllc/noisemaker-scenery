@@ -64,13 +64,13 @@ vec3 expose(vec3 c) {
 
 
 vec3 camera() {
-    return vec3(2.34*(travel-0.5),1.09+0.45*(altitude-0.5),4.51*(approach-0.5));
+    return vec3(-0.39+1.51*(travel-0.5),0.91+0.37*(altitude-0.5),-1.36+3.8*(approach-0.5));
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    vec2 yz = turn(vec2(film.y,1.04),-(0.161));
-    vec2 xz = turn(vec2(film.x,yz.y),0.16*(travel-0.5));
+    vec2 yz = turn(vec2(film.y,0.924),-(0.104));
+    vec2 xz = turn(vec2(film.x,yz.y),0.094*(travel-0.5)-0.052);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 

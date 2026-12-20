@@ -62,13 +62,13 @@ fn expose(c: vec3f) -> vec3f {
 
 
 fn camera() -> vec3f {
-    return vec3f(2.34*(uniforms.travel-0.5),1.09+0.45*(uniforms.altitude-0.5),4.51*(uniforms.approach-0.5));
+    return vec3f(-0.39+1.51*(uniforms.travel-0.5),0.91+0.37*(uniforms.altitude-0.5),-1.36+3.8*(uniforms.approach-0.5));
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
-    var yz: vec2f = turn(vec2f(film.y,1.04),-(0.161));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.16*(uniforms.travel-0.5));
+    var yz: vec2f = turn(vec2f(film.y,0.924),-(0.104));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.094*(uniforms.travel-0.5)-0.052);
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
