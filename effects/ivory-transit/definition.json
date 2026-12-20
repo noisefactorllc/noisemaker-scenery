@@ -1,0 +1,162 @@
+{
+  "name": "Ivory Transit",
+  "func": "ivoryTransit",
+  "description": "Ride an open observation car over turquoise salt pans as a scarlet express slips beneath interlocking concrete vaults.",
+  "tags": [
+    "landscape",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "approach": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "approach"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "sundial": {
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sundial"
+    },
+    "moon": {
+      "type": "float",
+      "default": 0.56,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "moon"
+    },
+    "brine": {
+      "type": "float",
+      "default": 0.63,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "brine"
+    },
+    "polish": {
+      "type": "float",
+      "default": 0.81,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "polish"
+    },
+    "encounter": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "encounter"
+    },
+    "exposureLevel": {
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "exposureLevel"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet cameraDrift = osc(type: oscKind.sine, min: 0.05, max: 0.95, speed: 1, offset: 0.0)\nlet cameraDolly = osc(type: oscKind.sine, min: 0.08, max: 0.92, speed: 1, offset: 0.75)\nlet cameraLift = osc(type: oscKind.sine, min: 0.25, max: 0.75, speed: 2, offset: 0.17)\nlet sunTrack = osc(type: oscKind.sine, min: 0.33, max: 0.69, speed: 1, offset: 0.12)\nlet lagoonTint = osc(type: oscKind.sine, min: 0.44, max: 0.93, speed: 2, offset: 0.71)\n\nivoryTransit(\n  travel: cameraDrift,\n  approach: cameraDolly,\n  altitude: cameraLift,\n  sundial: sunTrack,\n  moon: 0.56,\n  brine: lagoonTint,\n  polish: 0.81,\n  encounter: 0.5,\n  exposureLevel: 0.55\n)\n  .subchain(name: \"optics\", id: \"ivry\") {\n    .fxaa(strength: 0.71, sharpness: 1.025)\n    .bloom(threshold: 0.92, softKnee: 0.081, radius: 11, intensity: 0.091, taps: 15)\n    .grade(vibrance: 0.089, vignetteAmount: 0.151, vigHiProtect: 0.88)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "approach": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "sundial": {
+      "slot": 1,
+      "components": "z"
+    },
+    "moon": {
+      "slot": 1,
+      "components": "w"
+    },
+    "brine": {
+      "slot": 2,
+      "components": "x"
+    },
+    "polish": {
+      "slot": 2,
+      "components": "y"
+    },
+    "encounter": {
+      "slot": 2,
+      "components": "z"
+    },
+    "exposureLevel": {
+      "slot": 2,
+      "components": "w"
+    }
+  },
+  "textures": {
+    "_world": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {},
+      "outputs": {
+        "color": "_world"
+      }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
+    }
+  ]
+}
