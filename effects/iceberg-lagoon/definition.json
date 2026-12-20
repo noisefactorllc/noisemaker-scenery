@@ -1,0 +1,283 @@
+{
+  "name": "Iceberg Lagoon",
+  "func": "icebergLagoon",
+  "description": "Glide along a black volcanic pebble shore past translucent glacial-blue icebergs, amber-lit stranded ice chunks, rippled twilight reflections, and a distant ice-cap horizon.",
+  "tags": [
+    "landscape",
+    "glacier",
+    "water",
+    "twilight",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "drift": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "drift"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.46,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "icebergs": {
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "icebergs"
+    },
+    "glacierBlue": {
+      "type": "float",
+      "default": 0.66,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "glacierBlue"
+    },
+    "ripples": {
+      "type": "float",
+      "default": 0.52,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "ripples"
+    },
+    "twilight": {
+      "type": "float",
+      "default": 0.62,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "twilight"
+    },
+    "warmth": {
+      "type": "float",
+      "default": 0.54,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "warmth"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet shoreGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet shoreSway = osc(type: oscKind.sine, min: 0.36, max: 0.64, speed: 1, offset: 0.19)\nlet breezeRipple = osc(type: oscKind.sine, min: 0.40, max: 0.66, speed: 2, offset: 0.33)\nlet duskGlow = osc(type: oscKind.sine, min: 0.52, max: 0.72, speed: 1, offset: 0.58)\n\nicebergLagoon(\n  travel: shoreGlide,\n  drift: shoreSway,\n  altitude: 0.46,\n  icebergs: 0.68,\n  glacierBlue: 0.66,\n  ripples: breezeRipple,\n  twilight: duskGlow,\n  warmth: 0.54\n)\n  .subchain(name: \"optics\", id: \"iclg\") {\n    .fxaa(strength: 0.55, sharpness: 1.04)\n    .bloom(threshold: 0.76, softKnee: 0.16, radius: 16, intensity: 0.12, taps: 13)\n    .grade(vibrance: 0.08, vignetteAmount: 0.20, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "drift": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "icebergs": {
+      "slot": 1,
+      "components": "z"
+    },
+    "glacierBlue": {
+      "slot": 1,
+      "components": "w"
+    },
+    "ripples": {
+      "slot": 2,
+      "components": "x"
+    },
+    "twilight": {
+      "slot": 2,
+      "components": "y"
+    },
+    "warmth": {
+      "slot": 2,
+      "components": "z"
+    }
+  },
+  "textures": {
+    "_world": {
+      "width": {
+        "scale": 0.912
+      },
+      "height": {
+        "scale": 0.912
+      },
+      "format": "rgba16f"
+    },
+    "_glow": {
+      "width": {
+        "scale": 0.375
+      },
+      "height": {
+        "scale": 0.375
+      },
+      "format": "rgba16f"
+    },
+    "_floe": {
+      "width": 13,
+      "height": 177,
+      "format": "rgba32f"
+    },
+    "_group": {
+      "width": 2,
+      "height": 39,
+      "format": "rgba32f"
+    },
+    "_stones": {
+      "width": 1536,
+      "height": 288,
+      "format": "rgba32f"
+    },
+    "_ridge": {
+      "width": 1440,
+      "height": 112,
+      "format": "rgba32f"
+    },
+    "_grain": {
+      "width": 576,
+      "height": 576,
+      "format": "rgba32f"
+    },
+    "_cloud": {
+      "width": 1024,
+      "height": 256,
+      "format": "rgba32f"
+    },
+    "_mirror": {
+      "width": 1152,
+      "height": 256,
+      "format": "rgba32f"
+    }
+  },
+  "passes": [
+    {
+      "name": "floe",
+      "program": "floe",
+      "inputs": {},
+      "outputs": {
+        "color": "_floe"
+      }
+    },
+    {
+      "name": "group",
+      "program": "group",
+      "inputs": {
+        "floeTex": "_floe"
+      },
+      "outputs": {
+        "color": "_group"
+      }
+    },
+    {
+      "name": "stones",
+      "program": "stones",
+      "inputs": {},
+      "outputs": {
+        "color": "_stones"
+      }
+    },
+    {
+      "name": "ridge",
+      "program": "ridge",
+      "inputs": {},
+      "outputs": {
+        "color": "_ridge"
+      }
+    },
+    {
+      "name": "grain",
+      "program": "grain",
+      "inputs": {},
+      "outputs": {
+        "color": "_grain"
+      }
+    },
+    {
+      "name": "cloud",
+      "program": "cloud",
+      "inputs": {
+        "grainTex": "_grain"
+      },
+      "outputs": {
+        "color": "_cloud"
+      }
+    },
+    {
+      "name": "mirror",
+      "program": "mirror",
+      "inputs": {
+        "floeTex": "_floe",
+        "groupTex": "_group",
+        "ridgeTex": "_ridge",
+        "grainTex": "_grain",
+        "cloudTex": "_cloud",
+        "stonesTex": "_stones"
+      },
+      "outputs": {
+        "color": "_mirror"
+      }
+    },
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {
+        "floeTex": "_floe",
+        "groupTex": "_group",
+        "ridgeTex": "_ridge",
+        "grainTex": "_grain",
+        "cloudTex": "_cloud",
+        "stonesTex": "_stones",
+        "mirrorTex": "_mirror"
+      },
+      "outputs": {
+        "color": "_world"
+      }
+    },
+    {
+      "name": "glow",
+      "program": "glow",
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
+    }
+  ]
+}
