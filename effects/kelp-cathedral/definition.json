@@ -77,47 +77,234 @@
   },
   "defaultProgram": "search user, filter, render\n\nlet reefDrift = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet oceanSwell = osc(type: oscKind.sine, min: 0.24, max: 0.76, speed: 1, offset: 0.0)\nlet diverFloat = osc(type: oscKind.sine, min: 0.38, max: 0.62, speed: 1, offset: 0.25)\nlet surfaceRays = osc(type: oscKind.sine, min: 0.64, max: 0.86, speed: 2, offset: 0.12)\nlet bladeAmber = osc(type: oscKind.sine, min: 0.62, max: 0.84, speed: 1, offset: 0.34)\nlet marineSnow = osc(type: oscKind.sine, min: 0.42, max: 0.68, speed: 2, offset: 0.50)\n\nkelpCathedral(\n  travel: reefDrift,\n  surge: oceanSwell,\n  altitude: diverFloat,\n  sunrays: surfaceRays,\n  kelpGlow: bladeAmber,\n  clarity: 0.66,\n  school: 0.68,\n  plankton: marineSnow\n)\n  .subchain(name: \"optics\", id: \"kelp\") {\n    .fxaa(strength: 0.54, sharpness: 1.04)\n    .bloom(threshold: 0.74, softKnee: 0.18, radius: 18, intensity: 0.20, taps: 15)\n    .grade(vibrance: 0.10, vignetteAmount: 0.22, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
-    "resolution": { "slot": 0, "components": "xy" },
-    "time":       { "slot": 0, "components": "z" },
-    "travel":     { "slot": 0, "components": "w" },
-    "surge":      { "slot": 1, "components": "x" },
-    "altitude":   { "slot": 1, "components": "y" },
-    "sunrays":    { "slot": 1, "components": "z" },
-    "kelpGlow":   { "slot": 1, "components": "w" },
-    "clarity":    { "slot": 2, "components": "x" },
-    "school":     { "slot": 2, "components": "y" },
-    "plankton":   { "slot": 2, "components": "z" }
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "surge": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "sunrays": {
+      "slot": 1,
+      "components": "z"
+    },
+    "kelpGlow": {
+      "slot": 1,
+      "components": "w"
+    },
+    "clarity": {
+      "slot": 2,
+      "components": "x"
+    },
+    "school": {
+      "slot": 2,
+      "components": "y"
+    },
+    "plankton": {
+      "slot": 2,
+      "components": "z"
+    }
   },
   "textures": {
     "_world": {
-      "width": { "scale": 1.0 },
-      "height": { "scale": 1.0 },
+      "width": {
+        "scale": 0.84
+      },
+      "height": {
+        "scale": 0.84
+      },
       "format": "rgba16f"
     },
     "_glow": {
-      "width": { "scale": 0.5 },
-      "height": { "scale": 0.5 },
+      "width": {
+        "scale": 0.333
+      },
+      "height": {
+        "scale": 0.333
+      },
+      "format": "rgba16f"
+    },
+    "_reef": {
+      "width": 336,
+      "height": 506,
+      "format": "rgba16f"
+    },
+    "_cell": {
+      "width": 336,
+      "height": 506,
+      "format": "rgba16f"
+    },
+    "_pose": {
+      "width": 40,
+      "height": 3,
+      "format": "rgba32f"
+    },
+    "_tile": {
+      "width": 120,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_wave": {
+      "width": 386,
+      "height": 578,
+      "format": "rgba16f"
+    },
+    "_crest": {
+      "width": 386,
+      "height": 578,
+      "format": "rgba16f"
+    },
+    "_beam": {
+      "width": 124,
+      "height": 172,
+      "format": "rgba32f"
+    },
+    "_flux": {
+      "width": 146,
+      "height": 218,
+      "format": "rgba16f"
+    },
+    "_shaft": {
+      "width": 1024,
+      "height": 20,
       "format": "rgba16f"
     }
   },
   "passes": [
     {
+      "name": "reef",
+      "program": "reef",
+      "inputs": {},
+      "outputs": {
+        "color": "_reef"
+      }
+    },
+    {
+      "name": "cell",
+      "program": "cell",
+      "inputs": {
+        "reefTex": "_reef"
+      },
+      "outputs": {
+        "color": "_cell"
+      }
+    },
+    {
+      "name": "pose",
+      "program": "pose",
+      "inputs": {},
+      "outputs": {
+        "color": "_pose"
+      }
+    },
+    {
+      "name": "tile",
+      "program": "tile",
+      "inputs": {
+        "poseTex": "_pose"
+      },
+      "outputs": {
+        "color": "_tile"
+      }
+    },
+    {
+      "name": "wave",
+      "program": "wave",
+      "inputs": {},
+      "outputs": {
+        "color": "_wave"
+      }
+    },
+    {
+      "name": "crest",
+      "program": "crest",
+      "inputs": {
+        "waveTex": "_wave"
+      },
+      "outputs": {
+        "color": "_crest"
+      }
+    },
+    {
+      "name": "beam",
+      "program": "beam",
+      "inputs": {
+        "waveTex": "_wave"
+      },
+      "outputs": {
+        "color": "_beam"
+      }
+    },
+    {
+      "name": "flux",
+      "program": "flux",
+      "inputs": {
+        "beamTex": "_beam"
+      },
+      "outputs": {
+        "color": "_flux"
+      }
+    },
+    {
+      "name": "shaft",
+      "program": "shaft",
+      "inputs": {
+        "fluxTex": "_flux"
+      },
+      "outputs": {
+        "color": "_shaft"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
-      "outputs": { "color": "_world" }
+      "inputs": {
+        "waveTex": "_wave",
+        "fluxTex": "_flux",
+        "reefTex": "_reef",
+        "shaftTex": "_shaft",
+        "cellTex": "_cell",
+        "poseTex": "_pose",
+        "tileTex": "_tile",
+        "crestTex": "_crest"
+      },
+      "outputs": {
+        "color": "_world"
+      }
     },
     {
       "name": "glow",
       "program": "glow",
-      "inputs": { "worldTex": "_world" },
-      "outputs": { "color": "_glow" }
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
     },
     {
       "name": "finish",
       "program": "finish",
-      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
-      "outputs": { "color": "outputTex" }
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
     }
   ]
 }
