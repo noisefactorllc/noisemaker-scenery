@@ -1,0 +1,256 @@
+{
+  "name": "Blue Hour Laundry",
+  "func": "blueHourLaundry",
+  "description": "Look down a hillside lane to a quiet bay as linen billows between whitewashed houses at dusk.",
+  "tags": [
+    "landscape",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "approach": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "approach"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "wind": {
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "wind"
+    },
+    "lamps": {
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "lamps"
+    },
+    "wetness": {
+      "type": "float",
+      "default": 0.79,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "wetness"
+    },
+    "twilight": {
+      "type": "float",
+      "default": 0.56,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "twilight"
+    },
+    "focus": {
+      "type": "float",
+      "default": 0.46,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "focus"
+    },
+    "motes": {
+      "type": "float",
+      "default": 0.29,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "motes"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet cameraDrift = osc(type: oscKind.sine, min: 0.05, max: 0.95, speed: 1, offset: 0.0)\nlet cameraDolly = osc(type: oscKind.sine, min: 0.08, max: 0.92, speed: 1, offset: 0.75)\nlet cameraLift = osc(type: oscKind.sine, min: 0.25, max: 0.75, speed: 2, offset: 0.17)\nlet saltWind = osc(type: oscKind.sine, min: 0.36, max: 0.91, speed: 2, offset: 0.24)\nlet lanternGlow = osc(type: oscKind.sine, min: 0.58, max: 0.79, speed: 3, offset: 0.18)\nlet duskGlow = osc(type: oscKind.sine, min: 0.33, max: 0.72, speed: 1, offset: 0.12)\n\nblueHourLaundry(\n  travel: cameraDrift,\n  approach: cameraDolly,\n  altitude: cameraLift,\n  wind: saltWind,\n  lamps: lanternGlow,\n  wetness: 0.79,\n  twilight: duskGlow,\n  focus: 0.46,\n  motes: 0.29\n)\n  .subchain(name: \"optics\", id: \"blue\") {\n    .fxaa(strength: 0.58, sharpness: 1.04)\n    .bloom(threshold: 0.68, softKnee: 0.14, radius: 18, intensity: 0.15, taps: 15)\n    .grade(vibrance: 0.09, vignetteAmount: 0.21, vigHiProtect: 0.82)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "approach": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "wind": {
+      "slot": 1,
+      "components": "z"
+    },
+    "lamps": {
+      "slot": 1,
+      "components": "w"
+    },
+    "wetness": {
+      "slot": 2,
+      "components": "x"
+    },
+    "twilight": {
+      "slot": 2,
+      "components": "y"
+    },
+    "focus": {
+      "slot": 2,
+      "components": "z"
+    },
+    "motes": {
+      "slot": 2,
+      "components": "w"
+    }
+  },
+  "textures": {
+    "_loom": {
+      "width": 49,
+      "height": 75,
+      "format": "rgba32f"
+    },
+    "_extent": {
+      "width": 12,
+      "height": 18,
+      "format": "rgba32f"
+    },
+    "_bins": {
+      "width": 240,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_shoot": {
+      "width": 3,
+      "height": 1344,
+      "format": "rgba32f"
+    },
+    "_sprig": {
+      "width": 1120,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_cover": {
+      "width": 80,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_world": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "loom",
+      "program": "loom",
+      "inputs": {},
+      "outputs": {
+        "color": "_loom"
+      }
+    },
+    {
+      "name": "extent",
+      "program": "extent",
+      "inputs": {
+        "loomTex": "_loom"
+      },
+      "outputs": {
+        "color": "_extent"
+      }
+    },
+    {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "extentTex": "_extent"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
+      "name": "shoot",
+      "program": "shoot",
+      "inputs": {},
+      "outputs": {
+        "color": "_shoot"
+      }
+    },
+    {
+      "name": "sprig",
+      "program": "sprig",
+      "inputs": {
+        "shootTex": "_shoot"
+      },
+      "outputs": {
+        "color": "_sprig"
+      }
+    },
+    {
+      "name": "cover",
+      "program": "cover",
+      "inputs": {
+        "sprigTex": "_sprig",
+        "binsTex": "_bins"
+      },
+      "outputs": {
+        "color": "_cover"
+      }
+    },
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {
+        "loomTex": "_loom",
+        "extentTex": "_extent",
+        "binsTex": "_bins",
+        "shootTex": "_shoot",
+        "sprigTex": "_sprig",
+        "coverTex": "_cover"
+      },
+      "outputs": {
+        "color": "_world"
+      }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
+    }
+  ]
+}

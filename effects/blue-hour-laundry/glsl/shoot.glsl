@@ -1,0 +1,135 @@
+#version 300 es
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
+precision highp float;
+precision highp int;
+uniform vec2 resolution;
+uniform float time;
+uniform float travel;
+uniform float approach;
+uniform float altitude;
+uniform float wind;
+uniform float lamps;
+uniform float wetness;
+uniform float twilight;
+uniform float focus;
+uniform float motes;
+out vec4 fragColor;
+
+float hashCell(vec2 p) {
+    uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return float(h ^ (h >> 16u)) * 2.32830643654e-10;
+}
+
+float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f*f*(vec2(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
+}
+
+float fbm(vec2 q) {
+    vec2 p = q;
+    float a = 0.51;
+    float v = 0.0;
+    for (int i = 0; i < 6; i++) {
+        v += a*noise2(p);
+        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
+        a *= 0.5;
+    }
+    return v;
+}
+
+float sat(float a) { return clamp(a,0.0,1.0); }
+float sq(float a) { return a*a; }
+vec2 turn(vec2 p, float a) {
+    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+}
+
+vec3 camera() {
+    float t = 6.28318531*fract(time);
+    return vec3(0.16*(travel-0.5)+0.071*sin(2.0*t),1.46+0.33*(altitude-0.5)+0.038*sin(3.0*t),0.83*(approach-0.5));
+}
+
+// Grow flowering spurs on a braided woody vine. Resolve every joint before projecting.
+vec3 trunk(float stem, float v) {
+    float phase = 16.7*v+2.0944*stem;
+    float w = 0.072+0.041*sin(6.41*v);
+    return vec3(0.733+1.971*smoothstep(0.151,0.975,v)+w*cos(phase)+0.09*sin(v*12.1),
+                -0.06+v*3.29,1.76+0.356*v+w*sin(phase)+0.11*sin(v*7.6));
+}
+vec3 shoot(float k, float v, float t) {
+    if (k < 3.0) { return trunk(k,v); }
+    float a = (k-3.0)*0.162;
+    if (k == 11.0) { a = 0.043; }
+    float stem = floor(fract(k/3.0+0.019)*3.0);
+    vec3 p = trunk(stem,0.173+0.693*a);
+    vec3 q = p;
+    if (k == 3.0) { q = vec3(0.679,0.61,4.86); }
+    if (k == 4.0) { q = vec3(2.131,1.811,1.59); }
+    if (k == 5.0) { q = vec3(1.551,1.676,2.803); }
+    if (k == 6.0) { q = vec3(2.519,2.413,2.071); }
+    if (k == 7.0) { q = vec3(1.819,2.247,2.642); }
+    if (k == 8.0) { q = vec3(1.421,3.144,2.111); }
+    if (k == 9.0) { p = vec3(-0.931,0.58,3.02); q = vec3(-0.876,1.232,3.04); }
+    if (k == 10.0) { p = vec3(-1.569,1.71,5.81); q = vec3(-1.184,2.767,5.217); }
+    if (k == 11.0) { q = vec3(1.091,0.39,5.641); }
+    vec3 bow = vec3(0.127*cos(13.0*v+k),0.14+0.103*sin(9.0*v+3.0*k),0.159*sin(5.76*v+0.81*k));
+    float gust = wind*(0.021*sin(t*3.0+11.0*v+k)+0.043*sin(2.0*t+5.0*k));
+    return mix(p,q,v)+4.0*v*(1.0-v)*bow+vec3(v*gust,0.31*v*gust,0.63*v*gust);
+}
+vec4 draw(vec2 pixel) {
+    float t = 6.28318531*fract(time);
+    float i = floor(pixel.y);
+    float k = floor(i/16.0);
+    float v = fract(i/16.0);
+    float r = 0.074-0.041*v;
+    float id = 0.0;
+    vec3 start = vec3(0.0);
+    vec3 tip = vec3(0.0);
+    if (i < 192.0) {
+        if (k > 2.5) { r = 0.009+0.019*(1.0-v); }
+        start = shoot(k,v,t);
+        tip = shoot(k,v+0.0625,t);
+    } else {
+        float index = k-12.0;
+        float branch = 3.0+floor(index/9.0);
+        float h = (fract(index/9.0+0.0001)*9.0+0.861)/9.0;
+        vec3 origin = shoot(branch,h,t);
+        float a = hashCell(vec2(i,19.0));
+        float b = hashCell(vec2(i,81.0));
+        float theta = v*38.48+1.89*index;
+        float lengthBud = (0.079+0.163*b)*(0.81+0.24*sin(3.24*index));
+        float gust = 0.18*wind*cos(3.0*t+1.21*k+v*5.67);
+        vec3 dir = normalize(vec3(cos(theta+gust),1.47*a-0.61,sin(theta+gust)));
+        if (branch == 9.0) { lengthBud *= 1.16; }
+        if (branch == 10.0) { lengthBud *= 0.649; }
+        vec3 p = origin+dir*lengthBud;
+        start = origin;
+        tip = p;
+        r = 0.063+0.049*a;
+        id = 1.0;
+        if (a > 0.462) { id = 2.0; r *= 0.634; }
+        if (branch == 9.0) {
+            r *= 1.14;
+            if (h < 0.37) { id = 1.0; r *= 1.14; }
+            if (id > 1.5) { id = 3.0; }
+        }
+    }
+    if (pixel.x < 1.0) { return vec4(start,r); }
+    if (pixel.x < 2.0) { return vec4(tip,id); }
+    vec3 eye = camera();
+    vec3 a = start-eye;
+    vec3 b = tip-eye;
+    float minDepth = max(0.031,min(a.z,b.z)-r*1.71);
+    vec2 u = a.xy/a.z;
+    vec2 w = b.xy/b.z;
+    vec2 pad = (vec2(1.0)+max(abs(u),abs(w)))*(r*1.41/minDepth);
+    return vec4(min(u,w)-pad,max(u,w)+pad);
+}
+
+void main() { fragColor = draw(gl_FragCoord.xy); }

@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
+struct Uniforms {
+    resolution: vec2f,
+    time: f32,
+    travel: f32,
+    approach: f32,
+    altitude: f32,
+    wind: f32,
+    lamps: f32,
+    wetness: f32,
+    twilight: f32,
+    focus: f32,
+    motes: f32,
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+
+fn hashCell(p: vec2f) -> f32 {
+    var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
+}
+
+fn noise2(p: vec2f) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f = f*f*(vec2f(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+}
+
+fn fbm(q: vec2f) -> f32 {
+    var p: vec2f = q;
+    var a: f32 = 0.51;
+    var v: f32 = 0.0;
+    for (var i: i32 = 0; i < 6; i++) {
+        v += a*noise2(p);
+        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
+        a *= 0.5;
+    }
+    return v;
+}
+
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
+fn sq(a: f32) -> f32 { return a*a; }
+fn turn(p: vec2f, a: f32) -> vec2f {
+    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+}
+
+fn camera() -> vec3f {
+    var t: f32 = 6.28318531*fract(uniforms.time);
+    return vec3f(0.16*(uniforms.travel-0.5)+0.071*sin(2.0*t),1.46+0.33*(uniforms.altitude-0.5)+0.038*sin(3.0*t),0.83*(uniforms.approach-0.5));
+}
+
+// Grow flowering spurs on a braided woody vine. Resolve every joint before projecting.
+fn trunk(stem: f32, v: f32) -> vec3f {
+    var phase: f32 = 16.7*v+2.0944*stem;
+    var w: f32 = 0.072+0.041*sin(6.41*v);
+    return vec3f(0.733+1.971*smoothstep(0.151,0.975,v)+w*cos(phase)+0.09*sin(v*12.1),
+                -0.06+v*3.29,1.76+0.356*v+w*sin(phase)+0.11*sin(v*7.6));
+}
+fn shoot(k: f32, v: f32, t: f32) -> vec3f {
+    if (k < 3.0) { return trunk(k,v); }
+    var a: f32 = (k-3.0)*0.162;
+    if (k == 11.0) { a = 0.043; }
+    var stem: f32 = floor(fract(k/3.0+0.019)*3.0);
+    var p: vec3f = trunk(stem,0.173+0.693*a);
+    var q: vec3f = p;
+    if (k == 3.0) { q = vec3f(0.679,0.61,4.86); }
+    if (k == 4.0) { q = vec3f(2.131,1.811,1.59); }
+    if (k == 5.0) { q = vec3f(1.551,1.676,2.803); }
+    if (k == 6.0) { q = vec3f(2.519,2.413,2.071); }
+    if (k == 7.0) { q = vec3f(1.819,2.247,2.642); }
+    if (k == 8.0) { q = vec3f(1.421,3.144,2.111); }
+    if (k == 9.0) { p = vec3f(-0.931,0.58,3.02); q = vec3f(-0.876,1.232,3.04); }
+    if (k == 10.0) { p = vec3f(-1.569,1.71,5.81); q = vec3f(-1.184,2.767,5.217); }
+    if (k == 11.0) { q = vec3f(1.091,0.39,5.641); }
+    var bow: vec3f = vec3f(0.127*cos(13.0*v+k),0.14+0.103*sin(9.0*v+3.0*k),0.159*sin(5.76*v+0.81*k));
+    var gust: f32 = uniforms.wind*(0.021*sin(t*3.0+11.0*v+k)+0.043*sin(2.0*t+5.0*k));
+    return mix(p,q,v)+4.0*v*(1.0-v)*bow+vec3f(v*gust,0.31*v*gust,0.63*v*gust);
+}
+fn draw(pixel: vec2f) -> vec4f {
+    var t: f32 = 6.28318531*fract(uniforms.time);
+    var i: f32 = floor(pixel.y);
+    var k: f32 = floor(i/16.0);
+    var v: f32 = fract(i/16.0);
+    var r: f32 = 0.074-0.041*v;
+    var id: f32 = 0.0;
+    var start: vec3f = vec3f(0.0);
+    var tip: vec3f = vec3f(0.0);
+    if (i < 192.0) {
+        if (k > 2.5) { r = 0.009+0.019*(1.0-v); }
+        start = shoot(k,v,t);
+        tip = shoot(k,v+0.0625,t);
+    } else {
+        var index: f32 = k-12.0;
+        var branch: f32 = 3.0+floor(index/9.0);
+        var h: f32 = (fract(index/9.0+0.0001)*9.0+0.861)/9.0;
+        var origin: vec3f = shoot(branch,h,t);
+        var a: f32 = hashCell(vec2f(i,19.0));
+        var b: f32 = hashCell(vec2f(i,81.0));
+        var theta: f32 = v*38.48+1.89*index;
+        var lengthBud: f32 = (0.079+0.163*b)*(0.81+0.24*sin(3.24*index));
+        var gust: f32 = 0.18*uniforms.wind*cos(3.0*t+1.21*k+v*5.67);
+        var dir: vec3f = normalize(vec3f(cos(theta+gust),1.47*a-0.61,sin(theta+gust)));
+        if (branch == 9.0) { lengthBud *= 1.16; }
+        if (branch == 10.0) { lengthBud *= 0.649; }
+        var p: vec3f = origin+dir*lengthBud;
+        start = origin;
+        tip = p;
+        r = 0.063+0.049*a;
+        id = 1.0;
+        if (a > 0.462) { id = 2.0; r *= 0.634; }
+        if (branch == 9.0) {
+            r *= 1.14;
+            if (h < 0.37) { id = 1.0; r *= 1.14; }
+            if (id > 1.5) { id = 3.0; }
+        }
+    }
+    if (pixel.x < 1.0) { return vec4f(start,r); }
+    if (pixel.x < 2.0) { return vec4f(tip,id); }
+    var eye: vec3f = camera();
+    var a: vec3f = start-eye;
+    var b: vec3f = tip-eye;
+    var minDepth: f32 = max(0.031,min(a.z,b.z)-r*1.71);
+    var u: vec2f = a.xy/a.z;
+    var w: vec2f = b.xy/b.z;
+    var pad: vec2f = (vec2f(1.0)+max(abs(u),abs(w)))*(r*1.41/minDepth);
+    return vec4f(min(u,w)-pad,max(u,w)+pad);
+}
+
+@fragment
+fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f { return draw(pos.xy); }
