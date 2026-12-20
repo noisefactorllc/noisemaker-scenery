@@ -111,7 +111,9 @@ float racingLine(float t) {
     return line+0.277*(spaceR-spaceL);
 }
 float avenue(float t) {
-    return 0.75*racingLine(t-0.097)+0.101*(travel-0.5);
+    // Ease out of the slipstream to see down the flank of the leader.
+    float peek = (0.165*sin(t-0.31)+0.086*sin(2.0*t+0.61)+0.145*pow(max(0.0,sin(t-0.27)),4.0))*smoothstep(0.39,1.55,resolution.x/resolution.y);
+    return 0.79*racingLine(t-0.087)+0.101*(travel-0.5)-peek;
 }
 float bank(float t) {
     return 0.163*bend(t-0.072)+0.014*sin(5.0*t);
@@ -146,6 +148,62 @@ float aggregate(vec2 p, float tiles) {
     float l = mix(hashCell(vec2(i.x,lo)),hashCell(vec2(i.x+1.0,lo)),f.x);
     float h = mix(hashCell(vec2(i.x,hi)),hashCell(vec2(i.x+1.0,hi)),f.x);
     return mix(l,h,f.y);
+}
+// Concentric raindrop impact rings tiled across the wet track loop.
+// Returns vec3(normalTilt.xy, crestGlint).
+vec3 rainRipples(vec2 asphalt, float tFrac, float a) {
+    float detail = 1.0-smoothstep(0.0045,0.019,a);
+    if (detail <= 0.001 || rain <= 0.01) { return vec3(0.0); }
+    vec2 tilt = vec2(0.0);
+    float glint = 0.0;
+    for (int k = 0; k < 2; k++) {
+        float fk = float(k);
+        vec2 sc = (k == 0) ? vec2(19.0, 16.0) : vec2(31.0, 26.0);
+        float tiles = (k == 0) ? 1440.0 : 2340.0;
+        vec2 uv = asphalt * sc + vec2(3.7 * fk, 0.0);
+        vec2 cell = floor(uv);
+        vec2 f = fract(uv);
+        float wy = cell.y - tiles * floor(cell.y / tiles);
+        vec2 id = vec2(cell.x, wy);
+        float h0 = hashCell(id + vec2(17.0 * fk, 53.0));
+        float h1 = hashCell(id + vec2(91.0, 31.0 * fk + 7.0));
+        float h2 = hashCell(id + vec2(43.0, 113.0 + 19.0 * fk));
+        float rate = (k == 0) ? 18.0 : 24.0;
+        float age = fract(tFrac * rate + h2);
+        vec2 center = vec2(0.256 + 0.488 * h0, 0.256 + 0.488 * h1);
+        vec2 delta = f - center;
+        float dist = length(delta);
+        float rad = 0.016 + 0.265 * age;
+        float band = dist - rad;
+        float clipEdge = smoothstep(0.0,0.067,min(min(f.x,f.y),min(1.0-f.x,1.0-f.y)));
+        float env = sin(3.14159265 * age) * (1.0 - age) * smoothstep(0.58, 0.92, h2)*rain;
+        float envRing = exp(-sq(band / 0.057)) * env * clipEdge;
+        float wave = sin(band * 36.0) * envRing;
+        vec2 dir = delta / max(0.015, dist);
+        tilt += dir * wave * (k == 0 ? 1.0 : 0.65);
+        glint += max(0.0, wave) * (k == 0 ? 1.0 : 0.75);
+    }
+    return vec3(tilt, glint) * detail;
+}
+// Domed rain beads clinging to wet coachwork clearcoat (distance-filtered).
+vec3 carRainBeads(vec3 p, vec3 n, float a) {
+    float detail = (1.0 - smoothstep(0.0055, 0.023, a)) * rain;
+    float cover = sat(n.y + 0.42);
+    if (detail * cover <= 0.001) { return vec3(0.0); }
+    vec2 uv = vec2(p.x * 26.0, p.z * 26.0 + p.y * 9.0);
+    vec2 cell = floor(uv);
+    vec2 f = fract(uv);
+    float h0 = hashCell(cell + vec2(13.0, 41.0));
+    float h1 = hashCell(cell + vec2(79.0, 23.0));
+    float h2 = hashCell(cell + vec2(37.0, 97.0));
+    vec2 center = vec2(0.24 + 0.52 * h0, 0.24 + 0.52 * h1);
+    vec2 d = f - center;
+    float rad = 0.09 + 0.16 * h2;
+    float r2 = dot(d, d) / max(0.001, rad * rad);
+    float bead = (1.0 - smoothstep(0.42, 1.0, r2)) * smoothstep(0.22, 0.76, h2 + 0.28 * rain);
+    vec2 slope = (d / max(0.01, rad)) * bead * detail * cover;
+    float rim = smoothstep(0.32, 0.86, r2) * bead * detail * cover;
+    return vec3(slope, rim);
 }
 vec3 paintLight(float r) {
     return mix(vec3(0.009,1.33,2.64),vec3(1.62,0.028,2.22),smoothstep(0.21,0.79,r));
@@ -289,23 +347,28 @@ vec3 wheelPaint(vec3 p, vec3 n, vec3 env, float a) {
 vec3 finishCar(vec3 p, vec3 n, vec3 rd, float a, float r, float pulse) {
     vec4 parts = coachwork(p,r);
     float d = min(min(parts.x,parts.y),min(parts.z,parts.w));
-    vec3 v = reflect(rd,n);
+    vec3 v0 = reflect(rd, n);
+    if (d==parts.z) { return wheelPaint(p,n,studio(p,v0,pulse),a); }
+    vec3 beads = carRainBeads(p, n, a);
+    vec3 wetN = normalize(n + vec3(beads.x, 0.0, beads.y) * 0.42);
+    vec3 v = reflect(rd, wetN);
     vec3 env = studio(p,v,pulse);
-    if (d==parts.z) { return wheelPaint(p,n,env,a); }
     float x = abs(p.x);
     float y = p.y;
     float z = p.z;
-    float grazing = sq(1.0-sat(-dot(n,rd)));
+    float grazing = sq(1.0-sat(-dot(wetN,rd)));
     vec3 tint = paintLight(r);
-    vec3 base = vec3(0.295,0.0015,0.003);
+    vec3 base = vec3(0.247,0.0015,0.003);
     if (r<0.36) { base = vec3(0.002,0.052,0.176); }
     if (r>0.81) { base = vec3(0.092,0.043,0.202); }
-    float light = 0.097+0.673*sat(n.y)+0.146*sq(n.x);
+    float light = 0.097+0.673*sat(wetN.y)+0.146*sq(wetN.x);
     // Separate the lacquer's sharp source from colour scattered in the paint.
     float fresnel = 0.047+0.953*grazing*grazing*sqrt(grazing);
-    float metallic = 0.047+0.115*sq(n.y);
+    float metallic = 0.027+0.095*sq(wetN.y);
     vec3 pigment = base*(0.63+0.69*light);
     vec3 coat = pigment*(vec3(light)+env*0.43)*(1.0-fresnel)+env*(fresnel+metallic);
+    // Wet rain-bead micro-glints catching passing neon & overhead lights on drenched panels.
+    coat += (vec3(0.15, 0.17, 0.25) + env * 1.15) * beads.z * (0.48 + 0.62 * rain);
     // Passing light sweeps down the two ridges of the engine cover.
     float ridge = x-0.489-0.171*z+0.16*sq(z);
     float fold = glow(ridge,0.018)*sat(n.y)*ink(z-1.042,a);
@@ -314,6 +377,12 @@ vec3 finishCar(vec3 p, vec3 n, vec3 rd, float a, float r, float pulse) {
     vec3 rimTint = mix(vec3(0.12,0.7,1.0),vec3(1.0,0.13,0.34),sat(0.5+v.x));
     coat += rimTint*rimBand*(0.073+0.36*grazing)*sat(y*3.1);
     coat += vec3(0.026,0.047,0.097)*grazing;
+    // Flakes under the clear coat follow the body, not the camera.
+    vec2 flakeUV = vec2(p.x+p.y*0.61,p.z-p.y*0.82)*132.0;
+    float flake = hashCell(floor(flakeUV));
+    float paintAA = 1.0-smoothstep(0.003,0.012,a);
+    coat *= 1.0+0.39*(flake-0.5)*paintAA;
+    coat += vec3(0.63,0.42,0.56)*smoothstep(0.95,1.0,flake)*paintAA*sat(env.r+env.b);
     float stripe = abs(x-0.112);
     if (r>0.36 && r<0.82) {
         float tape = ink(stripe-0.052,a)+0.39*glow(stripe-0.071,0.006);
@@ -343,10 +412,11 @@ vec3 finishCar(vec3 p, vec3 n, vec3 rd, float a, float r, float pulse) {
             // The louvre edges stand away from a second, reflected light bar.
             float slat = ink(louver-0.29,0.08+2.5*a);
             float echo = glow(z-0.72+0.51*x*x-0.29*rd.y,0.022);
-            smoked *= 0.16+0.56*slat;
-            smoked += vec3(0.43,0.002,0.024)*echo*slat;
-            smoked += vec3(0.23,0.32,0.45)*glow(louver-0.35,0.042)*glow(v.z+pulse*0.47,0.28);
-            smoked += (vec3(0.083,0.096,0.149)+0.089*tint)*glow(louver-0.294,0.061)*(0.78+0.19*pulse);
+            smoked *= 0.09+0.63*slat;
+            smoked += vec3(0.56,0.004,0.026)*echo*slat;
+            smoked += vec3(0.26,0.34,0.48)*glow(louver-0.35,0.042)*glow(v.z+pulse*0.47,0.28);
+            smoked += (vec3(0.095,0.108,0.165)+0.105*tint)*glow(louver-0.294,0.052)*(0.78+0.19*pulse);
+            smoked += (vec3(0.24, 0.28, 0.38) + env * 0.55) * beads.z * slat * 0.55;
         }
         smoked *= 1.0-0.93*ink(abs(z-1.38+0.47*y)-0.039,a)*ink(quarter,a);
         coat = mix(coat,smoked,ink(glass,a));
@@ -425,12 +495,15 @@ vec3 finishCar(vec3 p, vec3 n, vec3 rd, float a, float r, float pulse) {
             diode = max(max(abs(x-0.648)-0.177,abs(arc)-0.058),0.091*(blade-0.205));
         }
         float lit = 0.143+0.857*smoothstep(0.214,0.56,x);
-        vec3 red = mix(vec3(3.98,0.006,0.035),vec3(3.96,0.002,0.711),r);
+        vec3 red = mix(vec3(3.98,0.006,0.035),vec3(4.61,0.018,0.204),r);
         float lamp = ink(diode,a);
-        float emitter = (0.63+0.37*flutes)*sat(1.1-0.33*pulse);
-        panel += lit*red*(0.53*glow(diode,0.008)+0.047*glow(diode,0.047));
-        panel += vec3(4.73,0.38,0.089)*lit*lamp*emitter;
-        panel += vec3(0.82,0.12,0.045)*lit*glow(diode+0.007,0.003)*emitter;
+        float slatBar = mix(1.0, 0.68 + 0.32 * smoothstep(-0.25, 0.45, sin(arc * 240.0)), 1.0 - smoothstep(0.006, 0.022, a));
+        float emitter = (0.63+0.37*flutes)*sat(1.1-0.33*pulse)*slatBar;
+        panel += lit*red*(0.55*glow(diode,0.008)+0.056*glow(diode,0.049));
+        panel += vec3(4.85,0.39,0.089)*lit*lamp*emitter;
+        panel += vec3(0.86,0.12,0.045)*lit*glow(diode+0.007,0.003)*emitter;
+        // Warm crimson tail-bar spill reflected onto the wet diffuser and rear bumper valance.
+        panel += vec3(0.68,0.018,0.032)*lit*glow(arc+0.14,0.11)*(0.25+0.75*rain)*sat(1.0-ink(tail,a));
         coat = mix(coat,panel,back);
     }
     return coat*(0.43+0.57*smoothstep(0.04,0.219,y));
@@ -490,24 +563,29 @@ vec4 draw(vec2 pixel) {
     if (p.y<0.0) {
         float n = aggregate(asphalt*vec2(13.0,39.0),702.0);
         slope = n-0.5;
-        // Deep puddles still the short capillary waves. Their rims retain
-        // a broken reflection of the same skyline as the clear coat.
-        float pool = smoothstep(0.34,0.73,aggregate(asphalt*vec2(7.0,4.0),360.0)+0.29*(wet-0.5));
+        // Deep puddles still the short capillary waves while catching concentric
+        // raindrop impact rings and sharp reflections of the skyline.
+        float pool = smoothstep(0.32,0.72,aggregate(asphalt*vec2(7.0,4.0),360.0)+0.29*(wet-0.5));
         float filmDepth = pool*rain;
-        vec2 ripple = vec2((wet-0.5)*0.021,0.168*(n-0.5))*(1.0-0.79*filmDepth);
+        vec3 rip = rainRipples(asphalt, fract(time), a);
+        vec2 ripple = vec2((wet-0.5)*0.021,0.168*(n-0.5))*(1.0-0.82*filmDepth);
+        ripple += rip.xy * (0.019 * filmDepth);
         vec2 hit = pixel+spin(vec2(ripple.x,-2.0*p.y+ripple.y*sat(-9.0*p.y)),-bank(t))/aa;
         vec3 reflection = 0.51*sampleScene(hit);
         float spread = 0.011*sat(-p.y*6.0)/aa;
         reflection += 0.245*(sampleScene(hit+vec2(0.0,spread))+sampleScene(hit-vec2(0.0,spread)));
         float tracks = glow(abs(abs(fract(x*1.65+0.5)-0.5)-0.202),0.071);
-        // Break the bright solar path into rippled patches of clear water.
-        float coat = (0.073+0.47*wet+0.14*tracks)*(0.24+0.81*rain);
+        // Break the bright solar path into rippled patches of clear water with darker wet tarmac grain.
+        float coat = (0.064+0.48*wet+0.15*tracks)*(0.22+0.84*rain);
         float breakUp = aggregate(asphalt*vec2(66.0,102.0),1836.0);
         float rim = 4.0*pool*(1.0-pool);
-        float glint = smoothstep(0.72,0.96,breakUp)*(1.0-smoothstep(0.0028,0.009,a));
-        coat *= (0.29+0.74*breakUp)*(0.68+1.14*filmDepth)+glint*(0.29+0.67*rim);
+        float glint = smoothstep(0.70,0.96,breakUp)*(1.0-smoothstep(0.0028,0.0095,a));
+        coat *= (0.24+0.78*breakUp)*(0.66+1.26*filmDepth)+glint*(0.32+0.72*rim);
         coat *= 0.78+0.45*sq(sat(1.0+p.y));
-        vec3 road = vec3(0.003,0.003,0.011)+reflection*coat;
+        vec3 road = vec3(0.002,0.002,0.009)+reflection*coat;
+        // Neon-lit concentric raindrop ripple crests shimmering on slick puddles.
+        vec3 ripLight = reflection * 1.26 + signHue(0.46 + 0.5 * sign(x)) * 0.073;
+        road += ripLight * rip.z * (sq(filmDepth)) * (0.45 + 0.55 * neon) * 0.32;
         float d = abs(abs(x)-0.31);
         float dash = ink(d-0.016,a)*ink(abs(fract((z+m)*0.5)-0.5)-0.2,a);
         float railLine = abs(abs(x)-0.726);
@@ -552,7 +630,7 @@ vec4 draw(vec2 pixel) {
     c += signHue(0.5+0.4*side)*(0.98*glow(d,0.004)+0.099*glow(d,0.037)+0.38*glow(d+0.012,0.0024))*sideFade;
     // The outside cars trade places on independent clocks. They leave room
     // at the apex and tuck back towards the racing line on the straight.
-    float hero = 1.167+0.476*traffic+0.069*cos(4.0*t+0.72);
+    float hero = 0.638+0.63*traffic+0.059*cos(4.0*t+0.72)-0.036*sq(sat(sin(t-0.35)));
     float leftGap = leftRacer(t);
     float rightGap = rightRacer(t);
     // Break depth ties in a stable order, even when scrubbing a pass.
@@ -625,8 +703,8 @@ vec4 draw(vec2 pixel) {
             float tread = abs(q.x*(1.0-wake)-offset);
             float plume = glow(tread-0.812,0.096+0.27*wake)*exp(-2.46*below);
             float flick = noise2(vec2(tread*41.0,below*4.0-0.4*sin(13.0*t)+r*21.0)+0.73*unit(t*7.0));
-            vec3 sprayLight = mix(vec3(0.28,0.14,0.46),paintLight(r),0.29);
-            float fan = plume*sq(flick)*(0.24+0.94*rain);
+            vec3 sprayLight = mix(vec3(0.46,0.34,0.58),paintLight(r),0.32) + vec3(0.38,0.08,0.16)*exp(-3.4*below);
+            float fan = plume*sq(flick)*(0.32+1.18*rain);
             float pop = sq(sq(sat(0.46+0.53*cos(4.0*t+0.72))));
             float thrust = glow(tread-0.568,0.042+0.12*below)*glow(below-0.113,0.206);
             c += alpha*(sprayLight*fan+vec3(0.05,0.414,1.63)*thrust*pop*1.36)*(1.0-smoothstep(0.9,1.68,below));
@@ -661,31 +739,38 @@ vec4 draw(vec2 pixel) {
             }
             c = mix(c,body,alpha);
         }
-        // Lift spray off the rear contact patches. Project each section of
-        // the wake at its own depth, with a ballistic arc and lateral spread.
-        if (depth<6.1 && tyreY> -0.52 && below<1.51 && rx<2.68) {
+        // Lift turbulent rooster-tail spray and crisp flying droplets off the rear tyres.
+        if (depth<6.1 && tyreY> -0.58 && below<1.55 && rx<2.85) {
             float mist = 0.0;
             float flecks = 0.0;
-            for (int layer = 0; layer<4; layer++) {
-                float age = (float(layer)+0.47)*0.25;
-                float backZ = 0.66-3.43*age;
+            float sparks = 0.0;
+            for (int layer = 0; layer<5; layer++) {
+                float age = (float(layer)+0.42)*0.20;
+                float backZ = 0.68-3.55*age;
                 float scale = 1.0+backZ*lens.y;
                 if (scale<0.26) { continue; }
                 float outX = q.x*scale-slip*backZ;
                 float up = 1.62162+(q.y-contact-1.62162)*scale;
-                vec2 drop = vec2(abs(outX)-0.833-0.31*age,up-0.68*age*(1.0-age));
-                vec2 radius = vec2(0.071+0.32*age,0.054+0.18*age);
-                float weight = exp(-dot(drop/radius,drop/radius))*smoothstep(-0.017,0.077,up);
+                vec2 drop = vec2(abs(outX)-0.82-0.38*age,up-0.82*age*(1.0-0.72*age));
+                vec2 radius = vec2(0.085+0.36*age,0.062+0.23*age);
+                float weight = exp(-dot(drop/radius,drop/radius))*smoothstep(-0.024,0.072,up);
                 vec2 field = vec2(outX,up)+age*vec2(7.23,2.89)+0.094*unit(11.0*t+27.0*age);
                 float plume = noise2(field*vec2(9.7,16.5));
-                mist += weight*sq(plume)*(1.0-age*0.56);
-                float grains = noise2(field*vec2(89.0,54.0));
-                flecks += weight*smoothstep(0.78,0.98,grains);
+                float billow = noise2(field*vec2(21.0,29.0)+vec2(plume*1.4));
+                mist += weight*sq(0.62*plume+0.38*billow)*(1.0-age*0.48);
+                float grains = noise2(field*vec2(64.0,44.0));
+                float fine = noise2(field*vec2(108.0,74.0)+vec2(13.0*age));
+                flecks += weight*smoothstep(0.74,0.97,grains)*(1.0-age*0.35);
+                sparks += weight*smoothstep(0.84,0.99,fine)*(1.0-age*0.25);
             }
-            float fade = smoothstep(-0.52,-0.28,tyreY)*(1.0-smoothstep(0.85,1.51,below));
-            fade *= (1.0-smoothstep(4.0,6.1,depth))*(1.0-smoothstep(2.18,2.68,rx));
-            vec3 sprayTint = mix(vec3(0.21,0.49,0.83),vec3(1.0,0.19,0.33),sat(0.48+0.51*q.x));
-            c += sprayTint*fade*alpha*rain*(0.56*mist+1.39*flecks*(1.0-smoothstep(0.009,0.025,pixelWidth)));
+            float fade = smoothstep(-0.58,-0.28,tyreY)*(1.0-smoothstep(0.88,1.55,below));
+            fade *= (1.0-smoothstep(4.0,6.1,depth))*(1.0-smoothstep(2.28,2.85,rx));
+            vec3 sideNeon = mix(vec3(0.28,0.68,1.08),vec3(1.18,0.22,0.44),sat(0.48+0.51*q.x));
+            float tailWash = exp(-1.8*max(0.0, below+0.15))*glow(rx-0.68,0.45);
+            vec3 mistTint = mix(sideNeon, vec3(1.05,0.82,0.88), 0.42) + vec3(0.95,0.12,0.16)*tailWash;
+            vec3 dropTint = mix(vec3(1.18,1.08,1.22), sideNeon, 0.35) + vec3(1.25,0.18,0.22)*tailWash;
+            float closeDrops = 1.0-smoothstep(0.008,0.025,pixelWidth);
+            c += fade*alpha*rain*(mistTint*0.89*mist + dropTint*(1.03*flecks + 0.73*sparks)*closeDrops);
         }
     }
     return vec4(c,1.0);

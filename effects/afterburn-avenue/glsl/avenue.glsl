@@ -109,7 +109,9 @@ float racingLine(float t) {
     return line+0.277*(spaceR-spaceL);
 }
 float avenue(float t) {
-    return 0.75*racingLine(t-0.097)+0.101*(travel-0.5);
+    // Ease out of the slipstream to see down the flank of the leader.
+    float peek = (0.165*sin(t-0.31)+0.086*sin(2.0*t+0.61)+0.145*pow(max(0.0,sin(t-0.27)),4.0))*smoothstep(0.39,1.55,resolution.x/resolution.y);
+    return 0.79*racingLine(t-0.087)+0.101*(travel-0.5)-peek;
 }
 float bank(float t) {
     return 0.163*bend(t-0.072)+0.014*sin(5.0*t);
@@ -148,13 +150,20 @@ vec4 draw(vec2 pixel) {
     float aa = scaleView();
     float m = mile();
     float bearing = 0.137*cos(2.0*t+0.36)+0.028*cos(3.0*t-1.12)-0.42*look;
-    float sky = fbm(p*vec2(3.0,9.0)+0.43*unit(t));
+    // Backlit squall over the expressway. Keep it in the same HDR surface
+    // as the architecture so the wet road and the cars see the same storm.
+    vec2 stormUV = (p+vec2(look,0.0))*vec2(4.7,13.4)+0.31*unit(t);
+    float sky = fbm(stormUV+vec2(0.73*noise2(stormUV*1.9)));
+    float anvil = fbm(stormUV*2.8+unit(t+0.76)*0.28+vec2(0.84*sky));
+    float shelf = smoothstep(0.34,0.79,0.61*sky+0.51*anvil)*smoothstep(0.036,0.29,p.y);
     vec3 fog = mix(vec3(0.067,0.005,0.196),vec3(0.487,0.012,0.168),0.44+0.38*sin(p.x*9.0+0.6*sin(t)));
     c += fog*(0.51+1.08*sky)*exp(-3.9*p.y);
+    c = mix(c,vec3(0.012,0.007,0.068)+vec3(0.12,0.019,0.184)*anvil,shelf);
+    c += vec3(0.396,0.007,0.083)*(4.0*shelf*(1.0-shelf))*anvil;
     // The colour ramp follows the solar disc. The slots widen towards
     // the horizon and taper to a continuous crown above the skyline.
-    vec2 solar = p-vec2(0.79*bearing,0.177+0.008*sin(t));
-    float sunR = 0.147;
+    vec2 solar = p-vec2(0.79*bearing+0.052,0.157+0.008*sin(t));
+    float sunR = 0.124;
     float radial = length(solar);
     float disc = ink(radial-sunR,aa);
     float lat = 0.5+0.5*solar.y/sunR;
@@ -162,7 +171,7 @@ vec4 draw(vec2 pixel) {
     float gap = 0.336*(1.0-smoothstep(0.09,0.81,lat));
     float slice = mix(ink(gap-abs(fract(lineY)-0.5),aa*42.0),1.0,smoothstep(0.73,0.85,lat));
     vec3 sun = mix(vec3(1.74,0.004,0.32),vec3(2.31,0.225,0.009),smoothstep(0.21,0.59,lat));
-    sun = mix(sun,vec3(2.51,1.17,0.071),smoothstep(0.56,0.98,lat));
+    sun = mix(sun,vec3(2.55,0.58,0.067),smoothstep(0.56,0.98,lat));
     float halo = exp(-10.6*max(0.0,radial-sunR));
     c += vec3(0.29,0.004,0.082)*halo*(0.31+0.72*sky);
     c += vec3(0.36,0.053,0.009)*glow(radial-sunR,0.017)*sat(lat);
@@ -179,16 +188,22 @@ vec4 draw(vec2 pixel) {
         float u = (p.x-0.79*bearing+0.032*l*travel)*(32.0-2.0*l)+4.1*l;
         float id = floor(u);
         float r = hashCell(vec2(id,l));
-        float h = (0.022+(0.081+0.245*smoothstep(0.068,0.19,abs(id+0.5-4.1*l)/(32.0-2.0*l)))*r*r)*(1.0-0.226*l);
+        float h = (0.027+(0.092+0.255*smoothstep(0.068,0.19,abs(id+0.5-4.1*l)/(32.0-2.0*l)))*r*r)*(1.0-0.226*l);
         vec2 q = vec2(fract(u)-0.5,p.y-h);
         float d = max(abs(q.x)-0.42,q.y);
+        float cap = 0.021*r;
+        float stack = max(abs(q.x+0.1)-0.16,q.y-cap);
+        d = min(d,stack);
         d = min(d,max(abs(q.x)-0.23,q.y-0.011));
         d = min(d,max(abs(q.x)*0.13-0.001,q.y-0.023));
         vec2 win = vec2(u*8.0,p.y*(136.0-20.0*l));
         float light = hashCell(floor(win)+vec2(l));
         float stripe = ink(abs(fract(win.y)-0.5)-0.21,0.12);
         vec3 wall = vec3(0.005,0.006,0.024)+fog*(0.28-0.079*l);
-        wall += stripe*(0.004+0.19*smoothstep(0.59,1.0,light))*signHue(r)*step(q.y,0.0);
+        vec3 interiorLight = mix(signHue(r),vec3(1.08,0.64,0.38),0.83*step(0.71,hashCell(vec2(id,floor(win.y*0.24)))));
+        float paneWidth = min(0.48,aa*136.0);
+        float mullion = ink(abs(fract(win.x)-0.5)-0.36,paneWidth);
+        wall += stripe*mullion*(0.018+0.71*smoothstep(0.53,1.0,light))*interiorLight*step(q.y,0.0);
         wall += signHue(1.0-r)*0.13*ink(abs(abs(q.x)-0.37)-0.016,0.01);
         c = mix(c,wall,ink(d,aa));
         c += vec3(1.6,0.019,0.04)*glow(length(vec2(q.x*0.045,q.y-0.023)),0.00112)*sq(sin(t*5.0+50.0*r));
@@ -209,8 +224,10 @@ vec4 draw(vec2 pixel) {
         float r = hashCell(vec2(floor(9.0*fract(id/9.0)+0.1),side*(l+1.0)));
         vec2 q = vec2(fract(u),p.y*z);
         float a = aa*z;
-        float h = 0.79+4.61*r;
-        h *= 1.0-0.77*smoothstep(3.86+1.4*l,10.97+1.6*l,z);
+        // Break the corridor into clusters with gaps to the rear skyline.
+        float h = 0.66+3.65*r;
+        h *= 0.34+0.66*smoothstep(0.09,0.54,r+0.12*l);
+        h *= 1.0-0.89*smoothstep(2.46+1.4*l,8.1+1.6*l,z);
         float mask = ink(max(abs(q.x-0.5)-0.475,q.y-h),a)*(1.0-smoothstep(11.0,29.0,z));
         vec3 hue = signHue(r);
         vec3 front = vec3(0.004,0.0009,0.014)+vec3(0.024,0.003,0.061)*noise2(q*vec2(30.0,4.0));
@@ -221,6 +238,8 @@ vec4 draw(vec2 pixel) {
         float shine = ink(max(pane.x-0.39,pane.y-0.27),min(0.31,a*9.0));
         float tier = hashCell(vec2(floor(windows.y),floor(93.0*r)));
         vec3 office = mix(vec3(1.26,0.027,0.32),vec3(0.24,0.287,1.46),step(0.47,tier));
+        float tenancy = hashCell(vec2(floor(windows.y*0.37),floor(33.0*r)));
+        office = mix(office,vec3(1.49,0.82,0.36),0.94*step(0.68,tenancy));
         // Project beyond each pane into the nearest wall, ceiling or
         // back of the office. The visible wall changes around the bend.
         float roomLight = sq(sat((lit-0.41)*2.1))*tier;
@@ -240,7 +259,7 @@ vec4 draw(vec2 pixel) {
             float falloff = 0.071+0.53*shade+cornice*0.94+ceiling*(0.22+strip*2.4);
             interior = mix(interior,falloff,parallax);
         }
-        front += office*shine*(0.002+roomLight*interior)*step(0.32,q.y);
+        front += office*shine*(0.007+roomLight*interior*1.41)*step(0.32,q.y);
         // Grazing glass reflects the opposite bank of signs.
         float incident = sat(1.0-abs(rayX-centre(z,turn)));
         float echo = glow(q.y-0.19-0.14*r-0.073*sin(3.14*q.x),0.023);
@@ -279,7 +298,8 @@ vec4 draw(vec2 pixel) {
         }
         float neonBar = max(abs(q.x-0.89),abs(q.y-0.86)-0.51);
         front += hue*neon*glow(neonBar,0.005)*step(0.37,r);
-        front += fog*(1.0-exp(-0.04*z))*0.58;
+        float shaft = noise2(vec2((p.x+0.09*p.y)*57.0,p.y*2.1)+unit(t+side)*0.42);
+        front += (fog+vec3(0.091,0.035,0.169)*shaft*rain)*(1.0-exp(-0.066*z))*0.52;
         c = mix(c,front,mask);
     }
     // An elevated guideway with a steel web, insulators and tension wires.

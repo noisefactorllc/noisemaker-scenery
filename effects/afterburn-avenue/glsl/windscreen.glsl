@@ -115,7 +115,9 @@ float racingLine(float t) {
     return line+0.277*(spaceR-spaceL);
 }
 float avenue(float t) {
-    return 0.75*racingLine(t-0.097)+0.101*(travel-0.5);
+    // Ease out of the slipstream to see down the flank of the leader.
+    float peek = (0.165*sin(t-0.31)+0.086*sin(2.0*t+0.61)+0.145*pow(max(0.0,sin(t-0.27)),4.0))*smoothstep(0.39,1.55,resolution.x/resolution.y);
+    return 0.79*racingLine(t-0.087)+0.101*(travel-0.5)-peek;
 }
 float bank(float t) {
     return 0.163*bend(t-0.072)+0.014*sin(5.0*t);
@@ -156,7 +158,7 @@ vec4 draw(vec2 pixel) {
         echo += texelFetch(sceneTex,ivec2(clamp(pixel+0.34*delta,vec2(0.0),end)),0).rgb;
         echo += texelFetch(sceneTex,ivec2(clamp(pixel-0.34*delta,vec2(0.0),end)),0).rgb;
         echo += texelFetch(sceneTex,ivec2(clamp(pixel-delta,vec2(0.0),end)),0).rgb;
-        c = mix(c,echo*0.25,0.64*margin);
+        c = mix(c,echo*0.25,0.48*margin);
     }
     // Independent beads slide in their own channels, refracting the road.
     for (int i = 0; i<3; i++) {
@@ -173,6 +175,16 @@ vec4 draw(vec2 pixel) {
         q.y *= 0.84;
         float dist = length(q);
         float bead = ink(dist-r,0.006+0.046*focus)*smoothstep(0.73-0.51*rain,0.97,h);
+        // A draining bead leaves a thinning wet track that refracts the
+        // same scene. Fade inside the cell before the bead ID changes.
+        float wetness = smoothstep(0.73-0.51*rain,0.97,h)*rain;
+        float wake = smoothstep(0.004,0.071,q.y)*(1.0-smoothstep(0.13,0.21,q.y));
+        float route = q.x+0.18*q.y*sin(18.0*q.y+seed*24.0);
+        float coat = wake*wetness*glow(route,0.026+0.26*r);
+        if (coat>0.012) {
+            vec3 refracted = sampleScene(pixel+vec2(0.49*route,0.012)*resolution.y/s);
+            c = mix(c,refracted*1.11+vec3(0.084,0.041,0.14),0.52*coat);
+        }
         if (bead>0.0) {
             float radial = clamp(dist/r,0.0,1.0);
             float bendDrop = 0.27+0.31*sq(radial);
@@ -186,6 +198,14 @@ vec4 draw(vec2 pixel) {
     }
     // Rain catches light in the slipstream.
     vec2 slip = tangent;
+    // Fast drops at an oblique angle. The temporal cell index wraps with the lap.
+    vec2 sheet = vec2(127.0*(p.x+0.17*p.y+0.022*sin(ph)),11.0*p.y+42.0*t);
+    vec2 cell = floor(sheet);
+    float splash = hashCell(vec2(cell.x,floor(42.0*fract(cell.y/42.0)+0.1)));
+    vec2 streakUV = fract(sheet)-vec2(0.12+0.76*splash,0.5);
+    float thread = glow(streakUV.x,0.061)*glow(streakUV.y,0.21);
+    float exposed = smoothstep(-0.17,0.44,p.y)*rain*smoothstep(0.63,0.95,splash);
+    c += (vec3(0.39,0.145,0.37)+0.24*c)*thread*exposed;
     vec2 uv = vec2(angleOf(slip)*93.0,log(max(0.001,length(slip)))*3.0-48.0*t);
     float drop = hashCell(vec2(floor(uv.x),24.0*fract(floor(uv.y)/24.0)+0.1));
     float dash = ink(box(fract(uv)-vec2(0.5),vec2(0.044,0.11+0.206*speed)),0.066);

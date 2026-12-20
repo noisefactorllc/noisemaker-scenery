@@ -110,7 +110,9 @@ fn racingLine(t: f32) -> f32 {
     return line+0.277*(spaceR-spaceL);
 }
 fn avenue(t: f32) -> f32 {
-    return 0.75*racingLine(t-0.097)+0.101*(uniforms.travel-0.5);
+    // Ease out of the slipstream to see down the flank of the leader.
+    var peek: f32 = (0.165*sin(t-0.31)+0.086*sin(2.0*t+0.61)+0.145*pow(max(0.0,sin(t-0.27)),4.0))*smoothstep(0.39,1.55,uniforms.resolution.x/uniforms.resolution.y);
+    return 0.79*racingLine(t-0.087)+0.101*(uniforms.travel-0.5)-peek;
 }
 fn bank(t: f32) -> f32 {
     return 0.163*bend(t-0.072)+0.014*sin(5.0*t);
@@ -145,6 +147,62 @@ fn aggregate(p: vec2f, tiles: f32) -> f32 {
     var l: f32 = mix(hashCell(vec2f(i.x,lo)),hashCell(vec2f(i.x+1.0,lo)),f.x);
     var h: f32 = mix(hashCell(vec2f(i.x,hi)),hashCell(vec2f(i.x+1.0,hi)),f.x);
     return mix(l,h,f.y);
+}
+// Concentric raindrop impact rings tiled across the wet track loop.
+// Returns vec3f(normalTilt.xy, crestGlint).
+fn rainRipples(asphalt: vec2f, tFrac: f32, a: f32) -> vec3f {
+    var detail: f32 = 1.0-smoothstep(0.0045,0.019,a);
+    if (detail <= 0.001 || uniforms.rain <= 0.01) { return vec3f(0.0); }
+    var tilt: vec2f = vec2f(0.0);
+    var glint: f32 = 0.0;
+    for (var k: i32 = 0; k < 2; k++) {
+        var fk: f32 = f32(k);
+        var sc: vec2f = select(vec2f(31.0, 26.0), vec2f(19.0, 16.0), k == 0);
+        var tiles: f32 = select(2340.0, 1440.0, k == 0);
+        var uv: vec2f = asphalt * sc + vec2f(3.7 * fk, 0.0);
+        var cell: vec2f = floor(uv);
+        var f: vec2f = fract(uv);
+        var wy: f32 = cell.y - tiles * floor(cell.y / tiles);
+        var id: vec2f = vec2f(cell.x, wy);
+        var h0: f32 = hashCell(id + vec2f(17.0 * fk, 53.0));
+        var h1: f32 = hashCell(id + vec2f(91.0, 31.0 * fk + 7.0));
+        var h2: f32 = hashCell(id + vec2f(43.0, 113.0 + 19.0 * fk));
+        var rate: f32 = select(24.0, 18.0, k == 0);
+        var age: f32 = fract(tFrac * rate + h2);
+        var center: vec2f = vec2f(0.256 + 0.488 * h0, 0.256 + 0.488 * h1);
+        var delta: vec2f = f - center;
+        var dist: f32 = length(delta);
+        var rad: f32 = 0.016 + 0.265 * age;
+        var band: f32 = dist - rad;
+        var clipEdge: f32 = smoothstep(0.0,0.067,min(min(f.x,f.y),min(1.0-f.x,1.0-f.y)));
+        var env: f32 = sin(3.14159265 * age) * (1.0 - age) * smoothstep(0.58, 0.92, h2)*uniforms.rain;
+        var envRing: f32 = exp(-sq(band / 0.057)) * env * clipEdge;
+        var wave: f32 = sin(band * 36.0) * envRing;
+        var dir: vec2f = delta / max(0.015, dist);
+        tilt += dir * wave * select(0.65, 1.0, k == 0);
+        glint += max(0.0, wave) * select(0.75, 1.0, k == 0);
+    }
+    return vec3f(tilt, glint) * detail;
+}
+// Domed rain beads clinging to wet coachwork clearcoat (distance-filtered).
+fn carRainBeads(p: vec3f, n: vec3f, a: f32) -> vec3f {
+    var detail: f32 = (1.0 - smoothstep(0.0055, 0.023, a)) * uniforms.rain;
+    var cover: f32 = sat(n.y + 0.42);
+    if (detail * cover <= 0.001) { return vec3f(0.0); }
+    var uv: vec2f = vec2f(p.x * 26.0, p.z * 26.0 + p.y * 9.0);
+    var cell: vec2f = floor(uv);
+    var f: vec2f = fract(uv);
+    var h0: f32 = hashCell(cell + vec2f(13.0, 41.0));
+    var h1: f32 = hashCell(cell + vec2f(79.0, 23.0));
+    var h2: f32 = hashCell(cell + vec2f(37.0, 97.0));
+    var center: vec2f = vec2f(0.24 + 0.52 * h0, 0.24 + 0.52 * h1);
+    var d: vec2f = f - center;
+    var rad: f32 = 0.09 + 0.16 * h2;
+    var r2: f32 = dot(d, d) / max(0.001, rad * rad);
+    var bead: f32 = (1.0 - smoothstep(0.42, 1.0, r2)) * smoothstep(0.22, 0.76, h2 + 0.28 * uniforms.rain);
+    var slope: vec2f = (d / max(0.01, rad)) * bead * detail * cover;
+    var rim: f32 = smoothstep(0.32, 0.86, r2) * bead * detail * cover;
+    return vec3f(slope, rim);
 }
 fn paintLight(r: f32) -> vec3f {
     return mix(vec3f(0.009,1.33,2.64),vec3f(1.62,0.028,2.22),smoothstep(0.21,0.79,r));
@@ -288,23 +346,28 @@ fn wheelPaint(p: vec3f, n: vec3f, env: vec3f, a: f32) -> vec3f {
 fn finishCar(p: vec3f, n: vec3f, rd: vec3f, a: f32, r: f32, pulse: f32) -> vec3f {
     var parts: vec4f = coachwork(p,r);
     var d: f32 = min(min(parts.x,parts.y),min(parts.z,parts.w));
-    var v: vec3f = reflect(rd,n);
+    var v0: vec3f = reflect(rd, n);
+    if (d==parts.z) { return wheelPaint(p,n,studio(p,v0,pulse),a); }
+    var beads: vec3f = carRainBeads(p, n, a);
+    var wetN: vec3f = normalize(n + vec3f(beads.x, 0.0, beads.y) * 0.42);
+    var v: vec3f = reflect(rd, wetN);
     var env: vec3f = studio(p,v,pulse);
-    if (d==parts.z) { return wheelPaint(p,n,env,a); }
     var x: f32 = abs(p.x);
     var y: f32 = p.y;
     var z: f32 = p.z;
-    var grazing: f32 = sq(1.0-sat(-dot(n,rd)));
+    var grazing: f32 = sq(1.0-sat(-dot(wetN,rd)));
     var tint: vec3f = paintLight(r);
-    var base: vec3f = vec3f(0.295,0.0015,0.003);
+    var base: vec3f = vec3f(0.247,0.0015,0.003);
     if (r<0.36) { base = vec3f(0.002,0.052,0.176); }
     if (r>0.81) { base = vec3f(0.092,0.043,0.202); }
-    var light: f32 = 0.097+0.673*sat(n.y)+0.146*sq(n.x);
+    var light: f32 = 0.097+0.673*sat(wetN.y)+0.146*sq(wetN.x);
     // Separate the lacquer's sharp source from colour scattered in the paint.
     var fresnel: f32 = 0.047+0.953*grazing*grazing*sqrt(grazing);
-    var metallic: f32 = 0.047+0.115*sq(n.y);
+    var metallic: f32 = 0.027+0.095*sq(wetN.y);
     var pigment: vec3f = base*(0.63+0.69*light);
     var coat: vec3f = pigment*(vec3f(light)+env*0.43)*(1.0-fresnel)+env*(fresnel+metallic);
+    // Wet rain-bead micro-glints catching passing neon & overhead lights on drenched panels.
+    coat += (vec3f(0.15, 0.17, 0.25) + env * 1.15) * beads.z * (0.48 + 0.62 * uniforms.rain);
     // Passing light sweeps down the two ridges of the engine cover.
     var ridge: f32 = x-0.489-0.171*z+0.16*sq(z);
     var fold: f32 = glow(ridge,0.018)*sat(n.y)*ink(z-1.042,a);
@@ -313,6 +376,12 @@ fn finishCar(p: vec3f, n: vec3f, rd: vec3f, a: f32, r: f32, pulse: f32) -> vec3f
     var rimTint: vec3f = mix(vec3f(0.12,0.7,1.0),vec3f(1.0,0.13,0.34),sat(0.5+v.x));
     coat += rimTint*rimBand*(0.073+0.36*grazing)*sat(y*3.1);
     coat += vec3f(0.026,0.047,0.097)*grazing;
+    // Flakes under the clear coat follow the body, not the camera.
+    var flakeUV: vec2f = vec2f(p.x+p.y*0.61,p.z-p.y*0.82)*132.0;
+    var flake: f32 = hashCell(floor(flakeUV));
+    var paintAA: f32 = 1.0-smoothstep(0.003,0.012,a);
+    coat *= 1.0+0.39*(flake-0.5)*paintAA;
+    coat += vec3f(0.63,0.42,0.56)*smoothstep(0.95,1.0,flake)*paintAA*sat(env.r+env.b);
     var stripe: f32 = abs(x-0.112);
     if (r>0.36 && r<0.82) {
         var tape: f32 = ink(stripe-0.052,a)+0.39*glow(stripe-0.071,0.006);
@@ -342,10 +411,11 @@ fn finishCar(p: vec3f, n: vec3f, rd: vec3f, a: f32, r: f32, pulse: f32) -> vec3f
             // The louvre edges stand away from a second, reflected light bar.
             var slat: f32 = ink(louver-0.29,0.08+2.5*a);
             var echo: f32 = glow(z-0.72+0.51*x*x-0.29*rd.y,0.022);
-            smoked *= 0.16+0.56*slat;
-            smoked += vec3f(0.43,0.002,0.024)*echo*slat;
-            smoked += vec3f(0.23,0.32,0.45)*glow(louver-0.35,0.042)*glow(v.z+pulse*0.47,0.28);
-            smoked += (vec3f(0.083,0.096,0.149)+0.089*tint)*glow(louver-0.294,0.061)*(0.78+0.19*pulse);
+            smoked *= 0.09+0.63*slat;
+            smoked += vec3f(0.56,0.004,0.026)*echo*slat;
+            smoked += vec3f(0.26,0.34,0.48)*glow(louver-0.35,0.042)*glow(v.z+pulse*0.47,0.28);
+            smoked += (vec3f(0.095,0.108,0.165)+0.105*tint)*glow(louver-0.294,0.052)*(0.78+0.19*pulse);
+            smoked += (vec3f(0.24, 0.28, 0.38) + env * 0.55) * beads.z * slat * 0.55;
         }
         smoked *= 1.0-0.93*ink(abs(z-1.38+0.47*y)-0.039,a)*ink(quarter,a);
         coat = mix(coat,smoked,ink(glass,a));
@@ -424,12 +494,15 @@ fn finishCar(p: vec3f, n: vec3f, rd: vec3f, a: f32, r: f32, pulse: f32) -> vec3f
             diode = max(max(abs(x-0.648)-0.177,abs(arc)-0.058),0.091*(blade-0.205));
         }
         var lit: f32 = 0.143+0.857*smoothstep(0.214,0.56,x);
-        var red: vec3f = mix(vec3f(3.98,0.006,0.035),vec3f(3.96,0.002,0.711),r);
+        var red: vec3f = mix(vec3f(3.98,0.006,0.035),vec3f(4.61,0.018,0.204),r);
         var lamp: f32 = ink(diode,a);
-        var emitter: f32 = (0.63+0.37*flutes)*sat(1.1-0.33*pulse);
-        panel += lit*red*(0.53*glow(diode,0.008)+0.047*glow(diode,0.047));
-        panel += vec3f(4.73,0.38,0.089)*lit*lamp*emitter;
-        panel += vec3f(0.82,0.12,0.045)*lit*glow(diode+0.007,0.003)*emitter;
+        var slatBar: f32 = mix(1.0, 0.68 + 0.32 * smoothstep(-0.25, 0.45, sin(arc * 240.0)), 1.0 - smoothstep(0.006, 0.022, a));
+        var emitter: f32 = (0.63+0.37*flutes)*sat(1.1-0.33*pulse)*slatBar;
+        panel += lit*red*(0.55*glow(diode,0.008)+0.056*glow(diode,0.049));
+        panel += vec3f(4.85,0.39,0.089)*lit*lamp*emitter;
+        panel += vec3f(0.86,0.12,0.045)*lit*glow(diode+0.007,0.003)*emitter;
+        // Warm crimson tail-bar spill reflected onto the wet diffuser and rear bumper valance.
+        panel += vec3f(0.68,0.018,0.032)*lit*glow(arc+0.14,0.11)*(0.25+0.75*uniforms.rain)*sat(1.0-ink(tail,a));
         coat = mix(coat,panel,back);
     }
     return coat*(0.43+0.57*smoothstep(0.04,0.219,y));
@@ -489,24 +562,29 @@ fn draw(pixel: vec2f) -> vec4f {
     if (p.y<0.0) {
         var n: f32 = aggregate(asphalt*vec2f(13.0,39.0),702.0);
         slope = n-0.5;
-        // Deep puddles still the short capillary waves. Their rims retain
-        // a broken reflection of the same skyline as the clear coat.
-        var pool: f32 = smoothstep(0.34,0.73,aggregate(asphalt*vec2f(7.0,4.0),360.0)+0.29*(wet-0.5));
+        // Deep puddles still the short capillary waves while catching concentric
+        // raindrop impact rings and sharp reflections of the skyline.
+        var pool: f32 = smoothstep(0.32,0.72,aggregate(asphalt*vec2f(7.0,4.0),360.0)+0.29*(wet-0.5));
         var filmDepth: f32 = pool*uniforms.rain;
-        var ripple: vec2f = vec2f((wet-0.5)*0.021,0.168*(n-0.5))*(1.0-0.79*filmDepth);
+        var rip: vec3f = rainRipples(asphalt, fract(uniforms.time), a);
+        var ripple: vec2f = vec2f((wet-0.5)*0.021,0.168*(n-0.5))*(1.0-0.82*filmDepth);
+        ripple += rip.xy * (0.019 * filmDepth);
         var hit: vec2f = pixel+spin(vec2f(ripple.x,-2.0*p.y+ripple.y*sat(-9.0*p.y)),-bank(t))/aa;
         var reflection: vec3f = 0.51*sampleScene(hit);
         var spread: f32 = 0.011*sat(-p.y*6.0)/aa;
         reflection += 0.245*(sampleScene(hit+vec2f(0.0,spread))+sampleScene(hit-vec2f(0.0,spread)));
         var tracks: f32 = glow(abs(abs(fract(x*1.65+0.5)-0.5)-0.202),0.071);
-        // Break the bright solar path into rippled patches of clear water.
-        var coat: f32 = (0.073+0.47*wet+0.14*tracks)*(0.24+0.81*uniforms.rain);
+        // Break the bright solar path into rippled patches of clear water with darker wet tarmac grain.
+        var coat: f32 = (0.064+0.48*wet+0.15*tracks)*(0.22+0.84*uniforms.rain);
         var breakUp: f32 = aggregate(asphalt*vec2f(66.0,102.0),1836.0);
         var rim: f32 = 4.0*pool*(1.0-pool);
-        var glint: f32 = smoothstep(0.72,0.96,breakUp)*(1.0-smoothstep(0.0028,0.009,a));
-        coat *= (0.29+0.74*breakUp)*(0.68+1.14*filmDepth)+glint*(0.29+0.67*rim);
+        var glint: f32 = smoothstep(0.70,0.96,breakUp)*(1.0-smoothstep(0.0028,0.0095,a));
+        coat *= (0.24+0.78*breakUp)*(0.66+1.26*filmDepth)+glint*(0.32+0.72*rim);
         coat *= 0.78+0.45*sq(sat(1.0+p.y));
-        var road: vec3f = vec3f(0.003,0.003,0.011)+reflection*coat;
+        var road: vec3f = vec3f(0.002,0.002,0.009)+reflection*coat;
+        // Neon-lit concentric raindrop ripple crests shimmering on slick puddles.
+        var ripLight: vec3f = reflection * 1.26 + signHue(0.46 + 0.5 * sign(x)) * 0.073;
+        road += ripLight * rip.z * (sq(filmDepth)) * (0.45 + 0.55 * uniforms.neon) * 0.32;
         var d: f32 = abs(abs(x)-0.31);
         var dash: f32 = ink(d-0.016,a)*ink(abs(fract((z+m)*0.5)-0.5)-0.2,a);
         var railLine: f32 = abs(abs(x)-0.726);
@@ -551,7 +629,7 @@ fn draw(pixel: vec2f) -> vec4f {
     c += signHue(0.5+0.4*side)*(0.98*glow(d,0.004)+0.099*glow(d,0.037)+0.38*glow(d+0.012,0.0024))*sideFade;
     // The outside cars trade places on independent clocks. They leave room
     // at the apex and tuck back towards the racing line on the straight.
-    var hero: f32 = 1.167+0.476*uniforms.traffic+0.069*cos(4.0*t+0.72);
+    var hero: f32 = 0.638+0.63*uniforms.traffic+0.059*cos(4.0*t+0.72)-0.036*sq(sat(sin(t-0.35)));
     var leftGap: f32 = leftRacer(t);
     var rightGap: f32 = rightRacer(t);
     // Break depth ties in a stable order, even when scrubbing a pass.
@@ -624,8 +702,8 @@ fn draw(pixel: vec2f) -> vec4f {
             var tread: f32 = abs(q.x*(1.0-wake)-offset);
             var plume: f32 = glow(tread-0.812,0.096+0.27*wake)*exp(-2.46*below);
             var flick: f32 = noise2(vec2f(tread*41.0,below*4.0-0.4*sin(13.0*t)+r*21.0)+0.73*unit(t*7.0));
-            var sprayLight: vec3f = mix(vec3f(0.28,0.14,0.46),paintLight(r),0.29);
-            var fan: f32 = plume*sq(flick)*(0.24+0.94*uniforms.rain);
+            var sprayLight: vec3f = mix(vec3f(0.46,0.34,0.58),paintLight(r),0.32) + vec3f(0.38,0.08,0.16)*exp(-3.4*below);
+            var fan: f32 = plume*sq(flick)*(0.32+1.18*uniforms.rain);
             var pop: f32 = sq(sq(sat(0.46+0.53*cos(4.0*t+0.72))));
             var thrust: f32 = glow(tread-0.568,0.042+0.12*below)*glow(below-0.113,0.206);
             c += alpha*(sprayLight*fan+vec3f(0.05,0.414,1.63)*thrust*pop*1.36)*(1.0-smoothstep(0.9,1.68,below));
@@ -660,31 +738,38 @@ fn draw(pixel: vec2f) -> vec4f {
             }
             c = mix(c,body,alpha);
         }
-        // Lift spray off the rear contact patches. Project each section of
-        // the wake at its own depth, with a ballistic arc and lateral spread.
-        if (depth<6.1 && tyreY> -0.52 && below<1.51 && rx<2.68) {
+        // Lift turbulent rooster-tail spray and crisp flying droplets off the rear tyres.
+        if (depth<6.1 && tyreY> -0.58 && below<1.55 && rx<2.85) {
             var mist: f32 = 0.0;
             var flecks: f32 = 0.0;
-            for (var layer: i32 = 0; layer<4; layer++) {
-                var age: f32 = (f32(layer)+0.47)*0.25;
-                var backZ: f32 = 0.66-3.43*age;
+            var sparks: f32 = 0.0;
+            for (var layer: i32 = 0; layer<5; layer++) {
+                var age: f32 = (f32(layer)+0.42)*0.20;
+                var backZ: f32 = 0.68-3.55*age;
                 var scale: f32 = 1.0+backZ*lens.y;
                 if (scale<0.26) { continue; }
                 var outX: f32 = q.x*scale-slip*backZ;
                 var up: f32 = 1.62162+(q.y-contact-1.62162)*scale;
-                var drop: vec2f = vec2f(abs(outX)-0.833-0.31*age,up-0.68*age*(1.0-age));
-                var radius: vec2f = vec2f(0.071+0.32*age,0.054+0.18*age);
-                var weight: f32 = exp(-dot(drop/radius,drop/radius))*smoothstep(-0.017,0.077,up);
+                var drop: vec2f = vec2f(abs(outX)-0.82-0.38*age,up-0.82*age*(1.0-0.72*age));
+                var radius: vec2f = vec2f(0.085+0.36*age,0.062+0.23*age);
+                var weight: f32 = exp(-dot(drop/radius,drop/radius))*smoothstep(-0.024,0.072,up);
                 var field: vec2f = vec2f(outX,up)+age*vec2f(7.23,2.89)+0.094*unit(11.0*t+27.0*age);
                 var plume: f32 = noise2(field*vec2f(9.7,16.5));
-                mist += weight*sq(plume)*(1.0-age*0.56);
-                var grains: f32 = noise2(field*vec2f(89.0,54.0));
-                flecks += weight*smoothstep(0.78,0.98,grains);
+                var billow: f32 = noise2(field*vec2f(21.0,29.0)+vec2f(plume*1.4));
+                mist += weight*sq(0.62*plume+0.38*billow)*(1.0-age*0.48);
+                var grains: f32 = noise2(field*vec2f(64.0,44.0));
+                var fine: f32 = noise2(field*vec2f(108.0,74.0)+vec2f(13.0*age));
+                flecks += weight*smoothstep(0.74,0.97,grains)*(1.0-age*0.35);
+                sparks += weight*smoothstep(0.84,0.99,fine)*(1.0-age*0.25);
             }
-            var fade: f32 = smoothstep(-0.52,-0.28,tyreY)*(1.0-smoothstep(0.85,1.51,below));
-            fade *= (1.0-smoothstep(4.0,6.1,depth))*(1.0-smoothstep(2.18,2.68,rx));
-            var sprayTint: vec3f = mix(vec3f(0.21,0.49,0.83),vec3f(1.0,0.19,0.33),sat(0.48+0.51*q.x));
-            c += sprayTint*fade*alpha*uniforms.rain*(0.56*mist+1.39*flecks*(1.0-smoothstep(0.009,0.025,pixelWidth)));
+            var fade: f32 = smoothstep(-0.58,-0.28,tyreY)*(1.0-smoothstep(0.88,1.55,below));
+            fade *= (1.0-smoothstep(4.0,6.1,depth))*(1.0-smoothstep(2.28,2.85,rx));
+            var sideNeon: vec3f = mix(vec3f(0.28,0.68,1.08),vec3f(1.18,0.22,0.44),sat(0.48+0.51*q.x));
+            var tailWash: f32 = exp(-1.8*max(0.0, below+0.15))*glow(rx-0.68,0.45);
+            var mistTint: vec3f = mix(sideNeon, vec3f(1.05,0.82,0.88), 0.42) + vec3f(0.95,0.12,0.16)*tailWash;
+            var dropTint: vec3f = mix(vec3f(1.18,1.08,1.22), sideNeon, 0.35) + vec3f(1.25,0.18,0.22)*tailWash;
+            var closeDrops: f32 = 1.0-smoothstep(0.008,0.025,pixelWidth);
+            c += fade*alpha*uniforms.rain*(mistTint*0.89*mist + dropTint*(1.03*flecks + 0.73*sparks)*closeDrops);
         }
     }
     return vec4f(c,1.0);

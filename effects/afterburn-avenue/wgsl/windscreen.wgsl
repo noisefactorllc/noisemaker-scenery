@@ -114,7 +114,9 @@ fn racingLine(t: f32) -> f32 {
     return line+0.277*(spaceR-spaceL);
 }
 fn avenue(t: f32) -> f32 {
-    return 0.75*racingLine(t-0.097)+0.101*(uniforms.travel-0.5);
+    // Ease out of the slipstream to see down the flank of the leader.
+    var peek: f32 = (0.165*sin(t-0.31)+0.086*sin(2.0*t+0.61)+0.145*pow(max(0.0,sin(t-0.27)),4.0))*smoothstep(0.39,1.55,uniforms.resolution.x/uniforms.resolution.y);
+    return 0.79*racingLine(t-0.087)+0.101*(uniforms.travel-0.5)-peek;
 }
 fn bank(t: f32) -> f32 {
     return 0.163*bend(t-0.072)+0.014*sin(5.0*t);
@@ -155,7 +157,7 @@ fn draw(pixel: vec2f) -> vec4f {
         echo += textureLoad(sceneTex,vec2i(clamp(pixel+0.34*delta,vec2f(0.0),end)),0).rgb;
         echo += textureLoad(sceneTex,vec2i(clamp(pixel-0.34*delta,vec2f(0.0),end)),0).rgb;
         echo += textureLoad(sceneTex,vec2i(clamp(pixel-delta,vec2f(0.0),end)),0).rgb;
-        c = mix(c,echo*0.25,0.64*margin);
+        c = mix(c,echo*0.25,0.48*margin);
     }
     // Independent beads slide in their own channels, refracting the road.
     for (var i: i32 = 0; i<3; i++) {
@@ -172,6 +174,16 @@ fn draw(pixel: vec2f) -> vec4f {
         q.y *= 0.84;
         var dist: f32 = length(q);
         var bead: f32 = ink(dist-r,0.006+0.046*uniforms.focus)*smoothstep(0.73-0.51*uniforms.rain,0.97,h);
+        // A draining bead leaves a thinning wet track that refracts the
+        // same scene. Fade inside the cell before the bead ID changes.
+        var wetness: f32 = smoothstep(0.73-0.51*uniforms.rain,0.97,h)*uniforms.rain;
+        var wake: f32 = smoothstep(0.004,0.071,q.y)*(1.0-smoothstep(0.13,0.21,q.y));
+        var route: f32 = q.x+0.18*q.y*sin(18.0*q.y+seed*24.0);
+        var coat: f32 = wake*wetness*glow(route,0.026+0.26*r);
+        if (coat>0.012) {
+            var refracted: vec3f = sampleScene(pixel+vec2f(0.49*route,0.012)*uniforms.resolution.y/s);
+            c = mix(c,refracted*1.11+vec3f(0.084,0.041,0.14),0.52*coat);
+        }
         if (bead>0.0) {
             var radial: f32 = clamp(dist/r,0.0,1.0);
             var bendDrop: f32 = 0.27+0.31*sq(radial);
@@ -185,6 +197,14 @@ fn draw(pixel: vec2f) -> vec4f {
     }
     // Rain catches light in the slipstream.
     var slip: vec2f = tangent;
+    // Fast drops at an oblique angle. The temporal cell index wraps with the lap.
+    var sheet: vec2f = vec2f(127.0*(p.x+0.17*p.y+0.022*sin(ph)),11.0*p.y+42.0*t);
+    var cell: vec2f = floor(sheet);
+    var splash: f32 = hashCell(vec2f(cell.x,floor(42.0*fract(cell.y/42.0)+0.1)));
+    var streakUV: vec2f = fract(sheet)-vec2f(0.12+0.76*splash,0.5);
+    var thread: f32 = glow(streakUV.x,0.061)*glow(streakUV.y,0.21);
+    var exposed: f32 = smoothstep(-0.17,0.44,p.y)*uniforms.rain*smoothstep(0.63,0.95,splash);
+    c += (vec3f(0.39,0.145,0.37)+0.24*c)*thread*exposed;
     var uv: vec2f = vec2f(angleOf(slip)*93.0,log(max(0.001,length(slip)))*3.0-48.0*t);
     var drop: f32 = hashCell(vec2f(floor(uv.x),24.0*fract(floor(uv.y)/24.0)+0.1));
     var dash: f32 = ink(box(fract(uv)-vec2f(0.5),vec2f(0.044,0.11+0.206*speed)),0.066);
