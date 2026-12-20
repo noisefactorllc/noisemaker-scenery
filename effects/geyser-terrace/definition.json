@@ -1,0 +1,123 @@
+{
+  "name": "Geyser Terrace",
+  "func": "geyserTerrace",
+  "description": "Glide over steaming scalloped travertine hot-spring terraces, turquoise mineral pools, ochre calcified cascades, and dawn pine valley ridges.",
+  "tags": [
+    "landscape",
+    "geothermal",
+    "water",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "drift": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "drift"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.48,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "steam": {
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "steam"
+    },
+    "minerals": {
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "minerals"
+    },
+    "turquoise": {
+      "type": "float",
+      "default": 0.66,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "turquoise"
+    },
+    "sunlight": {
+      "type": "float",
+      "default": 0.64,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sunlight"
+    },
+    "warmth": {
+      "type": "float",
+      "default": 0.56,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "warmth"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet terraceGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet valleySway = osc(type: oscKind.sine, min: 0.36, max: 0.64, speed: 1, offset: 0.14)\nlet thermalRise = osc(type: oscKind.sine, min: 0.56, max: 0.78, speed: 2, offset: 0.29)\nlet dawnGlow = osc(type: oscKind.sine, min: 0.54, max: 0.74, speed: 1, offset: 0.48)\n\ngeyserTerrace(\n  travel: terraceGlide,\n  drift: valleySway,\n  altitude: 0.48,\n  steam: thermalRise,\n  minerals: 0.65,\n  turquoise: 0.66,\n  sunlight: dawnGlow,\n  warmth: 0.56\n)\n  .subchain(name: \"optics\", id: \"gytr\") {\n    .fxaa(strength: 0.52, sharpness: 1.04)\n    .bloom(threshold: 0.76, softKnee: 0.16, radius: 16, intensity: 0.12, taps: 13)\n    .grade(vibrance: 0.08, vignetteAmount: 0.18, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": { "slot": 0, "components": "xy" },
+    "time": { "slot": 0, "components": "z" },
+    "travel": { "slot": 0, "components": "w" },
+    "drift": { "slot": 1, "components": "x" },
+    "altitude": { "slot": 1, "components": "y" },
+    "steam": { "slot": 1, "components": "z" },
+    "minerals": { "slot": 1, "components": "w" },
+    "turquoise": { "slot": 2, "components": "x" },
+    "sunlight": { "slot": 2, "components": "y" },
+    "warmth": { "slot": 2, "components": "z" }
+  },
+  "textures": {
+    "_world": {
+      "width": { "scale": 0.76 },
+      "height": { "scale": 0.76 },
+      "format": "rgba16f"
+    },
+    "_glow": {
+      "width": { "scale": 0.375 },
+      "height": { "scale": 0.375 },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {},
+      "outputs": { "color": "_world" }
+    },
+    {
+      "name": "glow",
+      "program": "glow",
+      "inputs": { "worldTex": "_world" },
+      "outputs": { "color": "_glow" }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
+      "outputs": { "color": "outputTex" }
+    }
+  ]
+}
