@@ -7,10 +7,32 @@ struct Uniforms {
 };
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
-@group(0) @binding(1) var worldSampler : sampler;
-@group(0) @binding(2) var worldTex : texture_2d<f32>;
-@group(0) @binding(3) var glowSampler : sampler;
-@group(0) @binding(4) var glowTex : texture_2d<f32>;
+@group(0) @binding(1) var worldTex : texture_2d<f32>;
+@group(0) @binding(2) var glowTex : texture_2d<f32>;
+
+fn sampleBilinearWorld(uv : vec2f) -> vec3f {
+  let dims = vec2f(textureDimensions(worldTex, 0));
+  let q = clamp(uv * dims - vec2f(0.5), vec2f(0.0), dims - vec2f(1.001));
+  let lo = vec2i(q);
+  let f = fract(q);
+  let c00 = textureLoad(worldTex, lo, 0).rgb;
+  let c10 = textureLoad(worldTex, lo + vec2i(1, 0), 0).rgb;
+  let c01 = textureLoad(worldTex, lo + vec2i(0, 1), 0).rgb;
+  let c11 = textureLoad(worldTex, lo + vec2i(1, 1), 0).rgb;
+  return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
+fn sampleBilinearGlow(uv : vec2f) -> vec3f {
+  let dims = vec2f(textureDimensions(glowTex, 0));
+  let q = clamp(uv * dims - vec2f(0.5), vec2f(0.0), dims - vec2f(1.001));
+  let lo = vec2i(q);
+  let f = fract(q);
+  let c00 = textureLoad(glowTex, lo, 0).rgb;
+  let c10 = textureLoad(glowTex, lo + vec2i(1, 0), 0).rgb;
+  let c01 = textureLoad(glowTex, lo + vec2i(0, 1), 0).rgb;
+  let c11 = textureLoad(glowTex, lo + vec2i(1, 1), 0).rgb;
+  return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
 
 fn toneMapACES(x : vec3f) -> vec3f {
   let a = 2.51;
@@ -24,17 +46,17 @@ fn toneMapACES(x : vec3f) -> vec3f {
 @fragment
 fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
   let uv = vec2f(uvIn.x, 1.0 - uvIn.y);
-  let res = u.slot0.xy;
+  let res = max(u.slot0.xy, vec2f(1.0));
   let horizonBreak = u.slot1.z;
   let exposure = u.slot2.z;
   let texel = 1.0 / res;
 
-  var col = textureSample(worldTex, worldSampler, uv).rgb;
-  var glw = textureSample(glowTex, glowSampler, uv).rgb * 0.44;
-  glw += textureSample(glowTex, glowSampler, clamp(uv + vec2f( texel.x * 2.5, 0.0), vec2f(0.0), vec2f(1.0))).rgb * 0.14;
-  glw += textureSample(glowTex, glowSampler, clamp(uv + vec2f(-texel.x * 2.5, 0.0), vec2f(0.0), vec2f(1.0))).rgb * 0.14;
-  glw += textureSample(glowTex, glowSampler, clamp(uv + vec2f(0.0,  texel.y * 2.0), vec2f(0.0), vec2f(1.0))).rgb * 0.14;
-  glw += textureSample(glowTex, glowSampler, clamp(uv + vec2f(0.0, -texel.y * 2.0), vec2f(0.0), vec2f(1.0))).rgb * 0.14;
+  var col = sampleBilinearWorld(uv);
+  var glw = sampleBilinearGlow(uv) * 0.44;
+  glw += sampleBilinearGlow(clamp(uv + vec2f( texel.x * 2.5, 0.0), vec2f(0.001), vec2f(0.999))) * 0.14;
+  glw += sampleBilinearGlow(clamp(uv + vec2f(-texel.x * 2.5, 0.0), vec2f(0.001), vec2f(0.999))) * 0.14;
+  glw += sampleBilinearGlow(clamp(uv + vec2f(0.0,  texel.y * 2.0), vec2f(0.001), vec2f(0.999))) * 0.14;
+  glw += sampleBilinearGlow(clamp(uv + vec2f(0.0, -texel.y * 2.0), vec2f(0.001), vec2f(0.999))) * 0.14;
 
   let haloGain = mix(0.22, 0.46, horizonBreak);
   col += glw * haloGain;
