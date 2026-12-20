@@ -20,7 +20,7 @@ struct Uniforms {
 const PI : f32 = 3.14159265359;
 const TAU : f32 = 6.28318530718;
 const PERIOD_Z : f32 = 36.0;
-const BAY_Z : f32 = 18.0;
+const BAY_Z : f32 = 36.0;
 
 fn sat(x : f32) -> f32 { return clamp(x, 0.0, 1.0); }
 fn sq(x : f32) -> f32 { return x * x; }
@@ -97,53 +97,128 @@ fn cliffBaseX(pzLin : f32) -> f32 {
     return 3.85 + 0.92 * sin(a + 0.35) + 0.38 * cos(2.0 * a - 0.5);
 }
 
+fn chalkStrataDisp(p : vec3f, pzLin : f32, crag : f32) -> f32 {
+    let bedPh = p.y * 2.75 + crag * 1.45 + 0.52 * sin(pzLin * (TAU / 18.0) + p.x * 0.25);
+    let asym = 0.55 * sin(bedPh) + 0.20 * sin(2.0 * bedPh - 0.55) + 0.08 * sin(3.0 * bedPh - 1.1);
+    let chip = 0.52 + 0.48 * sin(pzLin * (TAU / 6.0) + p.y * 1.8 + p.x * 1.1);
+    return asym * 0.082 * chip;
+}
+
+fn mapChalkShadow(p : vec3f, zScroll : f32) -> f32 {
+    let pzLin = p.z + zScroll;
+    let a = pzLin * (TAU / PERIOD_Z);
+    let cx = cliffBaseX(pzLin);
+
+    let pil1 = smoothstep(0.14, 0.86, abs(fract(pzLin * (4.0 / PERIOD_Z) + 0.14 * sin(a * 2.0)) - 0.5) * 2.0);
+    let buttress = (pil1 - 0.5) * 0.82 + 0.26 * sin(a * 3.0 - 0.7);
+    let bzFiss = wrapMod(pzLin + 4.2, BAY_Z) - 0.5 * BAY_Z;
+    let fissure = 1.48 * exp(-sq(bzFiss * 0.68)) * smoothstep(-0.2, 3.2, p.y);
+    let wallX = cx + buttress + fissure - 0.08 * max(0.0, p.y - 1.2);
+    let inland = max(0.0, p.x - cx);
+    let topSlope = 5.35 + 1.95 * (1.0 - exp(-inland * 0.48)) + 0.52 * sin(a + p.x * 0.18);
+    let dMain = max(wallX - p.x, p.y - topSlope);
+
+    let bz = wrapMod(pzLin - 25.5, PERIOD_Z) - 0.5 * PERIOD_Z;
+    var dArch = 20.0;
+    if (abs(bz) < 7.8 && p.x > -8.6 && p.x < cx + 3.2 && p.y < 9.0) {
+        let crestTilt = 0.24 * (p.x - (cx - 2.6)) - 0.28 * sin(bz * 0.45);
+        let archH = 5.45 + crestTilt;
+        let footUndercut = 0.36 * (1.0 - smoothstep(-0.2, 1.35, p.y));
+        let spanX = 3.15 - footUndercut;
+        let aq = vec3f(p.x - (cx - 2.95) + 0.16 * max(0.0, 4.4 - p.y), p.y - (archH * 0.5 - 0.35), bz);
+        let dButt = sdBox(aq, vec3f(spanX, archH * 0.5 + 0.48, 1.26 + 0.24 * (1.0 - sat(p.y / 5.4)))) - 0.38;
+        let archNarrow = 1.0 - 0.18 * smoothstep(0.9, 3.0, p.y);
+        let holeUV = vec2f((p.x - (cx - 3.05)) / (1.32 * archNarrow), (p.y - 0.58) / 2.48);
+        let dHole = (length(holeUV) - 1.0) * 1.18;
+        dArch = max(dButt, -dHole);
+    }
+    return min(dMain, dArch);
+}
+
+fn traceChalkShadow(ro : vec3f, sunDir : vec3f, zScroll : f32) -> f32 {
+    var res = 1.0;
+    var t = 0.34;
+    for (var i : i32 = 0; i < 5; i = i + 1) {
+        let d = mapChalkShadow(ro + sunDir * t, zScroll);
+        res = min(res, 4.4 * d / t);
+        if (res < 0.05 || t > 9.0) { break; }
+        t += clamp(d * 0.92, 0.40, 2.05);
+    }
+    return mix(0.28, 1.0, sat(res));
+}
+
 fn mapChalk(p : vec3f, zScroll : f32) -> vec2f {
     let pzLin = p.z + zScroll;
     let a = pzLin * (TAU / PERIOD_Z);
     let cx = cliffBaseX(pzLin);
 
-    let pil1 = abs(fract(pzLin * (4.0 / PERIOD_Z) + 0.14 * sin(a * 2.0)) - 0.5) * 2.0;
+    let pil1 = smoothstep(0.14, 0.86, abs(fract(pzLin * (4.0 / PERIOD_Z) + 0.14 * sin(a * 2.0)) - 0.5) * 2.0);
     let pil2 = abs(fract(pzLin * (7.0 / PERIOD_Z) + 0.42) - 0.5) * 2.0;
-    let buttress = (pil1 - 0.5) * 0.72 + (pil2 - 0.5) * 0.34;
+    let buttress = (pil1 - 0.5) * 0.82 + (pil2 - 0.5) * 0.32 + 0.26 * sin(a * 3.0 - 0.7);
     let bzFiss = wrapMod(pzLin + 4.2, BAY_Z) - 0.5 * BAY_Z;
     let fissure = 1.48 * exp(-sq(bzFiss * 0.68)) * smoothstep(-0.2, 3.2, p.y);
-    let crag = (fbm3Z(vec2f(p.y * 0.48 + p.x * 0.22, pzLin * 0.5), 18.0) - 0.5) * 0.86;
-    let bedPh = p.y * 3.4 + crag * 1.35 + sin(pzLin * (TAU / 18.0)) * 0.65;
-    let strata = 0.044 * (sin(bedPh) + 0.28 * sin(2.0 * bedPh));
+    var crag = 0.0;
+    if (p.x > cx - 6.8 || abs(wrapMod(pzLin - 25.5, PERIOD_Z) - 0.5 * PERIOD_Z) < 8.6) {
+        crag = (fbm3Z(vec2f(p.y * 0.48 + p.x * 0.22, pzLin * 0.5), 18.0) - 0.5) * 0.86;
+    }
+    let strata = chalkStrataDisp(p, pzLin, crag);
     let wallX = cx + buttress + fissure + crag + strata - 0.08 * max(0.0, p.y - 1.2);
     let inland = max(0.0, p.x - cx);
-    let crestRoll = 1.85 * (1.0 - exp(-inland * 0.48)) - 0.14 * max(0.0, inland - 4.2);
+    let crestRoll = 1.95 * (1.0 - exp(-inland * 0.48)) - 0.12 * max(0.0, inland - 4.2);
     let topSlope = 5.35 + crestRoll + 0.52 * sin(a + p.x * 0.18) + 0.28 * cos(2.0 * a - p.x * 0.24) - 0.32 * exp(-sq(bzFiss * 0.58));
     let dMainCliff = max(wallX - p.x, p.y - topSlope);
 
-    let coveW = 1.85 + 0.35 * sin(a * 2.0 + 0.9);
-    let coveH = mix(-4.2, 0.52, smoothstep(cx - coveW - 1.2, cx + 0.4, p.x)) + (noise2Z(vec2f(p.x * 2.8, pzLin * 2.5), 90.0) - 0.5) * 0.14;
-    let dCove = p.y - coveH;
+    let coveW = 2.05 + 0.52 * sin(a * 2.0 + 0.9) + 0.30 * cos(a * 3.0 - 0.4);
+    let shoreT = smoothstep(cx - coveW - 1.30, cx + 0.45, p.x);
+    let beachH = mix(-4.2, 0.54, shoreT) + (noise2Z(vec2f(p.x * 2.8, pzLin * 2.5), 90.0) - 0.5) * 0.12;
+    let talusZone = smoothstep(cx - coveW - 0.55, cx - 1.15, p.x) * (1.0 - smoothstep(cx - 0.10, cx + 0.70, p.x));
+    var talusMound = 0.0;
+    if (p.y < 1.25 && talusZone > 0.01) {
+        let tA = noise2Z(vec2f(p.x * 0.95, pzLin * 1.0), 36.0);
+        let tB = noise2Z(vec2f(p.x * 2.15 + 2.1, pzLin * 2.0), 72.0);
+        let dome = smoothstep(0.36, 0.72, tA * 0.56 + tB * 0.44);
+        talusMound = (0.34 * dome * (1.55 - 0.55 * dome)) * talusZone;
+    }
+    let dCove = (p.y - (beachH + talusMound)) * 0.88;
+    let coveMat = select(3.0, 2.0, talusMound > 0.10);
 
-    let pzBay = pzLin - 9.0;
-    let bIdx = floor(pzBay / BAY_Z);
-    let bMod = wrapMod(bIdx, 2.0);
-    let bz = wrapMod(pzBay, BAY_Z) - 0.5 * BAY_Z;
+    let bz = wrapMod(pzLin - 25.5, PERIOD_Z) - 0.5 * PERIOD_Z;
     var dArch = 20.0;
-    if (abs(bz) < 8.4 && p.x > -9.2 && p.x < cx + 3.4 && p.y < 9.2) {
-        let shoulderBoost = bMod * (1.0 - smoothstep(cx - 5.2, cx - 1.8, p.x)) * 0.85;
-        let browWeather = (fbm3Z(vec2f(p.x * 1.45 - p.y * 0.65 + bMod * 2.1, pzLin * 1.0), 36.0) - 0.5) * 0.48 * smoothstep(2.4, 5.0, p.y);
-        let archH = 5.35 + 0.38 * bMod + shoulderBoost - 0.24 * max(0.0, cx - 1.4 - p.x) + 0.32 * sin(p.x * 0.85 + bMod * 2.2) + browWeather * 0.65;
-        let legLean = 0.22 * max(0.0, 4.8 - p.y);
-        let archCrag = (fbm3Z(vec2f(p.x * 0.85 + p.y * 0.55 + bMod * 3.1, pzLin * 0.5), 18.0) - 0.5) * 0.68 + browWeather * 0.45;
-        let spanX = 2.85 + 0.32 * bMod;
-        let aq = vec3f(p.x - (cx - 2.75 - 0.22 * bMod) + legLean * 0.34, p.y - (archH * 0.5 - 0.35), bz);
-        var dButtress = sdBox(aq, vec3f(spanX, archH * 0.5 + 0.48, 1.22 + 0.28 * (1.0 - sat(p.y / 5.4)))) - 0.32 - crag * 0.52 - archCrag - strata * 0.90;
-        let holeUV = vec2f((p.x - (cx - 2.95 - 0.26 * bMod) + crag * 0.18) / (1.12 + 0.14 * bMod), (p.y - 0.64) / (2.22 + 0.24 * bMod));
-        let dHole = (length(holeUV) - 1.0) * 1.14;
+    if (abs(bz) < 8.6 && p.x > -9.2 && p.x < cx + 3.4 && p.y < 9.4) {
+        let browWeather = (fbm3Z(vec2f(p.x * 1.35 - p.y * 0.45, pzLin * 1.0), 36.0) - 0.5) * 0.52 * smoothstep(2.4, 5.2, p.y);
+        let crestTilt = 0.24 * (p.x - (cx - 2.6)) - 0.28 * sin(bz * 0.45) + 0.26 * sin(p.x * 0.72);
+        let archH = 5.45 + crestTilt + browWeather * 0.65;
+        let footUndercut = 0.36 * (1.0 - smoothstep(-0.2, 1.35, p.y));
+        let archCrag = (fbm3Z(vec2f(p.x * 0.75 + p.y * 0.45, pzLin * 0.5), 18.0) - 0.5) * 0.58 + browWeather * 0.36;
+        let spanX = 3.15 - footUndercut;
+        let aq = vec3f(p.x - (cx - 2.95) + 0.16 * max(0.0, 4.4 - p.y), p.y - (archH * 0.5 - 0.35), bz);
+        var dButtress = sdBox(aq, vec3f(spanX, archH * 0.5 + 0.48, 1.26 + 0.24 * (1.0 - sat(p.y / 5.4)))) - 0.38 - crag * 0.44 - archCrag - strata * 0.95;
+        let archNarrow = 1.0 - 0.18 * smoothstep(0.9, 3.0, p.y);
+        let holeUV = vec2f((p.x - (cx - 3.05) + crag * 0.20) / (1.32 * archNarrow), (p.y - 0.58 - archCrag * 0.10) / 2.48);
+        let dHole = (length(holeUV) - 1.0) * 1.18;
         dButtress = max(dButtress, -dHole);
         dArch = dButtress;
     }
 
-    let dRock = smin(dMainCliff, dArch, 0.55) * 0.72;
+    var dRock = smin(dMainCliff, dArch, 0.58);
+
+    let bzN = wrapMod(pzLin - 32.0, PERIOD_Z) - 0.5 * PERIOD_Z;
+    if (abs(bzN) < 4.4 && p.x < cx - 4.0 && p.y < 7.2) {
+        let hFrac = sat((p.y + 0.5) / 6.2);
+        let nRadX = max(0.09, 1.48 * (1.0 - 0.88 * pow(max(1e-4, hFrac), 0.85)));
+        let nRadZ = max(0.08, 1.12 * (1.0 - 0.85 * pow(max(1e-4, hFrac), 0.92)));
+        let nCrag = (fbm3Z(vec2f(p.y * 0.85 + p.x * 0.55, pzLin * 0.5), 18.0) - 0.5) * 0.40;
+        let leanX = -0.18 * p.y + 0.24 * sin(p.y * 0.95);
+        let leanZ = 0.12 * p.y - 0.16 * cos(p.y * 0.85);
+        let nq = vec3f(p.x - (cx - 7.35) + leanX, p.y - 2.55, bzN + leanZ);
+        let dNeedle = sdBox(nq, vec3f(nRadX, 3.05, nRadZ)) - 0.24 - nCrag - strata * 0.78;
+        dRock = min(dRock, dNeedle);
+    }
+
+    dRock *= 0.76;
     var best = vec2f(dRock, 1.0);
     if (dCove < best.x) {
-        best = vec2f(dCove, 3.0);
+        best = vec2f(dCove, coveMat);
     }
     return best;
 }
@@ -220,14 +295,14 @@ fn traceOcean(eye : vec3f, ray : vec3f, maxDist : f32, zScroll : f32, t : f32) -
     if (ray.y > 0.06) { return maxDist; }
     var tm = 0.45;
     var lastT = tm;
-    for (var i : i32 = 0; i < 44; i = i + 1) {
+    for (var i : i32 = 0; i < 20; i = i + 1) {
         if (tm > maxDist) { break; }
         let p = eye + ray * tm;
         let h = atlanticWaveH(p.xz, zScroll, t);
         if (p.y <= h) {
             var lo = lastT;
             var hi = tm;
-            for (var b : i32 = 0; b < 4; b = b + 1) {
+            for (var b : i32 = 0; b < 2; b = b + 1) {
                 let mid = 0.5 * (lo + hi);
                 let pm = eye + ray * mid;
                 if (pm.y <= atlanticWaveH(pm.xz, zScroll, t)) { hi = mid; } else { lo = mid; }
@@ -235,7 +310,7 @@ fn traceOcean(eye : vec3f, ray : vec3f, maxDist : f32, zScroll : f32, t : f32) -
             return hi;
         }
         lastT = tm;
-        tm += max(0.08, (p.y - h) * 0.58 + 0.045 * tm);
+        tm += max(0.14, (p.y - h) * 0.72 + 0.068 * tm);
     }
     return maxDist;
 }
@@ -256,43 +331,58 @@ fn shadeChalk(p : vec3f, nIn : vec3f, matId : f32, ray : vec3f, zScroll : f32, s
     var roughness = 0.90;
     var cavityAO = 1.0;
 
-    if (matId < 2.5) {
-        let warpN = fbm3Z(vec2f(p.x * 0.38 + p.y * 0.22, pzLin * 0.25), 9.0);
-        let yWarp = p.y + (warpN - 0.5) * 0.88 + 0.22 * sin(pzLin * (TAU / 18.0) + p.x * 0.28);
-        let strataW = sin(yWarp * 2.35 + 0.95 * sin(yWarp * 0.82) + 0.45 * cos(yWarp * 4.7));
-        let strataN = fbm3Z(vec2f(yWarp * 2.6, pzLin * 0.5), 18.0);
-        let marlSeam = smoothstep(0.72, 0.96, abs(strataW)) * (0.40 + 0.60 * strataN);
+    if (matId < 1.5) {
+        let dip = 0.14 * sin(pzLin * (TAU / PERIOD_Z)) + 0.06 * cos(p.x * 0.35 + pzLin * (TAU / PERIOD_Z));
+        let granWarp = (tex - 0.5) * 0.14 + (fine - 0.5) * 0.075 + (crisp - 0.5) * 0.055;
+        let yBed = p.y + dip + granWarp;
+        let yStrat = yBed + 0.22 * sin(yBed * 0.88 + 0.4) + 0.11 * cos(yBed * 2.15 - 0.7);
+        let seamWaveA = sin(yStrat * 7.4 + 0.65 * sin(yStrat * 2.7 + dip * 2.0));
+        let seamWaveB = sin(yStrat * 13.6 + 1.5 - 0.50 * cos(yStrat * 3.4));
+        let bedBreakA = smoothstep(0.30, 0.78, fbm3Z(vec2f(p.x * 0.85 + yStrat * 0.42, pzLin * 0.75), 27.0));
+        let bedBreakB = smoothstep(0.36, 0.82, noise2Z(vec2f(p.x * 2.6 - yStrat * 0.85, pzLin * 2.0), 72.0));
+        let noduleN = noise2Z(vec2f(p.x * 6.4 + (fine - 0.5) * 1.4, pzLin * 4.5 + yStrat * 1.8), 162.0);
+        let flintLineA = smoothstep(0.86, 0.985, seamWaveA) * bedBreakA;
+        let flintLineB = smoothstep(0.90, 0.992, seamWaveB) * bedBreakB * 0.65;
+        let flintBand = sat((flintLineA + flintLineB) * (0.35 + 0.65 * smoothstep(0.34, 0.78, noduleN)));
+        let yLip = yStrat - 0.055;
+        let upperLip = smoothstep(0.78, 0.96, sin(yLip * 7.4 + 0.65 * sin(yLip * 2.7 + dip * 2.0))) * (1.0 - flintBand) * bedBreakA;
+        let yUnder = yStrat + 0.055;
+        let underOccl = smoothstep(0.78, 0.96, sin(yUnder * 7.4 + 0.65 * sin(yUnder * 2.7 + dip * 2.0))) * bedBreakA;
+        let bedWave = sin(yStrat * 1.85 + 0.55 * sin(yStrat * 0.85)) + 0.38 * sin(yStrat * 4.3 + 1.1);
+        let ledgeLip = smoothstep(0.90, 1.42, -bedWave) * (0.25 + 0.75 * bedBreakA);
+        let marlSeam = ledgeLip * smoothstep(0.36, 0.78, noise2Z(vec2f(p.x * 2.4, pzLin * 1.5), 54.0));
 
-        let erodeMask = smoothstep(0.32, 0.78, fbm3Z(vec2f(p.x * 0.9 + p.y * 0.45, pzLin * 0.5), 18.0));
-        let noduleN = noise2Z(vec2f(p.x * 6.5 + p.y * 14.0, pzLin * 4.0), 144.0);
-        let flintBand = smoothstep(0.82, 0.97, strataW) * erodeMask * smoothstep(0.42, 0.80, noduleN);
-
-        let blockFrac = fbm3Z(vec2f(p.x * 1.85 + p.y * 0.42, pzLin * 1.5), 54.0);
+        let blockFrac = fbm3Z(vec2f(p.x * 1.65, pzLin * 1.5), 54.0);
         let vertCrack = abs(blockFrac * 2.0 - 1.0);
         let crackAO = smoothstep(0.08, 0.48, vertCrack);
         let bzFiss = wrapMod(pzLin + 4.2, BAY_Z) - 0.5 * BAY_Z;
         let inFissure = exp(-sq(bzFiss * 0.58));
-        cavityAO = mix(0.58, 1.0, crackAO) * (1.0 - flintBand * 0.28 - marlSeam * 0.22) * (1.0 - inFissure * 0.16);
+        cavityAO = mix(0.82, 1.0, crackAO) * (1.0 - flintBand * 0.22 - underOccl * 0.14 - marlSeam * 0.14) * (1.0 - inFissure * 0.14);
 
-        let ledgeSlope = cos(yWarp * 2.35 + 0.95 * sin(yWarp * 0.82)) * 0.22 + (strataN - 0.5) * 0.18;
-        n = normalize(n + vec3f((blockFrac - 0.5) * 0.22, ledgeSlope * (1.0 - abs(nIn.y)), (blockFrac - 0.5) * 0.18));
+        let ledgeSlope = (upperLip * 0.26 - flintBand * 0.22 - ledgeLip * 0.12) * (0.45 + 0.55 * bedBreakA);
+        n = normalize(n + vec3f((blockFrac - 0.5) * 0.12, ledgeSlope * (1.0 - abs(nIn.y)), (blockFrac - 0.5) * 0.10));
 
-        let dripStreak = fbm3Z(vec2f(p.x * 2.4 + tex * 0.9, pzLin * 2.0), 72.0);
-        let ochreStain = smoothstep(0.32, 0.78, dripStreak) * (0.44 * smoothstep(0.25, 4.8, p.y) + 0.80 * inFissure) * (0.50 + 0.50 * (1.0 - crackAO));
+        let dripStreak = fbm3Z(vec2f(p.x * 2.4 + tex * 0.8, pzLin * 2.0), 72.0);
+        let ochreStain = smoothstep(0.44, 0.84, dripStreak) * (0.26 * smoothstep(0.35, 4.8, p.y) + 0.54 * inFissure) * (0.45 + 0.55 * (1.0 - crackAO));
         let screeWash = (1.0 - smoothstep(0.45, 2.25, p.y)) * smoothstep(0.28, 0.74, fine * 0.55 + tex * 0.45);
-        let chalkBright = vec3f(0.79, 0.75, 0.66) * cBoost;
-        let chalkCream = vec3f(0.50, 0.47, 0.41) * cBoost;
+        let chalkBright = vec3f(0.85, 0.81, 0.72) * cBoost;
+        let chalkLip = vec3f(0.93, 0.89, 0.80) * cBoost;
+        let chalkCream = vec3f(0.56, 0.53, 0.47) * cBoost;
         let chalkOchre = vec3f(0.64, 0.36, 0.13);
-        let chalkScree = vec3f(0.44, 0.34, 0.22);
-        let flintDark = vec3f(0.15, 0.16, 0.17);
+        let chalkScree = vec3f(0.46, 0.36, 0.24);
+        let flintDark = vec3f(0.24, 0.25, 0.26);
 
-        albedo = mix(chalkCream, chalkBright, sat(0.30 + 0.42 * fine + 0.28 * micro));
-        albedo = mix(albedo, chalkScree, screeWash * 0.42);
-        albedo = mix(albedo, chalkOchre, sat(ochreStain * 0.66));
-        albedo = mix(albedo, flintDark, sat(flintBand * 0.72 + marlSeam * 0.24));
-        roughness = mix(0.94, 0.60, flintBand * 0.65);
+        albedo = mix(chalkCream, chalkBright, sat(0.38 + 0.38 * fine + 0.24 * micro));
+        albedo = mix(albedo, chalkLip, upperLip * 0.38);
+        albedo = mix(albedo, chalkScree, screeWash * 0.32);
+        albedo = mix(albedo, chalkOchre, sat(ochreStain * 0.44));
+        albedo = mix(albedo, flintDark, sat(flintBand * 0.42 + marlSeam * 0.18));
+        roughness = mix(0.94, 0.62, flintBand * 0.55);
 
         let tideDark = 1.0 - smoothstep(-0.15, 0.58, p.y);
+        let wetSeep = smoothstep(0.52, 0.84, dripStreak * 0.65 + (1.0 - crackAO) * 0.35) * (1.0 - smoothstep(0.45, 2.55, p.y)) * (0.40 + 0.60 * (inFissure + marlSeam));
+        albedo *= mix(1.0, 0.56, sat(wetSeep * 0.85));
+        roughness = mix(roughness, 0.32, sat(wetSeep * 0.75));
         albedo = mix(albedo, vec3f(0.052, 0.068, 0.038), tideDark * 0.84);
         roughness = mix(roughness, 0.16, tideDark * 0.88);
 
@@ -303,30 +393,42 @@ fn shadeChalk(p : vec3f, nIn : vec3f, matId : f32, ray : vec3f, zScroll : f32, s
         albedo = mix(albedo, vec3f(0.28, 0.21, 0.12), loamEdge * 0.65);
         albedo = mix(albedo, grassCol, grassMask * 0.94);
         roughness = mix(roughness, 0.80, grassMask);
+    } else if (matId < 2.5) {
+        let chalkB = mix(vec3f(0.52, 0.49, 0.43), vec3f(0.80, 0.76, 0.67), sat(0.32 + 0.44 * fine + 0.24 * micro)) * cBoost;
+        let mossPatch = smoothstep(0.42, 0.78, tex * 0.62 + fine * 0.38) * smoothstep(0.20, 0.78, nIn.y) * (1.0 - smoothstep(0.45, 0.95, p.y));
+        albedo = mix(chalkB, vec3f(0.11, 0.20, 0.038) * tBoost, mossPatch * 0.78);
+        let wetBase = 1.0 - smoothstep(-0.08, 0.34, p.y);
+        albedo = mix(albedo, vec3f(0.07, 0.09, 0.055), wetBase * 0.70);
+        cavityAO = mix(0.68, 1.0, smoothstep(-0.18, 0.35, p.y));
+        roughness = mix(0.88, 0.20, wetBase * 0.85);
     } else {
         let pebA = noise2Z(vec2f(p.x * 7.5 + tex * 2.2, pzLin * 7.0 - tex * 1.8), 252.0);
         let pebB = noise2Z(vec2f(p.x * 19.0 - pebA * 2.4, pzLin * 18.0 + pebA * 2.0), 648.0);
         let stoneR = smoothstep(0.28, 0.78, pebA * 0.54 + pebB * 0.46);
-        let pebCol = mix(vec3f(0.22, 0.21, 0.19), vec3f(0.72, 0.68, 0.59), stoneR);
+        let pebCol = mix(vec3f(0.20, 0.19, 0.17), vec3f(0.66, 0.62, 0.54), stoneR);
         albedo = pebCol * (0.76 + 0.30 * micro);
         let moss = smoothstep(0.46, 0.78, tex) * smoothstep(0.08, 0.46, p.y);
         albedo = mix(albedo, vec3f(0.11, 0.19, 0.036) * tBoost, moss * 0.54);
         let wetShingle = 1.0 - smoothstep(-0.04, 0.30, p.y);
-        albedo *= mix(1.0, 0.52, wetShingle);
-        roughness = mix(0.78, 0.20, wetShingle);
+        albedo *= mix(1.0, 0.50, wetShingle);
+        roughness = mix(0.78, 0.18, wetShingle);
     }
 
     let rawNdl = dot(n, sunDir);
     let ndl = sat(rawNdl);
+    var sunVis = 1.0;
+    if (matId < 2.5 && rawNdl > 0.04 && p.z < 34.0) {
+        sunVis = traceChalkShadow(p + nIn * 0.10, sunDir, zScroll);
+    }
     let wrapDiff = sat((rawNdl + 0.18 * roughness) / (1.0 + 0.18 * roughness));
-    let skyAmb = mix(vec3f(0.13, 0.20, 0.29), vec3f(0.28, 0.36, 0.46), sat(n.y * 0.5 + 0.5)) * cavityAO;
-    let sunLit = vec3f(1.16, 0.90, 0.58) * mix(ndl, wrapDiff, 0.45 * roughness) * sunAmt * (0.65 + 0.35 * cavityAO);
-    let chalkBounce = smoothstep(0.0, 2.6, p.y) * sat(-n.y * 0.5 + 0.5) * 0.18;
+    let skyAmb = mix(vec3f(0.14, 0.22, 0.32), vec3f(0.30, 0.38, 0.48), sat(n.y * 0.5 + 0.5)) * cavityAO;
+    let sunLit = vec3f(1.18, 0.90, 0.57) * mix(ndl, wrapDiff, 0.45 * roughness) * sunAmt * sunVis * (0.65 + 0.35 * cavityAO);
+    let chalkBounce = smoothstep(0.0, 2.6, p.y) * sat(-n.y * 0.5 + 0.5) * 0.20;
 
     let hVec = normalize(sunDir - ray);
     let specPow = mix(56.0, 8.0, roughness);
     let specAmt = (1.0 - roughness) * (1.0 - roughness) * 0.75;
-    let spec = pow(max(1e-4, sat(dot(n, hVec))), specPow) * specAmt * sunAmt;
+    let spec = pow(max(1e-4, sat(dot(n, hVec))), specPow) * specAmt * sunAmt * sunVis;
     return albedo * (skyAmb + sunLit + vec3f(0.86, 0.76, 0.56) * chalkBounce) + vec3f(0.92, 0.84, 0.68) * spec;
 }
 
@@ -349,14 +451,17 @@ fn shadeAtlantic(p : vec3f, ray : vec3f, zScroll : f32, t : f32, sunDir : vec3f)
 
     let cx = cliffBaseX(pzLin);
     let nearCoast = 1.0 - smoothstep(-3.2, 6.2, cx - p.x);
+    let bzArchW = wrapMod(pzLin - 25.5, PERIOD_Z) - 0.5 * PERIOD_Z;
+    let inArchShade = exp(-sq((bzArchW + 1.8) * 0.42)) * smoothstep(cx - 5.2, cx - 1.2, p.x);
+    let seaSun = mix(1.0, 0.52, sat(inArchShade * 0.72));
     let crestH = sat((hC + 0.22) * 2.5);
-    let sssWave = pow(max(1e-4, crestH), 1.6) * (0.45 + 0.55 * sat(dot(-ray, sunDir) * 0.5 + 0.5));
+    let sssWave = pow(max(1e-4, crestH), 1.6) * (0.45 + 0.55 * sat(dot(-ray, sunDir) * 0.5 + 0.5)) * (0.35 + 0.65 * seaSun);
 
     let deepSea = vec3f(0.022, 0.088, 0.115);
     let shallowTurq = vec3f(0.048, 0.23, 0.21);
     let crestEmerald = vec3f(0.11, 0.39, 0.31);
     var bodyCol = mix(deepSea, shallowTurq, sat(nearCoast * 0.76 + 0.20));
-    bodyCol = mix(bodyCol, crestEmerald, sat(sssWave * 0.82));
+    bodyCol = mix(bodyCol, crestEmerald, sat(sssWave * 0.82)) * mix(0.66, 1.0, seaSun);
 
     var reflDir = reflect(ray, n);
     reflDir.y = max(0.012, reflDir.y);
@@ -365,7 +470,7 @@ fn shadeAtlantic(p : vec3f, ray : vec3f, zScroll : f32, t : f32, sunDir : vec3f)
     var col = mix(bodyCol, reflSky * 0.86, fres);
 
     let hVec = normalize(sunDir - ray);
-    let glint = pow(max(1e-4, sat(dot(n, hVec))), 58.0) * 0.82 * sunAmt;
+    let glint = pow(max(1e-4, sat(dot(n, hVec))), 58.0) * 0.82 * sunAmt * seaSun;
     col += vec3f(0.92, 0.76, 0.50) * glint * 0.68;
 
     let rockDist = mapChalk(p, zScroll).x;
@@ -380,7 +485,7 @@ fn shadeAtlantic(p : vec3f, ray : vec3f, zScroll : f32, t : f32, sunDir : vec3f)
     let shoreFoam = sat(rockFoam * (0.32 + 0.94 * foamWeb) + smoothstep(0.74, 0.98, rockFoam) * 0.84);
     let foamMask = sat(max(shoreFoam, rollerFoam * (0.58 + 0.42 * foamWeb)));
 
-    let foamCol = mix(vec3f(0.58, 0.68, 0.68), vec3f(0.84, 0.82, 0.76) * (0.68 + 0.28 * sunAmt), sat(crestH * 0.55 + 0.45));
+    let foamCol = mix(vec3f(0.54, 0.64, 0.66), vec3f(0.86, 0.83, 0.77) * (0.68 + 0.28 * sunAmt), sat((crestH * 0.55 + 0.45) * (0.42 + 0.58 * seaSun)));
     col = mix(col, foamCol, foamMask * 0.92);
     return col;
 }
@@ -394,10 +499,10 @@ fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
 
     let swayX = (sat(uniforms.drift) - 0.5) * 1.65 + 0.14 * sin(t);
     let cx0 = cliffBaseX(zScroll);
-    let eyeX = cx0 - 11.15 + swayX;
-    let eyeY = 3.05 + (sat(uniforms.altitude) - 0.5) * 1.45 + 0.04 * cos(2.0 * t);
+    let eyeX = cx0 - 11.4 + swayX;
+    let eyeY = 2.95 + (sat(uniforms.altitude) - 0.5) * 1.45 + 0.04 * cos(2.0 * t);
     let eye = vec3f(eyeX, eyeY, 0.0);
-    let lookAt = vec3f(cx0 - 2.35 + swayX * 0.22, 2.25 + (sat(uniforms.altitude) - 0.5) * 0.45, 16.0);
+    let lookAt = vec3f(cx0 - 3.65 + swayX * 0.22, 2.20 + (sat(uniforms.altitude) - 0.5) * 0.45, 16.0);
     let fwd = normalize(lookAt - eye);
     let right = normalize(cross(vec3f(0.0, 1.0, 0.0), fwd));
     let up = cross(fwd, right);
@@ -406,52 +511,64 @@ fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
     let sunDir = normalize(vec3f(-0.72, 0.24, 0.65));
 
     let maxDist = 78.0;
-    let skyCol = evalNormandySky(ray, sunDir, false);
-    var col = skyCol;
+    var col = vec3f(0.0);
     var bestT = maxDist;
+    var hitAny = false;
 
     let seaT = traceOcean(eye, ray, maxDist - 1.0, zScroll, t);
     if (seaT < maxDist - 1.5) {
         bestT = seaT;
-        col = shadeAtlantic(eye + ray * seaT, ray, zScroll, t, sunDir);
+        hitAny = true;
     }
 
     var tm = 0.45;
     var prevT = tm;
     let rockMax = min(bestT, 72.0);
-    for (var i : i32 = 0; i < 72; i = i + 1) {
+    var hitRock = false;
+    var hpRock = eye;
+    for (var i : i32 = 0; i < 38; i = i + 1) {
         if (tm >= rockMax) { break; }
         let p = eye + ray * tm;
-        if (p.y > 12.0 && ray.y > 0.0) { break; }
+        if (p.y > 11.5 && ray.y > 0.0) { break; }
         let resC = mapChalk(p, zScroll);
-        let eps = 0.012 + 0.0008 * tm;
+        let eps = 0.015 + 0.0014 * tm;
         if (resC.x < eps) {
             var lo = prevT;
             var hi = tm;
-            for (var b : i32 = 0; b < 4; b = b + 1) {
+            for (var b : i32 = 0; b < 2; b = b + 1) {
                 let mid = 0.5 * (lo + hi);
-                if (mapChalk(eye + ray * mid, zScroll).x < 0.012 + 0.0008 * mid) { hi = mid; } else { lo = mid; }
+                if (mapChalk(eye + ray * mid, zScroll).x < 0.015 + 0.0014 * mid) { hi = mid; } else { lo = mid; }
             }
-            let hp = eye + ray * hi;
-            let e = 0.022;
-            let h0 = mapChalk(hp, zScroll);
-            let n = normalize(vec3f(
-                mapChalk(hp + vec3f(e, 0.0, 0.0), zScroll).x - h0.x,
-                mapChalk(hp + vec3f(0.0, e, 0.0), zScroll).x - h0.x,
-                mapChalk(hp + vec3f(0.0, 0.0, e), zScroll).x - h0.x
-            ) + vec3f(1e-6));
+            hpRock = eye + ray * hi;
             bestT = hi;
-            col = shadeChalk(hp, n, h0.y, ray, zScroll, sunDir);
+            hitRock = true;
+            hitAny = true;
             break;
         }
         prevT = tm;
-        tm += max(0.028 + 0.007 * tm, resC.x * 0.64);
+        tm += max(0.048 + 0.015 * tm, resC.x * 0.84);
     }
 
-    if (bestT < maxDist - 1.0) {
+    if (hitRock) {
+        let e = 0.024;
+        let h0 = mapChalk(hpRock, zScroll);
+        let n = normalize(vec3f(
+            mapChalk(hpRock + vec3f(e, 0.0, 0.0), zScroll).x - h0.x,
+            mapChalk(hpRock + vec3f(0.0, e, 0.0), zScroll).x - h0.x,
+            mapChalk(hpRock + vec3f(0.0, 0.0, e), zScroll).x - h0.x
+        ) + vec3f(1e-6));
+        col = shadeChalk(hpRock, n, h0.y, ray, zScroll, sunDir);
+    } else if (hitAny) {
+        col = shadeAtlantic(eye + ray * seaT, ray, zScroll, t, sunDir);
+    } else {
+        col = evalNormandySky(ray, sunDir, false);
+    }
+
+    if (hitAny && bestT > 14.0) {
         let fog = 1.0 - exp(-max(0.0, bestT - 14.0) * 0.014);
         let farFade = smoothstep(50.0, maxDist - 2.0, bestT);
-        col = mix(col, skyCol, sat(max(fog * 0.54, farFade)));
+        let skyFog = evalNormandySky(ray, sunDir, bestT < 48.0);
+        col = mix(col, skyFog, sat(max(fog * 0.54, farFade)));
     }
 
     return vec4f(max(col, vec3f(0.0)), 1.0);
