@@ -12,553 +12,730 @@ struct Uniforms {
     mist: f32,
     pines: f32,
     dusk: f32,
-    _pad0: f32,
-};
-@group(0) @binding(0) var<uniform> uniforms : Uniforms;
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var gorgeTex: texture_2d<f32>;
+@group(0) @binding(2) var standTex: texture_2d<f32>;
 
-const PI : f32 = 3.14159265359;
-const TAU : f32 = 6.28318530718;
-const PERIOD_Z : f32 = 24.0;
-const BAY_Z : f32 = 6.0;
+const PI: f32 = 3.14159265359;
+const TAU: f32 = 6.28318530718;
+const BAY_Z: f32 = 6.0;
 
-fn sat(x : f32) -> f32 { return clamp(x, 0.0, 1.0); }
-fn sq(x : f32) -> f32 { return x * x; }
-fn wrapMod(x : f32, m : f32) -> f32 { return x - m * floor(x / m); }
+fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
+fn sq(x: f32) -> f32 { return x * x; }
+fn wrapMod(x: f32, m: f32) -> f32 { return x - m * floor(x / m); }
 
-fn hash21(p : vec2f) -> f32 {
-    var p3 = fract(vec3f(p.x, p.y, p.x) * 0.1031);
-    p3 += vec3f(dot(p3, vec3f(p3.y, p3.z, p3.x) + vec3f(33.33)));
+fn hash21(p: vec2f) -> f32 {
+    var p3: vec3f = fract(vec3f(p.xyx) * 0.1031);
+    p3 += vec3f(dot(p3, p3.yzx + vec3f(33.33)));
     return fract((p3.x + p3.y) * p3.z);
 }
 
-fn noise2(p : vec2f) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let u = f * f * (vec2f(3.0) - 2.0 * f);
-    return mix(
-        mix(hash21(i), hash21(i + vec2f(1.0, 0.0)), u.x),
-        mix(hash21(i + vec2f(0.0, 1.0)), hash21(i + vec2f(1.0, 1.0)), u.x),
-        u.y
-    );
+fn noise2(p: vec2f) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2f(1.0, 0.0)), u.x),
+               mix(hash21(i + vec2f(0.0, 1.0)), hash21(i + vec2f(1.0, 1.0)), u.x), u.y);
 }
 
-fn noise2Z(p : vec2f, repY : f32) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let u = f * f * (vec2f(3.0) - 2.0 * f);
-    let y0 = wrapMod(i.y, repY);
-    let y1 = wrapMod(i.y + 1.0, repY);
-    return mix(
-        mix(hash21(vec2f(i.x, y0)), hash21(vec2f(i.x + 1.0, y0)), u.x),
-        mix(hash21(vec2f(i.x, y1)), hash21(vec2f(i.x + 1.0, y1)), u.x),
-        u.y
-    );
-}
-
-fn fbm3Z(p : vec2f, repY : f32) -> f32 {
-    var v = 0.0;
-    var a = 0.52;
-    var q = p;
-    var r = repY;
-    for (var i : i32 = 0; i < 3; i = i + 1) {
-        v += a * noise2Z(q, r);
-        q = vec2f(q.x * 2.0 + 7.13, q.y * 2.0);
-        r *= 2.0;
+fn fbm4(coord: vec2f) -> f32 {
+    var q: vec2f = coord;
+    var s: f32 = 0.0;
+    var a: f32 = 0.53;
+    for (var i: i32 = 0; i < 4; i++) {
+        s += a * noise2(q);
+        q = vec2f(0.80*q.x+0.60*q.y,0.80*q.y-0.60*q.x)*2.03+vec2f(13.7,9.3);
         a *= 0.48;
-    }
-    return v;
-}
-
-fn fbm4(pIn : vec2f) -> f32 {
-    var s = 0.0;
-    var a = 0.5;
-    var p = pIn;
-    for (var i : i32 = 0; i < 4; i = i + 1) {
-        s += a * noise2(p);
-        p = vec2f(0.80 * p.x + 0.60 * p.y, -0.60 * p.x + 0.80 * p.y) * 2.03 + vec2f(13.7, 9.3);
-        a *= 0.5;
     }
     return s;
 }
 
-fn sdBox(p : vec3f, b : vec3f) -> f32 {
-    let q = abs(p) - b;
-    return length(max(q, vec3f(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+fn viaductX(z: f32) -> f32 {
+    return 1.7 + 0.012 * z * z;
 }
 
-fn viaductX(pzLin : f32) -> f32 {
-    let a = pzLin * (TAU / PERIOD_Z);
-    return 2.65 + 1.35 * sin(a) - 0.35 * cos(2.0 * a + 0.5);
+// Continuous filtering in world space keeps the same ledges under the firs
+// and along the skyline at every camera elevation.
+fn strata(tc: vec2f) -> vec4f {
+    var pos: vec2f = clamp(tc*vec2f(0.80,0.75)-vec2f(0.5),vec2f(0.0),vec2f(510.999,382.999));
+    var ip: vec2i = vec2i(pos);
+    var f: vec2f = fract(pos);
+    return mix(mix(textureLoad(gorgeTex,ip,0),textureLoad(gorgeTex,ip+vec2i(1,0),0),f.x),
+               mix(textureLoad(gorgeTex,ip+vec2i(0,1),0),textureLoad(gorgeTex,ip+vec2i(1,1),0),f.x),f.y);
 }
 
-fn gorgeHeight(xz : vec2f, zScroll : f32) -> f32 {
-    let pzLin = xz.y + zScroll;
-    let vx = viaductX(pzLin);
-    let riverX = vx - 0.65;
-    let dx = xz.x - riverX;
-    let ax = abs(dx);
-    let floorDip = -3.4 + 0.25 * noise2Z(vec2f(xz.x * 0.5, pzLin * 0.5), 12.0);
-    let leftSlope = smoothstep(2.4, 15.0, max(0.0, -dx)) * 12.5;
-    let rightSlope = smoothstep(2.8, 9.8, max(0.0, dx)) * 14.5 + smoothstep(5.5, 13.0, max(0.0, dx)) * 6.5;
-    let crag = (fbm3Z(vec2f(xz.x * 0.35, pzLin * 0.25), 6.0) - 0.45) * 3.2 * smoothstep(2.2, 6.5, ax);
-    let ledges = 0.55 * sin(xz.x * 1.4 + pzLin * (2.0 * TAU / PERIOD_Z)) * smoothstep(3.5, 7.0, dx);
-    return floorDip + leftSlope + rightSlope + crag + ledges;
+fn groundProfile(xz: vec2f) -> vec2f {
+    return strata((xz+vec2f(66.0,40.0))*6.25).xy;
 }
 
-fn evalAlpenglowSky(rd : vec3f, t : f32) -> vec3f {
-    let ag = 0.45 + 0.85 * sat(uniforms.alpenglow);
-    let dsk = sat(uniforms.dusk);
-    let up = sat(rd.y);
-
-    let zenCol = mix(vec3f(0.085, 0.125, 0.24), vec3f(0.042, 0.058, 0.145), dsk);
-    let midCol = mix(vec3f(0.32, 0.27, 0.38), vec3f(0.24, 0.18, 0.32), dsk);
-    let horCol = mix(vec3f(0.74, 0.48, 0.38), vec3f(0.68, 0.36, 0.34), dsk) * (0.68 + 0.38 * ag);
-    var sky = mix(horCol, midCol, smoothstep(0.02, 0.26, up));
-    sky = mix(sky, zenCol, smoothstep(0.22, 0.72, up));
-
-    if (rd.y > 0.02) {
-        let cuv = rd.xz / (rd.y + 0.14);
-        let cDrift = vec2f(0.14 * sin(t), 0.09 * cos(t));
-        let c1 = fbm4(cuv * vec2f(0.42, 0.55) + cDrift + vec2f(0.8, 1.3));
-        let c2 = fbm4(cuv * vec2f(1.05, 1.25) - cDrift * 0.7 + vec2f(c1 * 1.2, -c1));
-        let cMask = smoothstep(0.38, 0.74, c1 * 0.62 + c2 * 0.38) * smoothstep(0.03, 0.16, rd.y) * (1.0 - smoothstep(0.45, 0.82, rd.y));
-        let cloudBase = vec3f(0.18, 0.17, 0.26);
-        let cloudRose = vec3f(0.95, 0.50, 0.38) * ag;
-        let cloudCol = mix(cloudBase, cloudRose, smoothstep(0.28, 0.72, c2) * 0.85);
-        sky = mix(sky, cloudCol, cMask * 0.72);
-    }
-
-    let az = atan2(rd.x, max(rd.z, 0.001));
-    let peakA = 0.22 * exp(-abs(az + 0.36) * 4.4) + 0.20 * exp(-abs(az - 0.06) * 6.2) + 0.16 * exp(-abs(az + 0.12) * 7.8);
-    let spireNoise = 0.032 * abs(fbm4(vec2f(az * 11.0 + 1.3, 2.7)) - 0.48)
-                   + 0.014 * abs(fbm4(vec2f(az * 28.0 - 0.8, 5.1)) - 0.50);
-    let ridgeFar = 0.045 + peakA + spireNoise * smoothstep(0.02, 0.14, peakA);
-    if (rd.y < ridgeFar) {
-        let hFrac = sat((rd.y - 0.04) / max(0.04, ridgeFar - 0.04));
-        let warp = fbm4(vec2f(az * 14.0, rd.y * 18.0));
-        let hL = fbm4(vec2f((az - 0.008) * 26.0 + warp * 1.4, rd.y * 34.0 - warp));
-        let hR = fbm4(vec2f((az + 0.008) * 26.0 + warp * 1.4, rd.y * 34.0 - warp));
-        let fineCrag = fbm4(vec2f(az * 64.0 + warp * 2.2, rd.y * 72.0));
-        let slopeSun = smoothstep(-0.08, 0.12, (hR - hL) + (fineCrag - 0.48) * 0.14);
-        let gully = smoothstep(0.60, 0.80, 1.0 - abs(hR - hL) * 4.5) * smoothstep(0.56, 0.80, fineCrag);
-        let snowStreak = sat(gully * smoothstep(0.32, 0.82, hFrac) * 0.72);
-
-        let rockShade = vec3f(0.070, 0.082, 0.125);
-        let rockMid = vec3f(0.24, 0.21, 0.23);
-        var rockCol = mix(rockShade, rockMid, slopeSun * 0.82);
-        rockCol = mix(rockCol, vec3f(0.56, 0.58, 0.66), snowStreak * 0.56);
-        let glowLight = vec3f(1.25, 0.44, 0.22) * ag * smoothstep(0.50, 0.98, hFrac) * (0.18 + 0.82 * slopeSun);
-        var mCol = rockCol + rockCol * glowLight * 1.38 + vec3f(0.38, 0.14, 0.08) * glowLight * 0.44;
-        let valleyHaze = vec3f(0.16, 0.19, 0.27);
-        mCol = mix(valleyHaze, mCol, smoothstep(0.02, 0.14, rd.y));
-        sky = mix(sky, mCol, 1.0 - smoothstep(ridgeFar - 0.002, ridgeFar, rd.y));
-    }
-
-    let azW1 = az + 0.042 * (fbm4(vec2f(az * 7.5 + 1.1, 2.3)) - 0.5);
-    let clusA = fbm4(vec2f(azW1 * 18.0, 3.7));
-    let strayA = pow(max(0.0, noise2(vec2f(azW1 * 43.0 + clusA * 2.6, 5.9)) - 0.46) * 1.85, 1.75);
-    let crownA = (fbm4(vec2f(azW1 * 62.0, 8.1)) - 0.35) * 0.015 + strayA * 0.022 + (noise2(vec2f(az * 135.0, 1.4)) - 0.5) * 0.005;
-    let ridgeMidBack = 0.072 + 0.102 * exp(-sq((az + 0.58) * 2.4)) + 0.108 * exp(-sq((az - 0.44) * 2.6)) + max(-0.004, crownA) * (0.45 + 0.55 * clusA);
-    if (rd.y < ridgeMidBack) {
-        let foliage = fbm4(vec2f(az * 95.0, rd.y * 85.0));
-        let pineFar = mix(vec3f(0.024, 0.048, 0.052), vec3f(0.060, 0.088, 0.084), foliage) * (0.65 + 0.50 * sat(uniforms.pines));
-        let mistBase = vec3f(0.18, 0.22, 0.30);
-        let midColA = mix(mistBase, pineFar, smoothstep(-0.01, 0.11, rd.y));
-        sky = mix(sky, midColA, 1.0 - smoothstep(ridgeMidBack - 0.0022, ridgeMidBack, rd.y));
-    }
-    let azW2 = az - 0.036 * (fbm4(vec2f(az * 6.2 + 4.8, 7.1)) - 0.5);
-    let clusB = fbm4(vec2f(azW2 * 14.0 + 2.9, 9.4));
-    let strayB = pow(max(0.0, noise2(vec2f(azW2 * 31.0 - clusB * 2.2, 11.3)) - 0.44) * 1.78, 1.65);
-    let crownB = (fbm4(vec2f(azW2 * 48.0, 14.2)) - 0.34) * 0.018 + strayB * 0.028 + (noise2(vec2f(az * 110.0, 6.7)) - 0.5) * 0.006;
-    let ridgeMidFore = 0.042 + 0.098 * exp(-sq((az + 0.68) * 2.8)) + 0.086 * exp(-sq((az - 0.56) * 3.0)) + max(-0.005, crownB) * (0.40 + 0.60 * clusB);
-    if (rd.y < ridgeMidFore) {
-        let foliage = fbm4(vec2f(az * 120.0, rd.y * 95.0));
-        let pineNear = mix(vec3f(0.012, 0.028, 0.024), vec3f(0.034, 0.058, 0.040), foliage) * (0.65 + 0.55 * sat(uniforms.pines));
-        let mistBase = vec3f(0.13, 0.16, 0.23);
-        let midColB = mix(mistBase, pineNear, smoothstep(-0.02, 0.075, rd.y));
-        sky = mix(sky, midColB, 1.0 - smoothstep(ridgeMidFore - 0.0020, ridgeMidFore, rd.y));
-    }
-    return sky;
+fn faceProfile(xy: vec2f) -> f32 {
+    return strata((xy+vec2f(29.0,6.0))*vec2f(10.0,16.0)).z;
 }
 
-fn mapViaduct(p : vec3f, zScroll : f32) -> vec2f {
-    let pzLin = p.z + zScroll;
-    let vx = viaductX(pzLin);
-    let lx = p.x - vx;
-
-    let dBound = max(abs(lx) - 3.4, max(-20.0 - p.y, p.y - 12.6));
-    if (dBound > 0.55) { return vec2f(dBound, 1.0); }
-
-    let bz = wrapMod(pzLin, BAY_Z) - 0.5 * BAY_Z;
-    let deckY = 9.45;
-    let drop = max(0.0, deckY - p.y);
-    let pierHalfW = 0.88 + 0.065 * min(drop, 22.0);
-
-    let dBody = max(abs(lx) - pierHalfW, p.y - deckY);
-
-    let archSpringY = 6.75;
-    let archR = 2.28;
-    var archCut = 0.0;
-    if (p.y < archSpringY) {
-        let taperOpening = archR - 0.028 * min(archSpringY - p.y, 20.0);
-        archCut = abs(bz) - max(1.42, taperOpening);
-    } else {
-        archCut = length(vec2f(bz, p.y - archSpringY)) - archR;
-    }
-    let dArches = max(dBody, -archCut);
-
-    let dCornice = sdBox(vec3f(lx, p.y - (deckY - 0.06), bz), vec3f(1.14, 0.16, BAY_Z * 0.52));
-    let dParapet = sdBox(vec3f(abs(lx) - 0.98, p.y - (deckY + 0.24), bz), vec3f(0.10, 0.22, BAY_Z * 0.52));
-    let dStone = min(min(dArches, dCornice), dParapet);
-
-    let dRails = sdBox(vec3f(abs(lx) - 0.42, p.y - (deckY + 0.10), bz), vec3f(0.05, 0.08, BAY_Z * 0.52));
-    let dHandrail = sdBox(vec3f(abs(lx) - 0.98, p.y - (deckY + 0.66), bz), vec3f(0.035, 0.035, BAY_Z * 0.52));
-    let balZ = wrapMod(pzLin, 0.75) - 0.375;
-    let dBalusters = sdBox(vec3f(abs(lx) - 0.98, p.y - (deckY + 0.48), balZ), vec3f(0.025, 0.21, 0.025));
-    let pierZ = abs(abs(bz) - 0.5 * BAY_Z);
-    let dMast = sdBox(vec3f(lx + 0.98, p.y - (deckY + 1.45), pierZ), vec3f(0.055, 1.45, 0.055));
-    let dArm = sdBox(vec3f(lx + 0.35, p.y - (deckY + 2.55), pierZ), vec3f(0.68, 0.04, 0.04));
-    let dSteel = min(min(dRails, min(dHandrail, dBalusters)), min(dMast, dArm));
-
-    var best = vec2f(dStone, 1.0);
-    if (dSteel < best.x) { best = vec2f(dSteel, 2.0); }
-    return best;
+fn bore(p: vec3f) -> f32 {
+    return max(length(vec2f(p.x-viaductX(p.z),max(0.0,p.y-10.56)))-1.18,9.43-p.y);
 }
 
-fn shadeViaduct(p : vec3f, nIn : vec3f, matId : f32, ray : vec3f, zScroll : f32, sunDir : vec3f) -> vec3f {
-    let pzLin = p.z + zScroll;
-    let vx = viaductX(pzLin);
-    let lx = p.x - vx;
-    let bz = wrapMod(pzLin, BAY_Z) - 0.5 * BAY_Z;
-    let ag = 0.45 + 0.85 * sat(uniforms.alpenglow);
-    let lBoost = 0.35 + 1.25 * sat(uniforms.lamps);
-
-    if (matId > 1.5) {
-        let ironCol = vec3f(0.065, 0.070, 0.078);
-        let ndl = sat(dot(nIn, sunDir));
-        return ironCol * (vec3f(0.28, 0.32, 0.42) + vec3f(1.1, 0.62, 0.44) * ndl * ag);
-    }
-
-    let archSpringY = 6.75;
-    let archR = 2.28;
-    let rArch = length(vec2f(bz, p.y - archSpringY));
-    let inVoussoir = step(archSpringY - 0.08, p.y) * step(archR - 0.06, rArch) * step(rArch, archR + 0.42) * step(0.45, abs(nIn.x));
-
-    let rowY = floor(p.y * 3.6);
-    let shift = 0.5 * wrapMod(rowY, 2.0);
-    let stoneZ = fract(pzLin * (36.0 / PERIOD_Z) + shift);
-    let stoneY = fract(p.y * 3.6);
-    let ashlarMortar = (1.0 - smoothstep(0.02, 0.07, min(stoneZ, 1.0 - stoneZ))) + (1.0 - smoothstep(0.02, 0.07, min(stoneY, 1.0 - stoneY)));
-    let ashlarHash = hash21(vec2f(rowY, wrapMod(floor(pzLin * (36.0 / PERIOD_Z) + shift), 36.0)));
-
-    let vAng = atan2(p.y - archSpringY, bz);
-    let vIdx = floor(vAng * (15.0 / PI));
-    let vF = fract(vAng * (15.0 / PI));
-    let vRing = fract((rArch - archR) / 0.42);
-    let vMortar = (1.0 - smoothstep(0.03, 0.09, min(vF, 1.0 - vF))) + (1.0 - smoothstep(0.03, 0.09, min(vRing, 1.0 - vRing)));
-    let vHash = hash21(vec2f(vIdx + 17.0, 41.3));
-
-    let mortar = mix(ashlarMortar, vMortar, inVoussoir);
-    let blockHash = mix(ashlarHash, vHash, inVoussoir);
-    let grit = fbm3Z(vec2f(p.y * 2.4, pzLin * 2.0), 48.0);
-    let streak = fbm3Z(vec2f(p.y * 0.65, pzLin * 5.0), 120.0);
-    let fine = noise2Z(vec2f(p.y * 16.0 + lx * 8.0, pzLin * 12.0), 288.0);
-
-    let n = normalize(nIn + vec3f((fine - 0.5) * 0.24, (grit - 0.5) * 0.20 - mortar * 0.12, (blockHash - 0.5) * 0.18));
-
-    let stoneCool = vec3f(0.140, 0.150, 0.165);
-    let stoneBuff = vec3f(0.295, 0.276, 0.248);
-    let stoneWarm = vec3f(0.245, 0.212, 0.188);
-    var albedo = mix(stoneCool, stoneBuff, sat(blockHash * 0.56 + grit * 0.30 + fine * 0.14));
-    albedo = mix(albedo, stoneWarm, smoothstep(0.42, 0.78, streak) * 0.45);
-    albedo = mix(albedo, vec3f(0.32, 0.30, 0.275), inVoussoir * 0.34);
-    albedo = mix(albedo, vec3f(0.068, 0.072, 0.078), sat(mortar * 0.48));
-    let rainStain = smoothstep(0.54, 0.84, streak) * (1.0 - smoothstep(5.0, 9.6, p.y));
-    albedo *= (1.0 - rainStain * 0.26);
-    let mossStain = smoothstep(0.45, 0.80, grit) * (1.0 - smoothstep(-2.0, 4.8, p.y));
-    albedo = mix(albedo, vec3f(0.052, 0.082, 0.048), mossStain * 0.48);
-
-    let archIntrados = smoothstep(0.15, 0.85, sat(-n.y));
-    let baseDamp = 1.0 - smoothstep(-1.5, 3.8, p.y);
-    albedo *= (1.0 - archIntrados * 0.42) * (1.0 - baseDamp * 0.32);
-
-    let lampZ = abs(bz);
-    let toLamp = vec3f(vx - 1.02, 10.18, p.z - bz) - p;
-    let d2L = dot(toLamp, toLamp);
-    let lampDiff = 0.25 + 0.75 * sat(dot(n, toLamp / max(0.08, sqrt(d2L))));
-    let lampLit = vec3f(2.45, 1.25, 0.36) * lBoost * lampDiff / (0.85 + 0.62 * d2L) * (1.0 - smoothstep(0.0, 3.5, lampZ));
-
-    let ndl = sat(dot(n, sunDir));
-    let duskAmb = mix(vec3f(0.10, 0.13, 0.20), vec3f(0.24, 0.23, 0.30), sat(n.y * 0.5 + 0.5));
-    let rosySun = vec3f(1.15, 0.56, 0.40) * ndl * ag * smoothstep(1.5, 9.5, p.y);
-    return albedo * (duskAmb + rosySun + lampLit);
+fn valleyField(p: vec3f) -> f32 {
+    var shape: vec2f = groundProfile(p.xz);
+    var floorD: f32 = p.y-shape.x;
+    if (p.z < 10.0) { return min(floorD,max(14.0-p.z,p.y-26.0)); }
+    var wall: f32 = max(faceProfile(p.xy)-p.z,p.y-shape.y);
+    return min(floorD,max(wall,-bore(p)));
 }
 
-fn traceGorge(eye : vec3f, ray : vec3f, maxDist : f32, zScroll : f32) -> f32 {
-    if (ray.y > 0.36) { return maxDist; }
-    var tm = 0.45;
-    var lastT = tm;
-    for (var i : i32 = 0; i < 48; i = i + 1) {
-        if (tm > maxDist) { break; }
-        let p = eye + ray * tm;
-        let h = gorgeHeight(p.xz, zScroll);
-        if (p.y <= h) {
-            var lo = lastT;
-            var hi = tm;
-            for (var b : i32 = 0; b < 3; b = b + 1) {
-                let mid = 0.5 * (lo + hi);
-                let pm = eye + ray * mid;
-                if (pm.y <= gorgeHeight(pm.xz, zScroll)) { hi = mid; } else { lo = mid; }
+// A single height fetch guides long steps. Resolve close crossings and
+// normals on the continuous surface, so no voxel faces reach the image.
+fn terrainStep(p: vec3f) -> f32 {
+    var tc: vec2f = (p.xz+vec2f(66.0,40.0))*vec2f(5.0,4.6875);
+    var s: vec2f = textureLoad(gorgeTex,vec2i(clamp(tc,vec2f(0.0),vec2f(511.0,383.0))),0).xy;
+    var gap: f32 = p.y-s.x;
+    if (p.z>10.0) {
+        var uv: vec2f = (p.xy+vec2f(29.0,6.0))*vec2f(8.0,12.0);
+        var z: f32 = textureLoad(gorgeTex,vec2i(clamp(uv,vec2f(0.0),vec2f(511.0,383.0))),0).z;
+        gap = min(gap,max(z-p.z,p.y-s.y));
+    } else { gap = min(gap,max(14.0-p.z,p.y-26.0)); }
+    if (gap<1.55) { return valleyField(p); }
+    return gap-0.34;
+}
+
+fn traceGorge(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
+    var d: f32 = 0.8;
+    var prev: f32 = d;
+    for (var i: i32 = 0; i < 112; i++) {
+        var p: vec3f = eye + ray*d;
+        if (d >= limit || (p.y>26.0 && ray.y>0.0)) { break; }
+        var df: f32 = terrainStep(p);
+        if (df < 0.0) {
+            var a: f32 = prev;
+            var b: f32 = d;
+            for (var j: i32 = 0; j < 6; j++) {
+                var m: f32 = (a+b)*0.5;
+                if (valleyField(eye+ray*m) > 0.0) { a = m; } else { b = m; }
             }
-            return hi;
+            return b;
         }
-        lastT = tm;
-        tm += max(0.12, (p.y - h) * 0.45 + 0.032 * tm);
+        prev = d;
+        d += max(0.12+d*0.0038, min(6.8,df*0.44));
     }
-    return maxDist;
+    return limit;
 }
 
-fn shadeGorge(p : vec3f, ray : vec3f, zScroll : f32, sunDir : vec3f) -> vec3f {
-    let pzLin = p.z + zScroll;
-    let ag = 0.45 + 0.85 * sat(uniforms.alpenglow);
-    let pAmt = 0.55 + 0.85 * sat(uniforms.pines);
+fn shadeGorge(p: vec3f, ray: vec3f, sunDir: vec3f) -> vec3f {
+    var e: f32 = 0.063;
+    var a: vec3f = vec3f(e,0.0,0.0);
+    var grad: vec3f = vec3f(valleyField(p+a)-valleyField(p-a),valleyField(p+a.yxz)-valleyField(p-a.yxz),valleyField(p+a.yzx)-valleyField(p-a.yzx));
+    var baseN: vec3f = normalize(grad+vec3f(1e-6));
+    if (p.z>17.8 && bore(p)<0.12) { return vec3f(0.013,0.016,0.020)*exp(-max(0.0,p.z-18.0)); }
+    var uv: vec2f = vec2f(p.x + p.y*0.22 + 0.41*p.z, p.y-0.14*p.x+0.43*p.z);
+    var fold: f32 = fbm4(uv*vec2f(0.75,0.24));
+    var broken: vec2f = uv+vec2f(fold*0.43,0.32*fold+0.12*floor(uv.x*1.3+fold));
+    var fissure: f32 = abs(2.0*fbm4(broken*vec2f(2.2,0.57))-1.0);
+    var flake: f32 = fbm4(broken*vec2f(3.2,5.7));
+    var tooth: f32 = noise2(broken*12.0);
+    var ledge: f32 = abs(2.0*fract(0.82*broken.y+2.18*fold+flake*0.64)-1.0);
+    var crack: f32 = smoothstep(0.018,0.17,fissure+0.11*flake)*smoothstep(0.02,0.10,ledge+0.04*tooth);
+    var n: vec3f = normalize(baseN+vec3f(fissure-0.36,flake-0.48,tooth-0.5)*0.84);
+    var sun: f32 = sat(dot(n,sunDir));
+    var stone: vec3f = mix(vec3f(0.058,0.062,0.077),vec3f(0.43,0.391,0.351),sat(fold*1.8+flake*0.75-0.80));
+    var tuft: f32 = smoothstep(0.43,0.84,baseN.y+0.83*(flake-0.40)+0.29*(fold-0.58));
+    var humus: vec3f = mix(vec3f(0.012,0.023,0.016),vec3f(0.080,0.109,0.039),sat(0.45*tooth+0.48*fold));
+    var rock: vec3f = mix(stone,humus,tuft*0.92);
+    var cavity: f32 = 0.48+0.52*sat(0.52*valleyField(p+baseN*0.75)+0.20*valleyField(p+vec3f(0.0,1.95,-0.54)));
+    var irradiance: vec3f = vec3f(0.28,0.33,0.42)*(0.76+0.32*n.y)+vec3f(0.66,0.42,0.24)*sun*sun*(0.4+0.6*uniforms.alpenglow);
+    var penumbra: f32 = min(valleyField(p+sunDir*0.74)*2.25,valleyField(p+sunDir*1.94)*0.95);
+    var seam: f32 = 1.0-smoothstep(0.07,0.35,abs(fold-0.48)+0.11*fissure);
+    var seamOcclusion: f32 = seam*(1.0-smoothstep(0.04,0.18,ledge))*0.42;
+    var greenery: f32 = smoothstep(0.54,0.82,fold+0.24*flake+0.12*n.y-0.22*ledge);
+    rock = mix(rock,humus*0.74,greenery);
+    var mouth: f32 = length(vec2f(p.x-5.59,p.y-10.0));
+    var bounce: f32 = 0.54+0.46*smoothstep(1.0,3.3,mouth+0.38*abs(18.0-p.z));
+    return rock*irradiance*cavity*bounce*(1.0-seamOcclusion)*(0.54+0.46*smoothstep(-0.24,0.54,penumbra))*(0.28+0.72*crack)*(0.36+0.74*flake+tooth*0.56+0.38*fissure)*mix(0.41,1.18,smoothstep(-2.0,13.0,p.y));
+}
 
-    let e = 0.10;
-    let hL = gorgeHeight(p.xz - vec2f(e, 0.0), zScroll);
-    let hR = gorgeHeight(p.xz + vec2f(e, 0.0), zScroll);
-    let hD = gorgeHeight(p.xz - vec2f(0.0, e), zScroll);
-    let hU = gorgeHeight(p.xz + vec2f(0.0, e), zScroll);
-    var n = normalize(vec3f(hL - hR, 2.0 * e, hD - hU));
+// A voussoir ring, impost course and battered pier share the vault cut.
+// The portal is a continuation of the same track cut into the east wall.
+fn bridge(p: vec3f) -> vec2f {
+    var lx: f32 = p.x-viaductX(p.z);
+    var x: f32 = abs(lx);
+    var s: f32 = p.y-9.45;
+    var bound: f32 = max(x-1.73,max(s-2.96,abs(p.z+1.0)-23.0));
+    if (bound>0.4) { return vec2f(bound,1.0); }
+    var bz: f32 = wrapMod(p.z,BAY_Z)-3.0;
+    var y: f32 = p.y-6.75;
+    var opening: f32 = length(vec2f(bz,max(y,0.0))) - 2.28 - 0.022*min(y,0.0);
+    var halfWidth: f32 = 0.88+0.040*clamp(-s,0.0,19.0);
+    var pier: f32 = max(x-halfWidth,s);
+    var ring: f32 = max(max(x-halfWidth-0.064,opening-0.34),-y);
+    var plinth: f32 = max(x-halfWidth-0.10,max(abs(y+0.13)-0.11,opening-0.43));
+    var body: f32 = max(min(min(pier,ring),plinth),-opening);
+    var stone: f32 = min(body,max(x-1.085,abs(s+0.02)-0.104));
+    stone = min(stone,max(abs(x-1.0)-0.067,abs(s-0.158)-0.091));
+    var portal: f32 = max(abs(p.z-18.13)-0.36,abs(bore(p)-0.17)-0.17);
+    stone = min(stone,portal);
+    var steel: f32 = max(abs(x-0.41)-0.033,abs(s-0.125)-0.062);
+    steel = min(steel,max(abs(x-1.0)-0.022,abs(s-0.478)-0.024));
+    var bal: f32 = abs(wrapMod(p.z,0.60)-0.30);
+    steel = min(steel,max(max(abs(x-1.0)-0.022,abs(s-0.358)-0.14),bal-0.024));
+    var dz: f32 = 3.0-abs(bz);
+    var mast: f32 = max(abs(lx-0.98)-0.033,abs(s-1.31)-1.24);
+    var arm: f32 = max(abs(lx-0.44)-0.67,abs(s-2.23+0.07*lx)-0.028);
+    var brace: f32 = max(abs(lx-0.73)-0.27,abs(s+0.93*lx-2.64)-0.028);
+    steel = min(steel,max(dz-0.031,min(min(arm,brace),mast)));
+    var wire: f32 = max(abs(lx)-0.019,abs(s-2.14-0.013*bz*bz)-0.017);
+    steel = min(steel,wire);
+    if (steel < stone) { return vec2f(max(bound,steel),2.0); }
+    return vec2f(max(bound,stone),1.0);
+}
 
-    let rockF = fbm3Z(vec2f((p.x + p.y) * 0.75, pzLin * 0.5), 12.0);
-    let cragG = noise2Z(vec2f(p.y * 3.5 + p.x * 2.5, pzLin * 2.0), 48.0);
-    let pineTex = noise2Z(vec2f(p.x * 5.0, pzLin * 5.0), 120.0);
-    let pineNeedle = noise2Z(vec2f(p.x * 16.0, pzLin * 16.0), 384.0);
+fn shadeViaduct(p: vec3f, nIn: vec3f, matId: f32, ray: vec3f, sunDir: vec3f) -> vec3f {
+    var ag: f32 = 0.45 + 0.85*sat(uniforms.alpenglow);
+    if (matId > 1.5) {
+        var shine: f32 = pow(sat(dot(reflect(ray,nIn),sunDir)),16.0);
+        return vec3f(0.013,0.017,0.021)+vec3f(0.14,0.103,0.084)*shine;
+    }
+    var lx: f32 = p.x-viaductX(p.z);
+    var bz: f32 = wrapMod(p.z,BAY_Z)-3.0;
+    var y: f32 = p.y-6.75;
+    var rad: f32 = length(vec2f(bz,y));
+    var ring: f32 = step(-0.02,y)*step(2.21,rad)*step(rad,2.638)*step(0.48,abs(nIn.x));
+    var course: f32 = p.y*6.5;
+    var row: f32 = floor(course);
+    var face: f32 = smoothstep(0.38,0.84,abs(nIn.x));
+    var len: f32 = mix(lx,p.z,face)*3.5+0.5*wrapMod(row,2.0);
+    var ang: f32 = atan2(max(y,0.0001),bz);
+    var ashlar: vec2f = mix(vec2f(len,course),vec2f(ang*(25.0/PI),(rad-2.28)/0.34),ring);
+    var seed: f32 = hash21(floor(ashlar));
+    var b: vec2f = fract(ashlar);
+    var mortar: f32 = smoothstep(0.015,0.15,min(1.5*min(b.x,1.0-b.x),min(b.y,1.0-b.y)));
+    var rain: f32 = fbm4(vec2f(p.z*5.5+lx*1.4,p.y*0.84));
+    var grain: f32 = noise2(vec2f(p.z*16.0+lx*10.0,p.y*15.0+rain));
+    var lichen: f32 = fbm4(vec2f(p.z*1.6+lx*2.8,p.y*2.6));
+    var rock: vec3f = mix(vec3f(0.061,0.065,0.070),vec3f(0.273,0.256,0.236),sat(seed*0.55+grain*0.45+ring*0.20));
+    rock *= (0.52+0.53*mortar)*(0.46+grain*0.54+lichen*0.72);
+    var seep: f32 = smoothstep(0.40,0.75,rain-0.045*max(0.0,p.y-7.0));
+    rock = mix(rock,vec3f(0.021,0.033,0.019),seep*(1.0-smoothstep(2.0,10.0,p.y))*0.64);
+    var n: vec3f = normalize(nIn+vec3f(lichen-0.4,grain-0.5,(seed-0.5)*0.48)*0.44);
+    var shelter: f32 = sat(0.21+0.79*face+0.30*n.y);
+    var sun: f32 = sat(dot(n,sunDir));
+    var lit: vec3f = vec3f(0.22,0.25,0.30)+vec3f(0.41,0.24,0.13)*sun*ag;
+    var range2: f32 = sq(lx-0.98)+sq(10.45-p.y)+sq(3.0-abs(bz));
+    var light: vec3f = vec3f(0.64,0.24,0.042)*uniforms.lamps/(0.15+range2*3.9);
+    var crust: f32 = 1.0-smoothstep(0.0,0.23,abs(rad-2.6));
+    var under: f32 = max(0.0,-n.y);
+    var recess: f32 = 1.0-0.35*crust*step(0.0,y)-0.24*under;
+    var reveal: f32 = 1.0-0.40*exp(-sq((p.y-9.25)*6.0));
+    return rock*recess*reveal*(lit*shelter*(0.52+0.48*smoothstep(0.0,8.0,p.y))+light);
+}
 
-    let steep = 1.0 - smoothstep(0.32, 0.76, n.y);
-    let limestone = mix(vec3f(0.095, 0.098, 0.108), vec3f(0.30, 0.285, 0.255), sat(rockF * 0.62 + cragG * 0.38));
-    let spruceCol = mix(vec3f(0.015, 0.042, 0.022), vec3f(0.058, 0.115, 0.042), sat(pineTex * 0.55 + pineNeedle * 0.45)) * pAmt;
-    var albedo = mix(spruceCol, limestone, sat(steep * 0.92 + smoothstep(0.62, 0.84, rockF) * 0.25));
+fn applyAlpineFog(col: vec3f, depth: f32, ray: vec3f, mAmt: f32, ag: f32) -> vec3f {
+    var optical: f32 = max(depth-14.0,0.0)*(0.0012+0.0018*mAmt);
+    optical += mAmt*0.88*smoothstep(38.0,88.0,depth);
+    optical += mAmt*0.34*smoothstep(20.0,58.0,depth)*(1.0-smoothstep(-0.4,-0.12,ray.y));
+    var haze: vec3f = mix(vec3f(0.074,0.092,0.139),vec3f(0.31,0.23,0.25)*(0.72+0.33*ag),smoothstep(-0.18,0.30,ray.y));
+    return mix(haze,col,exp(-optical));
+}
 
-    let vx = viaductX(pzLin);
-    let bz = wrapMod(pzLin, BAY_Z) - 0.5 * BAY_Z;
-    let pierDZ = abs(abs(bz) - 0.5 * BAY_Z);
-    let pierDist = length(vec2f(max(0.0, abs(p.x - vx) - 1.58), max(0.0, pierDZ - 1.32)));
-    let pierAO = mix(0.32, 1.0, smoothstep(0.0, 1.45, pierDist));
-    albedo *= pierAO;
+// Sharp ridged multifractal noise for faceted alpine Dolomite limestone spires and knife-edge arêtes.
+fn ridgeFbm4(q: vec2f) -> f32 {
+    var p: vec2f = q;
+    var s: f32 = 0.0;
+    var a: f32 = 0.52;
+    var w: f32 = 1.0;
+    for (var i: i32 = 0; i < 4; i++) {
+        var n: f32 = 1.0 - abs(2.0 * noise2(p) - 1.0);
+        n = n * n * w;
+        w = clamp(n * 1.75, 0.20, 1.0);
+        s += a * n;
+        p = vec2f(1.66 * p.x - 1.22 * p.y, 1.22 * p.x + 1.66 * p.y) + vec2f(11.3, -7.7);
+        a *= 0.48;
+    }
+    return s;
+}
 
-    let riverMask = (1.0 - smoothstep(1.3, 2.6, abs(p.x - (vx - 0.65)))) * (1.0 - smoothstep(-2.85, -1.95, p.y));
-    if (riverMask > 0.01) {
-        let rWarp = fbm3Z(vec2f(p.x * 0.85, pzLin * 0.375), 9.0);
-        let flowA = fbm3Z(vec2f(p.x * 2.2 + rWarp * 1.9, pzLin * 0.625), 15.0);
-        let flowB = noise2Z(vec2f(p.x * 5.8 - rWarp * 2.3, pzLin * 1.75), 42.0);
-        let eddy = smoothstep(0.28, 0.78, flowA * 0.62 + flowB * 0.38);
-        let foamStreak = smoothstep(0.64, 0.88, flowA * 0.48 + flowB * 0.52);
-        let pierFoam = (1.0 - smoothstep(0.04, 0.62, pierDist)) * smoothstep(0.32, 0.72, flowB);
-        let shoreDamp = smoothstep(0.0, 0.32, riverMask);
-        let deepWater = vec3f(0.032, 0.068, 0.095) * mix(0.45, 1.0, pierAO);
-        let midCurrent = vec3f(0.11, 0.18, 0.23) * mix(0.58, 1.0, pierAO);
-        let foamCol = vec3f(0.44, 0.48, 0.54);
-        var riverCol = mix(deepWater, midCurrent, eddy);
-        riverCol = mix(riverCol, foamCol, sat(foamStreak * 0.48 + pierFoam * 0.72));
-        albedo = mix(albedo * mix(1.0, 0.68, shoreDamp), riverCol, riverMask * 0.94);
+// Distant 3D Dolomite mountain range elevation in canyon-aligned coordinates (u = right, v = forward depth).
+// Prebaked into gorgeTex.w over u in [-160, 160], v in [92, 284].
+fn dolomiteHeight(uv: vec2f) -> f32 {
+    return strata((uv+vec2f(160.0,-92.0))*vec2f(2.0,2.66666667)).w;
+}
+
+// Multi-scale irregular pointed conifer skyline profile for forested alpine mountain flanks.
+fn spruceRidgeProfile(az: f32, freq: f32, seed: f32) -> f32 {
+    var x: f32 = az * freq + seed * 17.3;
+    var i0: f32 = floor(x);
+    var f0: f32 = fract(x) - 0.5;
+    var h0: f32 = hash21(vec2f(i0, seed));
+    var w0: f32 = 0.22 + 0.22 * hash21(vec2f(i0 + 31.0, seed + 5.0));
+    var tip0: f32 = max(0.0, 1.0 - abs(f0) / w0) * (0.38 + 0.62 * h0);
+
+    var x1: f32 = az * freq * 1.71 + seed * 31.7 + 0.37;
+    var i1: f32 = floor(x1);
+    var f1: f32 = fract(x1) - 0.5;
+    var h1: f32 = hash21(vec2f(i1 + 73.0, seed + 11.0));
+    var tip1: f32 = max(0.0, 1.0 - abs(f1) / 0.30) * (0.30 + 0.70 * h1);
+
+    var cluster: f32 = 0.55 + 0.45 * noise2(vec2f(az * freq * 0.18 + seed * 4.1, seed * 2.3));
+    return max(tip0, tip1 * 0.85) * cluster;
+}
+
+// Textured dark alpine conifer forest shading with organic hill folds and soft hollow mist (no flat cutoffs).
+fn shadeForestedSpur(az: f32, rdy: f32, ridgeTop: f32, distFactor: f32, texScale: vec2f, seed: f32, pAmt: f32, ag: f32, mAmt: f32, t: f32) -> vec3f {
+    var below: f32 = max(0.0, ridgeTop - rdy);
+    // Undulating slope-fold lighting gives forested mountain shoulders real 3D topographic relief.
+    var hillWarp: f32 = fbm4(vec2f(az * 7.5 + seed * 3.1, rdy * 9.5));
+    var foldL: f32 = fbm4(vec2f((az - 0.022) * 10.5 + hillWarp * 0.7, rdy * 12.0 + seed));
+    var foldR: f32 = fbm4(vec2f((az + 0.022) * 10.5 + hillWarp * 0.7, rdy * 12.0 + seed));
+    var hillSun: f32 = smoothstep(-0.14, 0.16, (foldL - foldR) + (hillWarp - 0.48) * 0.18);
+
+    // Individual vertical conifer texture rows breaking up the forested slope into lush trees.
+    var canopyBroad: f32 = fbm4(vec2f(az * texScale.x + seed * 5.2, rdy * texScale.y));
+    var treeStipple: f32 = noise2(vec2f(az * texScale.x * 2.8 + canopyBroad * 1.6, rdy * texScale.y * 1.9));
+    var boughDark: f32 = smoothstep(0.18, 0.82, canopyBroad * 0.55 + treeStipple * 0.45);
+
+    // Deep moody dark emerald-black alpine Norway spruce colors harmonizing with foreground 3D spruces.
+    var pineShadow: vec3f = mix(vec3f(0.008, 0.018, 0.019), vec3f(0.018, 0.032, 0.042), distFactor);
+    var pineMid: vec3f = mix(vec3f(0.024, 0.048, 0.030), vec3f(0.046, 0.068, 0.064), distFactor);
+    var pineLit: vec3f = mix(vec3f(0.044, 0.072, 0.038), vec3f(0.072, 0.088, 0.082), distFactor);
+    var col: vec3f = mix(pineShadow, pineMid, boughDark) * (0.72 + 0.42 * pAmt);
+    col = mix(col, pineLit * (0.75 + 0.35 * pAmt), hillSun * 0.55);
+
+    // Subtle warm dusk rim along the uppermost spruce tips catching twilight sky.
+    var crestBand: f32 = (1.0 - smoothstep(0.004, 0.032, below)) * (0.45 + 0.55 * hillSun);
+    col += vec3f(0.12, 0.065, 0.048) * crestBand * ag * (1.0 - 0.55 * distFactor);
+
+    // Soft organic aerial haze by spur depth plus localized drifting hollow mist (never a flat horizontal curtain).
+    var airTint: vec3f = mix(vec3f(0.11, 0.145, 0.225), vec3f(0.24, 0.275, 0.385), distFactor);
+    var baseHaze: f32 = distFactor * (0.34 + 0.20 * mAmt);
+    var hollowWisp: f32 = fbm4(vec2f(az * 8.5 + 0.18 * sin(t) + seed * 2.7, rdy * 22.0 - 0.10 * cos(t)));
+    var hollowMist: f32 = smoothstep(0.42, 0.82, hollowWisp) * exp(-sq((rdy + 0.035) / (0.068 + 0.030 * mAmt))) * (0.20 + 0.34 * mAmt);
+    col = mix(col, airTint, sat(baseHaze + hollowMist));
+    return col;
+}
+
+// Serene indigo-lavender twilight sky, sculpted coral-peach backlit clouds, 3D alpenglow Dolomite massifs,
+// and 4 interlocking rolling forested alpine V-valley spurs descending cleanly down to rd.y = -0.28.
+fn evalAlpenglowSky(rd: vec3f, t: f32, eye: vec3f) -> vec3f {
+    var ag: f32 = 0.45 + 0.85 * sat(uniforms.alpenglow);
+    var dsk: f32 = sat(uniforms.dusk);
+    var mAmt: f32 = sat(uniforms.mist);
+    var pAmt: f32 = 0.55 + 0.85 * sat(uniforms.pines);
+
+    // World-locked canyon horizontal basis matching camera look (-0.86, -0.10, 0.50).
+    var vFwd: vec2f = normalize(vec2f(-0.86, 0.50));
+    var vRight: vec2f = vec2f(vFwd.y, -vFwd.x);
+    var fwdComp: f32 = dot(rd.xz, vFwd);
+    var rightComp: f32 = dot(rd.xz, vRight);
+    var az: f32 = atan2(rightComp, max(0.001, fwdComp));
+    var up: f32 = sat(rd.y);
+
+    // Cool serene twilight periwinkle-indigo zenith warming through dusty violet into soft apricot-rose horizon.
+    var zenCol: vec3f = mix(vec3f(0.095, 0.135, 0.265), vec3f(0.048, 0.070, 0.175), dsk);
+    var midCol: vec3f = mix(vec3f(0.32, 0.275, 0.425), vec3f(0.21, 0.175, 0.335), dsk);
+    var horCol: vec3f = mix(vec3f(0.72, 0.45, 0.38), vec3f(0.58, 0.33, 0.32), dsk) * (0.74 + 0.32 * ag);
+    var sky: vec3f = mix(horCol, midCol, smoothstep(0.01, 0.19, up));
+    sky = mix(sky, zenCol, smoothstep(0.16, 0.54, up));
+
+    // Soft rose-peach horizon afterglow centered behind the V-valley notch.
+    var sunGlow: f32 = exp(-sq((az - 0.02) * 2.2) - sq(max(0.0, rd.y - 0.04) * 5.2));
+    sky += vec3f(0.31, 0.19, 0.12) * sunGlow * (0.42 + 0.58 * ag);
+
+    // Distinct sculpted coral-rose alpine dusk clouds floating against the cool twilight lavender-blue sky.
+    if (rd.y > 0.04) {
+        var cuv: vec2f = vec2f(az * 4.4, 4.0 / (rd.y + 0.18)+0.38*az);
+        var driftC: vec2f = vec2f(0.14 * sin(t), 0.08 * cos(t));
+        var broad: f32 = fbm4(cuv * vec2f(0.58, 0.42) + driftC + vec2f(1.4, 2.7));
+        var wisp: f32 = fbm4(cuv * vec2f(1.45, 0.98) - driftC * 0.55 + vec2f(broad * 1.4, -broad * 0.85));
+        var edge: f32 = fbm4(cuv * vec2f(2.8, 2.0) + vec2f(wisp * 0.95, driftC.x));
+        // Concentrate graceful cloud plumes near center-top and right-of-center above the Dolomite spires.
+        var plumeBias: f32 = 0.65 + 0.45 * exp(-sq((az - 0.10) * 2.2)) + 0.30 * exp(-sq((az + 0.18) * 2.8));
+        var cloudDens: f32 = smoothstep(0.51, 0.85, (broad * 0.52 + wisp * 0.34 + edge * 0.14) * plumeBias);
+        cloudDens *= smoothstep(0.05, 0.14, rd.y) * (1.0 - smoothstep(0.46, 0.78, rd.y));
+
+        // Sun-offset sample produces warm luminous peach-coral undersides against cool lilac cloud shadows.
+        var litSample: f32 = fbm4((cuv + vec2f(-0.16, 0.11)) * vec2f(1.45, 0.98) - driftC * 0.55 + vec2f(broad * 1.4, -broad * 0.85));
+        var sunlitEdge: f32 = sat(0.28 + 1.65 * (wisp - litSample) + 0.30 * (1.0 - broad));
+        var cloudShade: vec3f = mix(vec3f(0.18, 0.175, 0.30), vec3f(0.28, 0.21, 0.33), 1.0 - dsk * 0.45);
+        var cloudCoral: vec3f = vec3f(1.08, 0.48, 0.32) * (0.72 + 0.42 * ag);
+        var cloudGold: vec3f = vec3f(1.24, 0.66, 0.42) * (0.68 + 0.42 * ag);
+        var litTint: vec3f = mix(cloudCoral, cloudGold, smoothstep(0.52, 0.92, sunlitEdge));
+        var cloudCol: vec3f = mix(cloudShade, litTint, smoothstep(0.27, 0.85, sunlitEdge));
+        sky = mix(sky, cloudCol, cloudDens * 0.82);
     }
 
-    n = normalize(n + vec3f((cragG - 0.5) * 0.32, (pineNeedle - 0.5) * 0.20, (rockF - 0.5) * 0.28));
-    let ndl = sat(dot(n, sunDir));
-    let amb = mix(vec3f(0.075, 0.105, 0.165), vec3f(0.20, 0.20, 0.26), sat(n.y * 0.5 + 0.5));
-    let sunLit = vec3f(1.10, 0.55, 0.38) * ndl * ag * smoothstep(-1.0, 9.5, p.y);
-    return albedo * (amb + sunLit);
+    // 3D raymarched distant Dolomite limestone peaks (reads prebaked gorgeTex.w via dolomiteHeight).
+    if (fwdComp > 0.25 && rd.y > -0.04 && rd.y < 0.30) {
+        // Samples on the same bearing follow a common horizontal line,
+        // independent of elevation. Only the first crossing needs refinement.
+        var rayUV: vec2f = normalize(vec2f(rightComp,fwdComp));
+        var slope: f32 = rd.y/max(length(rd.xz),0.001);
+        var hitD: f32 = -1.0;
+        var eyeY: f32 = eye.y;
+        var localOrigin: vec2f = eye.xz-vec2f(30.0,-14.0);
+        var origin: vec2f = vec2f(dot(localOrigin,vRight),dot(localOrigin,vFwd));
+        for (var k: i32 = 0; k < 80; k++) {
+            var d: f32 = 114.0+f32(k)*2.0;
+            if (eyeY+slope*d < dolomiteHeight(origin+rayUV*d)) {
+                var lo: f32 = d-2.0;
+                var hi: f32 = d;
+                for (var b: i32 = 0; b < 5; b++) {
+                    var mid: f32 = 0.5*(lo+hi);
+                    if (eyeY+slope*mid < dolomiteHeight(origin+rayUV*mid)) { hi = mid; } else { lo = mid; }
+                }
+                hitD = hi;
+                break;
+            }
+        }
+        if (hitD > 0.0) {
+            var hp: vec2f = origin+rayUV*hitD;
+            var hy: f32 = eyeY + slope * hitD;
+            var ep: f32 = 0.63;
+            var hL: f32 = dolomiteHeight(hp - vec2f(ep, 0.0));
+            var hR: f32 = dolomiteHeight(hp + vec2f(ep, 0.0));
+            var hD: f32 = dolomiteHeight(hp - vec2f(0.0, ep));
+            var hU: f32 = dolomiteHeight(hp + vec2f(0.0, ep));
+            var n: vec3f = normalize(vec3f(hL - hR, 2.0 * ep, hD - hU));
+
+            // Sharp fractured limestone strata, vertical rock cleavage, and diagonal scree chutes.
+            var strata: f32 = noise2(vec2f(hp.x * 0.28 + hp.y * 0.10, hy * 0.55));
+            var fineCrag: f32 = ridgeFbm4(vec2f(hp.x * 0.16 + hp.y * 0.04, hy * 0.22));
+            var fissure: f32 = 1.0 - smoothstep(0.02, 0.14, abs(noise2(vec2f(hp.x * 0.42 + fineCrag * 1.4, hy * 0.18)) - 0.5));
+            n = normalize(n + vec3f((strata - 0.5) * 0.34, (fineCrag - 0.5) * 0.18, (strata - 0.5) * 0.26));
+
+            // Low sunset light from left-back rakes warm coral-orange alpenglow across jagged upper limestone crests.
+            var sunAlpine: vec3f = normalize(vec3f(-0.74, 0.22, -0.63));
+            var ndl: f32 = sat(dot(n, sunAlpine));
+            var sunFacet: f32 = smoothstep(0.22, 0.80, ndl);
+            var summitBand: f32 = smoothstep(22.0, 42.0, hy);
+
+            // Ragged narrow snow couloirs & high saddle drifts ONLY (no uniform snow on sunlit rock).
+            var concavity: f32 = sat((0.25 * (hL + hR + hD + hU) - hy) * 0.42);
+            var couloirNoise: f32 = ridgeFbm4(vec2f(hp.x * 0.24 + 3.1, hp.y * 0.12 - hy * 0.08));
+            var snowDrift: f32 = smoothstep(0.23, 0.58, n.y + 0.54 * concavity + 0.22 * (couloirNoise - 0.45));
+            var steepCutoff: f32 = smoothstep(0.08, 0.32, n.y);
+            var snowMask: f32 = sat(snowDrift * steepCutoff * smoothstep(20.0, 36.0, hy) * (1.0 - 0.65 * fissure));
+            var screeStreak: f32 = smoothstep(0.58, 0.88, strata) * (1.0 - smoothstep(18.0, 32.0, hy)) * smoothstep(0.34, 0.68, n.y);
+
+            // Rich dark-slate fractured limestone base with saturated warm peach-coral alpenglow (never blown white).
+            var limestoneShade: vec3f = vec3f(0.058, 0.074, 0.132);
+            var limestoneMid: vec3f = vec3f(0.195, 0.180, 0.200);
+            var rockAlb: vec3f = mix(limestoneShade, limestoneMid, 0.28 + 0.72 * sunFacet);
+            rockAlb *= (0.72 + 0.38 * fineCrag) * (1.0 - 0.38 * fissure);
+            rockAlb = mix(rockAlb, vec3f(0.28, 0.27, 0.29), screeStreak * 0.42);
+
+            var snowShade: vec3f = vec3f(0.42, 0.48, 0.62);
+            var snowWarm: vec3f = vec3f(0.76, 0.56, 0.50);
+            var snowCol: vec3f = mix(snowShade, snowWarm, sunFacet * (0.45 + 0.55 * summitBand));
+
+            var ambPeak: vec3f = mix(vec3f(0.22, 0.26, 0.42), vec3f(0.36, 0.33, 0.46), sat(n.y * 0.5 + 0.5));
+            // Saturated coral-peach-amber alpenglow strictly on sun-facing upper facets.
+            var alpenLight: vec3f = vec3f(1.58, 0.46, 0.19) * ag * sunFacet * (0.22 + 0.96 * summitBand);
+            var rockShaded: vec3f = rockAlb * (ambPeak + alpenLight) + vec3f(0.32, 0.095, 0.042) * sunFacet * summitBand * ag * 0.55;
+            var peakCol: vec3f = mix(rockShaded, snowCol, snowMask * 0.82);
+
+            // Real depth aerial perspective separating closer left massif from further sunlit right spire.
+            var farHaze: f32 = sat((hitD - 114.0) / 168.0);
+            var hazeTint: vec3f = mix(vec3f(0.20, 0.24, 0.37), vec3f(0.40, 0.32, 0.42), 0.35 + 0.45 * smoothstep(0.02, 0.20, rd.y));
+            var lowMist: f32 = (1.0 - smoothstep(9.0, 25.0, hy)) * (0.42 + 0.34 * mAmt);
+            peakCol = mix(peakCol, hazeTint, sat(farHaze * 0.44 + lowMist * 0.62));
+            sky = peakCol;
+        }
+    }
+
+    // 4 interlocking hilly dark-forested alpine V-valley ridges descending all the way down to rd.y = -0.28
+    // so lush wooded canyon slopes completely replace any flat void behind the viaduct arches.
+
+    // Hillside (farthest distant right-and-center forested valley wall tucked below the Dolomite spires).
+    var hill1: f32 = 0.018 * sin(az * 5.2 + 0.9) + 0.014 * (fbm4(vec2f(az * 3.8 + 1.4, 2.1)) - 0.5);
+    var sp1: f32 = spruceRidgeProfile(az, 86.0, 3.1);
+    var ridge1: f32 = 0.022 + hill1 + 0.135 * smoothstep(-0.04, 0.56, az) + 0.095 * (1.0 - smoothstep(-0.62, -0.06, az));
+    ridge1 += (0.008 + 0.012 * sp1) * (0.65 + 0.35 * sat(uniforms.pines));
+    if (rd.y < ridge1) {
+        var col1: vec3f = shadeForestedSpur(az, rd.y, ridge1, 0.88, vec2f(84.0, 105.0), 3.1, pAmt, ag, mAmt, t);
+        sky = mix(sky, col1, 1.0 - smoothstep(ridge1 - 0.0022, ridge1, rd.y));
+    }
+
+    // Delicate silver-blue valley mist ribbon curving inside the distant alpine V-valley fold.
+    var mistY1: f32 = 0.002 + 0.012 * sin(az * 6.0 - 0.4);
+    var vMist1: f32 = exp(-sq((az - 0.02) * 3.8)) * exp(-sq((rd.y - mistY1) / (0.022 + 0.016 * mAmt)));
+    var wisp1: f32 = fbm4(vec2f(az * 13.0 + 0.20 * sin(t), rd.y * 36.0 - 0.12 * cos(t)));
+    sky = mix(sky, vec3f(0.34, 0.40, 0.52), sat(vMist1 * smoothstep(0.28, 0.76, wisp1) * (0.40 + 0.45 * mAmt)));
+
+    // Hillside (mid-left rolling forested mountain ridge sloping organically down-right behind the left arches,
+    // kept low enough that the grand left Dolomite massif rises boldly above the treeline!).
+    var hill2: f32 = 0.022 * sin(az * 4.4 - 0.7) + 0.018 * (fbm4(vec2f(az * 4.2 + 6.3, 4.7)) - 0.5);
+    var sp2: f32 = spruceRidgeProfile(az, 68.0, 7.7);
+    var ridge2: f32 = -0.018 + hill2 + 0.165 * (1.0 - smoothstep(-0.68, 0.08, az));
+    ridge2 += (0.010 + 0.015 * sp2) * (0.65 + 0.35 * sat(uniforms.pines));
+    if (rd.y < ridge2) {
+        var col2: vec3f = shadeForestedSpur(az, rd.y, ridge2, 0.56, vec2f(66.0, 88.0), 7.7, pAmt, ag, mAmt, t);
+        sky = mix(sky, col2*0.78, 1.0 - smoothstep(ridge2 - 0.0020, ridge2, rd.y));
+    }
+
+    // Hillside (interlocking mid-right forested mountain flank descending down-left into the valley crease).
+    var hill3: f32 = 0.019 * sin(az * 5.0 + 1.8) + 0.015 * (fbm4(vec2f(az * 4.8 + 11.2, 8.3)) - 0.5);
+    var sp3: f32 = spruceRidgeProfile(az, 62.0, 12.4);
+    var ridge3: f32 = -0.048 + hill3 + 0.205 * smoothstep(-0.08, 0.58, az);
+    ridge3 += (0.011 + 0.016 * sp3) * (0.65 + 0.35 * sat(uniforms.pines));
+    if (rd.y < ridge3) {
+        var col3: vec3f = shadeForestedSpur(az, rd.y, ridge3, 0.38, vec2f(58.0, 78.0), 12.4, pAmt, ag, mAmt, t);
+        sky = mix(sky, col3, 1.0 - smoothstep(ridge3 - 0.0020, ridge3, rd.y));
+    }
+
+    // Second drifting valley mist streamer tucked lower between Spur 2 and Spur 3 right above the gorge river.
+    var mistY2: f32 = -0.048 + 0.014 * sin(az * 5.2 + 0.8);
+    var vMist2: f32 = exp(-sq((az + 0.03) * 3.1)) * exp(-sq((rd.y - mistY2) / (0.026 + 0.018 * mAmt)));
+    var wisp2: f32 = fbm4(vec2f(az * 11.0 - 0.16 * sin(t), rd.y * 30.0 + 0.10 * cos(t) + 3.4));
+    sky = mix(sky, vec3f(0.28, 0.34, 0.45), sat(vMist2 * smoothstep(0.30, 0.78, wisp2) * (0.35 + 0.44 * mAmt)));
+
+    // Lower forested spur seen through the arches.
+    var hill4: f32 = 0.016 * sin(az * 6.4 - 1.2) + 0.014 * (fbm4(vec2f(az * 5.6 + 19.5, 13.1)) - 0.5);
+    var sp4: f32 = spruceRidgeProfile(az, 54.0, 19.3);
+    var ridge4: f32 = -0.082 + hill4 + 0.095 * (1.0 - smoothstep(-0.65, -0.05, az)) + 0.075 * smoothstep(0.05, 0.52, az);
+    ridge4 += (0.011 + 0.016 * sp4) * (0.65 + 0.35 * sat(uniforms.pines));
+    if (rd.y < ridge4) {
+        var col4: vec3f = shadeForestedSpur(az, rd.y, ridge4, 0.18, vec2f(48.0, 68.0), 19.3, pAmt, ag, mAmt, t);
+        // Darken deep valley bottom organically toward the misty river canyon floor without washing into flat grey.
+        var deepShade: f32 = mix(0.68, 1.0, smoothstep(-0.26, -0.06, rd.y));
+        sky = mix(sky, col4 * deepShade, 1.0 - smoothstep(ridge4 - 0.0020, ridge4, rd.y));
+    }
+
+    return sky*vec3f(0.62,0.71,0.78);
 }
 
-fn applyAlpineFog(col : vec3f, depth : f32, ray : vec3f, mAmt : f32, ag : f32) -> vec3f {
-    if (depth >= 58.0) { return col; }
-    let fog = 1.0 - exp(-max(0.0, depth - 9.0) * (0.015 + 0.022 * mAmt));
-    let farFade = smoothstep(38.0, 56.0, depth);
-    let fogCol = mix(vec3f(0.14, 0.17, 0.26), vec3f(0.46, 0.34, 0.38) * (0.65 + 0.35 * ag), sat(ray.y * 1.4 + 0.30));
-    return mix(col, fogCol, sat(max(fog * 0.72, farFade)));
-}
-
-fn gorgeLeftBaseY(tx : f32, pzLin : f32) -> f32 {
-    let vx = viaductX(pzLin);
-    let dx = tx - (vx - 0.65);
-    return -3.4 + smoothstep(2.4, 15.0, max(0.0, -dx)) * 12.5;
-}
-
-fn compositeSlopeSpruces(eye : vec3f, ray : vec3f, bgCol : vec3f, depth : f32, zScroll : f32, sunDir : vec3f) -> vec3f {
-    let pAmt = 0.55 + 0.85 * sat(uniforms.pines);
-    let mAmt = sat(uniforms.mist);
-    let ag = 0.45 + 0.85 * sat(uniforms.alpenglow);
-    if (ray.z <= 0.10) { return bgCol; }
-
-    var accCol = vec3f(0.0);
-    var trans = 1.0;
-    let sStep = 3.0;
-    let k0 = floor((eye.z + zScroll) / sStep);
-    for (var k : i32 = 0; k < 8; k = k + 1) {
+// Evaluate one 3D drooping-whorl alpine spruce along chord [t0, t1] inside its bounding cylinder.
+// Returns vec4(premultipliedColor.rgb, opacity).
+fn evalSingleSpruce(eye: vec3f, ray: vec3f, t0: f32, t1: f32, basePos: vec3f, treeH: f32, treeR: f32, h1: f32, h2: f32, h3: f32, sunDir: vec3f, pAmt: f32, ag: f32, mAmt: f32) -> vec4f {
+    var acc: vec3f = vec3f(0.0);
+    var trans: f32 = 1.0;
+    var span: f32 = t1 - t0;
+    var dt: f32 = span * 0.25;
+    for (var s: i32 = 0; s < 4; s++) {
         if (trans < 0.04) { break; }
-        let idx = k0 + f32(k);
-        let sMod = wrapMod(idx, 8.0);
-        let zJit = (hash21(vec2f(sMod * 5.7, 13.1)) - 0.5) * 1.25;
-        let sz = (idx + 0.5) * sStep + zJit - zScroll;
-        let st = (sz - eye.z) / ray.z;
-        if (st <= 2.4 || st >= depth || st > 30.0) { continue; }
-        let sp = eye + ray * st;
-        if (sp.y > 16.5 || sp.y < -4.2) { continue; }
-        let vx = viaductX(sz + zScroll);
-        if (sp.x > vx - 2.35 || sp.x < vx - 15.5) { continue; }
+        var ts: f32 = t0 + (f32(s) + 0.5) * dt;
+        var sp: vec3f = eye + ray * ts;
+        var ly: f32 = sp.y - basePos.y;
+        if (ly < -0.2 || ly > treeH) { continue; }
+        var u: f32 = sat(ly / treeH);
+        var relXZ: vec2f = sp.xz - basePos.xz;
+        var r: f32 = length(relXZ);
 
-        let cellW = 1.65;
-        let cellX = floor((sp.x + 0.65 * sin(sMod * 2.1)) / cellW);
-        let h1 = hash21(vec2f(cellX * 7.3 + 2.1, sMod * 11.7 + 4.3));
-        if (h1 < 0.22) { continue; }
-        let h2 = hash21(vec2f(cellX * 13.1 + 5.7, sMod * 3.9 + 19.1));
-        let h3 = hash21(vec2f(cellX * 3.7 + 17.3, sMod * 17.1 + 8.9));
+        // Tapered dark trunk core subtly visible near the lower skirt and through outer bough gaps.
+        var trunkR: f32 = 0.095 * (1.0 - 0.72 * u) * (0.75 + 0.35 * h3);
+        var trunkHit: f32 = (1.0 - smoothstep(trunkR * 0.7, trunkR * 1.25, r)) * (1.0 - smoothstep(0.32, 0.75, u));
 
-        let treeX = (cellX + 0.5 + (h2 - 0.5) * 0.62) * cellW - 0.65 * sin(sMod * 2.1);
-        if (treeX > vx - 2.85) { continue; }
-        let lx = sp.x - treeX;
-        let treeH = 3.25 + 2.85 * h3;
-        let halfBase = (0.68 + 0.40 * h1) * (0.72 + 0.28 * h3);
-        if (abs(lx) > halfBase * 1.28) { continue; }
+        // Multi-tiered drooping spruce bough whorls with star-shaped azimuthal branch lobes.
+        var envR: f32 = treeR * pow(max(0.0, 1.0 - u), 0.74) * (0.48 + 0.52 * smoothstep(0.0, 0.13, u));
+        var wFreq: f32 = 2.25 + 1.05 * h2;
+        var wp: f32 = (ly + 0.42 * r) * wFreq + h1 * 6.0;
+        var wFrac: f32 = fract(wp);
+        var wTierId: f32 = floor(wp);
+        var tierSkirt: f32 = 0.75 + 0.35 * pow(max(0.0, 1.0 - wFrac), 0.72);
 
-        let groundY = gorgeLeftBaseY(treeX, sz + zScroll) - 0.95;
-        let ly = sp.y - groundY;
-        if (ly < 0.0 || ly > treeH) { continue; }
+        var ang: f32 = atan2(relXZ.y, relXZ.x + 1e-6);
+        var lobes: f32 = 5.0 + floor(h3 * 2.99);
+        var branchLobe: f32 = 0.81 + 0.22 * cos(ang * lobes + wTierId * 2.399 + h1 * 6.283);
 
-        let u = sat(ly / treeH);
-        let tierPhase = ly * (2.4 + 1.1 * h2) + h1 * 6.0;
-        let boughTier = 0.64 + 0.42 * fract(tierPhase) * (1.0 - 0.30 * u);
-        let needleJit = (noise2(vec2f(sp.x * 8.5 + sMod * 3.1, sp.y * 7.5)) - 0.5) * 0.32;
-        let crownHalf = halfBase * pow(max(0.0, 1.0 - u), 0.76) * boughTier + needleJit * (1.0 - u * 0.7);
-        let edge = (1.0 - smoothstep(crownHalf - 0.14, crownHalf + 0.03, abs(lx))) * smoothstep(0.0, 0.14, u);
-        let trunk = (1.0 - smoothstep(0.06, 0.11, abs(lx))) * (1.0 - smoothstep(0.18, 0.36, u));
-        var alpha = sat(max(edge, trunk));
-        if (alpha < 0.02) { continue; }
+        // Organic 3D needle-cluster breakup carving jagged branch tips and tiny sky gaps.
+        var needle: f32 = noise2(vec2f(ang * 3.6 + ly * 2.4 + h2 * 13.7, r * 4.8 + ly * 2.9 + h1 * 9.1));
+        var fineN: f32 = noise2(vec2f(sp.x * 5.2 + sp.z * 3.7, sp.y * 6.1 + h3 * 7.0));
+        var boughR: f32 = envR * tierSkirt * branchLobe + (needle - 0.46) * 0.28 * treeR * (1.0 - 0.55 * u);
+        var radialFrac: f32 = r / max(0.08, boughR);
+        var crownMask: f32 = (1.0 - smoothstep(boughR - 0.22, boughR + 0.08, r)) * smoothstep(0.02, 0.10, u);
+        var gapMask: f32 = smoothstep(0.20, 0.64, needle * 0.62 + fineN * 0.38 + 0.46 * (1.0 - sat(radialFrac)));
+        var foliage: f32 = crownMask * gapMask;
 
-        let rangeFade = smoothstep(2.6, 5.2, st) * (1.0 - smoothstep(22.0, 29.5, st));
-        alpha *= rangeFade;
+        var stepAlpha: f32 = sat(max(foliage * 0.86, trunkHit * 0.94));
+        if (stepAlpha < 0.02) { continue; }
 
-        let needleTex = noise2(vec2f(sp.x * 14.0 + sMod * 5.0, sp.y * 12.0));
-        let sideSun = smoothstep(-0.6, 0.75, -lx / max(0.12, crownHalf) * 0.7 + u * 0.55);
-        let deepPine = vec3f(0.009, 0.025, 0.017) * pAmt;
-        let litPine = vec3f(0.042, 0.088, 0.040) * pAmt;
-        var sCol = mix(deepPine, litPine, sat(needleTex * 0.55 + sideSun * 0.45));
-        sCol *= mix(0.55, 1.15, smoothstep(0.05, 0.78, u));
-        sCol += vec3f(0.20, 0.095, 0.062) * ag * smoothstep(0.45, 0.98, u) * sideSun * 0.45;
-        if (trunk > edge) {
-            sCol = vec3f(0.036, 0.028, 0.022);
+        // Volumetric 3D bough shading: deep dark interior AO, alpine spruce/larch species tint, dusk + alpenglow rim.
+        var dirXZ: vec2f = relXZ / max(0.05, r);
+        var bn: vec3f = normalize(vec3f(dirXZ.x * 0.78, 0.48 + 0.40 * (1.0 - wFrac), dirXZ.y * 0.78));
+        var outer: f32 = sat(radialFrac * 0.85 + u * 0.32);
+        var coreAO: f32 = mix(0.22, 1.0, smoothstep(0.15, 0.92, outer));
+        var ndl: f32 = sat(dot(bn, sunDir));
+        var skyFill: f32 = 0.30 + 0.70 * sat(bn.y * 0.55 + 0.45);
+
+        // Varied conifer palette: deep blue-black Norway spruce, rich emerald pine, subtle olive-larch highlights.
+        var deepSpruce: vec3f = mix(vec3f(0.008, 0.022, 0.016), vec3f(0.012, 0.028, 0.014), h3) * pAmt;
+        var tipSpruce: vec3f = mix(vec3f(0.036, 0.074, 0.036), vec3f(0.068, 0.102, 0.042), h2) * pAmt;
+        var leafAlb: vec3f = mix(deepSpruce, tipSpruce, sat(0.45 * outer + 0.35 * fineN + 0.20 * u));
+
+        var sCol: vec3f = leafAlb * coreAO * (
+            vec3f(0.32, 0.42, 0.56) * skyFill +
+            vec3f(1.15, 0.62, 0.44) * ndl * (0.45 + 0.55 * ag) * smoothstep(-1.0, 14.0, sp.y)
+        );
+        // Subtle rosy coral alpenglow grazing high cliff-top and ridge-crest spruce boughs.
+        var highCrown: f32 = smoothstep(10.0, 23.0, sp.y) * smoothstep(0.38, 0.96, u);
+        sCol += vec3f(0.078, 0.040, 0.024) * ag * highCrown * (0.35 + 0.65 * ndl) * coreAO;
+
+        if (trunkHit > foliage) {
+            sCol = vec3f(0.034, 0.026, 0.020) * (0.35 + 0.65 * skyFill);
         }
-        sCol = applyAlpineFog(sCol, st, ray, mAmt, ag);
-        accCol += sCol * alpha * trans;
-        trans *= (1.0 - alpha);
+        sCol = applyAlpineFog(sCol, ts, ray, mAmt, ag);
+        acc += sCol * stepAlpha * trans;
+        trans *= (1.0 - stepAlpha);
     }
-    return accCol + bgCol * trans;
+    return vec4f(acc, 1.0 - trans);
 }
 
-fn applyAlpineAtmosphere(eye : vec3f, ray : vec3f, col : vec3f, depth : f32, zScroll : f32, t : f32) -> vec3f {
-    let mAmt = sat(uniforms.mist);
-    let lBoost = sat(uniforms.lamps);
-    let ag = 0.45 + 0.85 * sat(uniforms.alpenglow);
-
-    var outCol = col;
-
-    if (mAmt > 0.02 && ray.z > 0.12) {
-        var mistAcc = vec3f(0.0);
-        let mStep = 6.0;
-        let k0 = floor((eye.z + zScroll) / mStep);
-        for (var k : i32 = 0; k < 6; k = k + 1) {
-            let idx = k0 + f32(k);
-            let mz = (idx + 0.5) * mStep - zScroll;
-            let mt = (mz - eye.z) / ray.z;
-            if (mt <= 2.5 || mt >= depth || mt > 40.0) { continue; }
-            let rangeFade = smoothstep(3.0, 8.5, mt) * (1.0 - smoothstep(28.0, 39.0, mt));
-            let mp = eye + ray * mt;
-            if (mp.y < -3.0 || mp.y > 7.2) { continue; }
-            let vx = viaductX(mz + zScroll);
-            let band = exp(-sq((mp.y - 2.2) * 0.36)) * exp(-sq((mp.x - (vx - 0.5)) * 0.16));
-            let wisp = fbm4(vec2f(mp.x * 0.24 + 0.28 * sin(t), mp.y * 0.38 - 0.18 * cos(t) + wrapMod(idx, 4.0) * 1.9));
-            mistAcc += vec3f(0.42, 0.46, 0.56) * band * smoothstep(0.32, 0.78, wisp) * rangeFade * 0.18;
+// Traverse the support cells front to back. Sample branch structure only
+// along the portion of the ray inside the tapered crown.
+fn compositeConifers(eye: vec3f, ray: vec3f, bgCol: vec3f, depth: f32, sunDir: vec3f) -> vec4f {
+    var pAmt: f32 = 0.55+0.85*sat(uniforms.pines);
+    var ag: f32 = 0.45+0.85*sat(uniforms.alpenglow);
+    var cellSize: f32 = 1.86;
+    var farT: f32 = min(64.0,depth);
+    var tCur: f32 = max(1.0,min((eye.x-18.2)/max(-ray.x,0.01),(eye.y-10.5)/max(-ray.y,0.01)));
+    tCur = min(tCur,(eye.z+24.0)/max(-ray.z,0.01));
+    tCur = min(tCur,(-6.0-eye.z)/max(ray.z,0.01));
+    var invA: f32 = 1.0/max(0.00001,dot(ray.xz,ray.xz));
+    var cell: vec2f = floor((eye.xz+ray.xz*tCur)/cellSize);
+    var stepDir: vec2f = 2.0*step(vec2f(0.0),ray.xz)-vec2f(1.0);
+    var absDir: vec2f = max(abs(ray.xz),vec2f(1e-5));
+    var tDelta: vec2f = vec2f(cellSize)/absDir;
+    var nextBound: vec2f = (cell+max(stepDir,vec2f(0.0)))*cellSize;
+    var tMax: vec2f = (nextBound-eye.xz)/(absDir*stepDir);
+    var trans: f32 = 1.0;
+    var opticalDepth: f32 = 0.0;
+    var col: vec3f = vec3f(0.0);
+    for (var i: i32 = 0; i < 51; i++) {
+        if (trans < 0.035 || tCur >= farT) { break; }
+        var y: f32 = eye.y+ray.y*tCur;
+        if (y > 33.0 || y < -5.1) { break; }
+        var id: vec2i = vec2i(cell)+vec2i(36,24);
+        if (id.x < 0 || id.x >= 56 || id.y < 0 || id.y >= 48) { break; }
+        var root: vec4f = textureLoad(standTex,id,0);
+        if (root.w>0.0 && y < root.z+root.w+2.7*abs(ray.y) && y>root.z-0.31-2.7*abs(ray.y)) {
+            var axis: vec2f = root.xy-eye.xz;
+            var mid: f32 = dot(axis,ray.xz)*invA;
+            var perp: vec2f = axis-mid*ray.xz;
+            var hitY: f32 = eye.y+ray.y*mid-root.z;
+            var margin: vec2f = abs(root.xy-(cell+vec2f(0.5))*cellSize);
+            var radius: f32 = min(0.92-max(margin.x,margin.y),0.226*root.w);
+            var disc: f32 = sq(radius)-dot(perp,perp);
+            if (disc>0.0 && hitY<root.w+radius*sqrt(invA)*abs(ray.y) && hitY> -radius*sqrt(invA)*abs(ray.y)) {
+                var halfChord: f32 = sqrt(disc*invA);
+                var lo: f32 = mid-halfChord;
+                var hi: f32 = min(farT,mid+halfChord);
+                if (lo<hi) {
+                    var a: f32 = hash21(cell+vec2f(4.21,1.67));
+                    var b: f32 = hash21(cell.yx+vec2f(1.92,13.0));
+                    var c: f32 = fract(9.14*a+3.2*b);
+                    var tree: vec4f = evalSingleSpruce(eye,ray,lo,hi,vec3f(root.x,root.z,root.y),root.w,radius,a,b,c,sunDir,pAmt,ag,uniforms.mist);
+                    col += tree.rgb*trans;
+                    opticalDepth += mid*tree.a*trans;
+                    trans *= 1.0-tree.a;
+                }
+            }
         }
-        outCol += mistAcc * mAmt;
-    }
-
-    if (lBoost > 0.02 && ray.z > 0.12) {
-        var glowAcc = vec3f(0.0);
-        let k0 = floor((eye.z + zScroll) / BAY_Z);
-        for (var k : i32 = 0; k < 7; k = k + 1) {
-            let idx = k0 + f32(k);
-            let lz = (idx + 0.5) * BAY_Z - zScroll;
-            let lt = (lz - eye.z) / ray.z;
-            if (lt <= 1.2 || lt >= depth + 0.4 || lt > 42.0) { continue; }
-            let vx = viaductX(lz + zScroll);
-            let lp = vec3f(vx - 1.02, 10.18, lz);
-            let toP = lp - eye;
-            let proj = dot(toP, ray);
-            if (proj <= 0.5 || proj >= depth + 0.25) { continue; }
-            let dPerp = length(toP - ray * proj);
-            let rangeFade = smoothstep(1.5, 4.0, proj) * (1.0 - smoothstep(30.0, 41.0, proj));
-            let core = exp(-dPerp * dPerp * 110.0) * 2.2 + exp(-dPerp * dPerp * 12.0) * 0.38;
-            let idMod = wrapMod(idx, 4.0);
-            let lCol = select(vec3f(2.35, 1.38, 0.42), vec3f(2.15, 0.42, 0.16), idMod < 0.5);
-            glowAcc += lCol * core * rangeFade * lBoost;
+        if (tMax.x < tMax.y) {
+            tCur = tMax.x;
+            tMax.x += tDelta.x;
+            cell.x += stepDir.x;
+        } else {
+            tCur = tMax.y;
+            tMax.y += tDelta.y;
+            cell.y += stepDir.y;
         }
-        outCol += glowAcc;
     }
-    return outCol;
+    return vec4f(col+trans*bgCol,opticalDepth+trans*depth);
 }
+fn renderPass(uv: vec2f) -> vec3f {
+    var res: vec2f = max(uniforms.resolution,vec2f(1.0));
+    var film: vec2f = (uv-vec2f(0.5))*res/min(res.y,res.x*1.24);
+    var t: f32 = uniforms.time*TAU;
+    var phase: f32 = fract(uniforms.travel)*TAU-2.19911486;
+    var swing: f32 = sin(phase);
+    var boom: f32 = cos(phase);
+    var eye: vec3f = vec3f(28.8+3.6*boom+(uniforms.drift-0.5)*4.0,14.2+1.45*sin(phase+0.45)+(uniforms.altitude-0.5)*4.6,-14.0+5.2*swing);
+    var targetPoint: vec3f = vec3f(2.5,11.55+0.88*swing,0.88+1.35*swing);
+    var fwd: vec3f = normalize(targetPoint-eye);
+    var right: vec3f = normalize(cross(vec3f(0.0,1.0,0.0),fwd));
+    var up: vec3f = cross(fwd,right);
+    var ray: vec3f = normalize(fwd*1.14+right*film.x+up*film.y);
+    var sunDir: vec3f = normalize(vec3f(0.29,0.29,-0.92));
+    var bestT: f32 = 84.0;
+    var material: f32 = 0.0;
+    var entry: f32 = max(0.2,(eye.x-9.75)/max(0.01,-ray.x));
+    var exitT: f32 = (eye.x+0.12)/max(0.01,-ray.x);
+    var d: f32 = entry;
+    if (ray.x < -0.10 && (ray.y < 0.0 || eye.y+ray.y*entry<12.6)) {
+        for (var i: i32 = 0; i < 62; i++) {
+            if (d > min(65.0,exitT)) { break; }
+            var p: vec3f = eye+ray*d;
+            var hit: vec2f = bridge(p);
+            if (hit.x < 0.00047*d) {
+                bestT = d;
+                material = hit.y;
+                break;
+            }
+            d += max(0.014,hit.x*0.77);
+        }
+    }
+    var gT: f32 = traceGorge(eye,ray,bestT);
+    var col: vec3f = vec3f(0.0);
+    if (gT < bestT) {
+        bestT = gT;
+        col = shadeGorge(eye+ray*gT,ray,sunDir);
+    } else if (material > 0.0) {
+        var p: vec3f = eye+ray*bestT;
+        var v: vec3f = vec3f(0.017,0.0,0.0);
+        var n: vec3f = normalize(vec3f(bridge(p+v).x-bridge(p-v).x,
+                                bridge(p+v.yxz).x-bridge(p-v.yxz).x,
+                                bridge(p+v.yzx).x-bridge(p-v.yzx).x)+vec3f(1e-6));
+        col = shadeViaduct(p,n,material,ray,sunDir);
+    } else {
+        col = evalAlpenglowSky(ray,t,eye);
+    }
+    if (ray.y < -0.10) {
+        var waterT: f32 = (-3.58-eye.y)/ray.y;
+        var wp: vec3f = eye+ray*waterT;
+        var bank: f32 = abs(wp.z-3.0*sin(0.14*wp.x+0.8));
+        if (waterT<bestT && bank<3.8) {
+            var curl: f32 = noise2(vec2f(wp.x*3.8+0.15*sin(t),wp.z*11.0+0.19*cos(t)));
+            var foam: f32 = smoothstep(0.52,0.91,curl)*smoothstep(0.5,1.82,bank);
+            var shade: f32 = smoothstep(1.1,4.2,abs(wp.x-viaductX(wp.z)));
+            col = (0.41+0.59*shade)*mix(vec3f(0.008,0.026,0.035),vec3f(0.068,0.12,0.16),0.34*curl+0.47*foam);
+            bestT = waterT;
+        }
+    }
+    if (bestT < 84.0) { col = applyAlpineFog(col,bestT,ray,uniforms.mist,0.45+0.85*uniforms.alpenglow); }
+    for (var i: i32 = 0; i < 6; i++) {
+        var z: f32 = f32(i)*6.0-12.0;
+        var offset: vec3f = vec3f(viaductX(z)+1.015,10.45,z)-eye;
+        var l: f32 = dot(offset,ray);
+        if (l>bestT+0.20) { continue; }
+        var delta: vec3f = offset-l*ray;
+        var r2: f32 = dot(delta,delta);
+        var lampColor: vec3f = mix(vec3f(2.6,1.05,0.21),vec3f(2.8,0.11,0.02),step(4.5,f32(i)));
+        col += uniforms.lamps*lampColor*(exp(-r2*170.0)*1.85+exp(-r2*9.0)*0.062);
+    }
+    var covered: vec4f = compositeConifers(eye,ray,col,bestT,sunDir);
+    col = covered.rgb;
+    // Integrate valley mist along the visible ray, held low in the river
+    // trough. Use the canopy opacity to weight the path length.
+    if (uniforms.mist>0.01 && ray.y < -0.035) {
+        var start: f32 = (eye.y-9.0)/(-ray.y);
+        var endT: f32 = min(covered.w,(eye.y+2.0)/(-ray.y));
+        var dw: f32 = max(0.0,endT-start)/8.0;
+        var tau: f32 = 0.0;
+        for (var k: i32 = 0; k < 8; k++) {
+            if (dw < 0.001) { break; }
+            var p: vec3f = eye+ray*(start+(f32(k)+0.5)*dw);
+            var field: vec2f = vec2f(0.142*p.x+0.085*p.z,0.45*p.y-0.035*p.z);
+            var air: f32 = noise2(field+vec2f(sin(t),0.43*cos(t)));
+            var eddy: f32 = noise2(field*2.64+vec2f(air+0.8*cos(t),air+0.30*sin(t)));
+            var fall: f32 = exp(-sq((p.y-2.5-2.0*air)*0.54)-sq((p.z-1.5)*0.12));
+            tau += fall*smoothstep(0.31,0.75,air*0.55+0.45*eddy)*(1.0-smoothstep(9.0,24.0,p.x));
+        }
+        col = mix(col,vec3f(0.105,0.136,0.187),1.0-exp(-tau*dw*uniforms.mist*0.054));
+    }
+    return max(col,vec3f(0.0));
+}
+fn draw(uv: vec2f) -> vec4f { return vec4f(renderPass(uv),1.0); }
 
 @fragment
-fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
-    let res = max(uniforms.resolution, vec2f(1.0));
-    let uv = (vec2f(uvIn.x, 1.0 - uvIn.y) - vec2f(0.5)) * res / min(res.y, res.x * 1.24);
-    let t = uniforms.time * TAU;
-    let zScroll = fract(uniforms.travel) * PERIOD_Z;
-
-    let swayX = (sat(uniforms.drift) - 0.5) * 1.85 + 0.18 * sin(t);
-    let altY = 8.15 + (sat(uniforms.altitude) - 0.5) * 2.40 + 0.06 * cos(2.0 * t);
-    let eye = vec3f(viaductX(zScroll) - 7.1 + swayX, altY, 0.0);
-    let lookAt = vec3f(viaductX(zScroll + 16.0) - 1.55 + swayX * 0.20, 7.15 + (sat(uniforms.altitude) - 0.5) * 0.85, 18.0);
-    let fwd = normalize(lookAt - eye);
-    let right = normalize(cross(vec3f(0.0, 1.0, 0.0), fwd));
-    let up = cross(fwd, right);
-    let ray = normalize(fwd * 0.84 + right * uv.x + up * uv.y);
-
-    let sunDir = normalize(vec3f(-0.62, 0.34, 0.71));
-
-    var bestT = 60.0;
-    var col = evalAlpenglowSky(ray, t);
-
-    let gT = traceGorge(eye, ray, 58.0, zScroll);
-    if (gT < 58.0) {
-        bestT = gT;
-        col = shadeGorge(eye + ray * gT, ray, zScroll, sunDir);
-    }
-
-    var tm = 0.65;
-    let viaMax = min(bestT, 54.0);
-    for (var i : i32 = 0; i < 64; i = i + 1) {
-        if (tm >= viaMax) { break; }
-        let p = eye + ray * tm;
-        let resV = mapViaduct(p, zScroll);
-        if (resV.x < 0.012 + 0.0014 * tm) {
-            let e = 0.018;
-            let d0 = resV.x;
-            let n = normalize(vec3f(
-                mapViaduct(p + vec3f(e, 0.0, 0.0), zScroll).x - d0,
-                mapViaduct(p + vec3f(0.0, e, 0.0), zScroll).x - d0,
-                mapViaduct(p + vec3f(0.0, 0.0, e), zScroll).x - d0
-            ) + vec3f(1e-6));
-            bestT = tm;
-            col = shadeViaduct(p, n, resV.y, ray, zScroll, sunDir);
-            break;
-        }
-        tm += max(0.025, resV.x * 0.72);
-    }
-
-    let ag = 0.45 + 0.85 * sat(uniforms.alpenglow);
-    col = applyAlpineFog(col, bestT, ray, sat(uniforms.mist), ag);
-    col = compositeSlopeSpruces(eye, ray, col, bestT, zScroll, sunDir);
-    col = applyAlpineAtmosphere(eye, ray, col, bestT, zScroll, t);
-    return vec4f(max(col, vec3f(0.0)), 1.0);
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }
