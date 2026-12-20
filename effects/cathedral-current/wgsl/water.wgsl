@@ -16,16 +16,35 @@ struct Uniforms {
     focus: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var waveTex: texture_2d<f32>;
+@group(0) @binding(2) var fluxTex: texture_2d<f32>;
+
+fn waveLinear(uv: vec2f) -> vec4f {
+    var extent: vec2f = vec2f(textureDimensions(waveTex,0));
+    var p: vec2f = clamp(uv*extent-vec2f(0.5),vec2f(0.0),extent-vec2f(1.001));
+    var a: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var lo: vec4f = mix(textureLoad(waveTex,a,0),textureLoad(waveTex,a+vec2i(1,0),0),f.x);
+    var hi: vec4f = mix(textureLoad(waveTex,a+vec2i(0,1),0),textureLoad(waveTex,a+vec2i(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
+fn fluxLinear(uv: vec2f) -> vec4f {
+    var extent: vec2f = vec2f(textureDimensions(fluxTex,0));
+    var p: vec2f = clamp(uv*extent-vec2f(0.5),vec2f(0.0),extent-vec2f(1.001));
+    var a: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var lo: vec4f = mix(textureLoad(fluxTex,a,0),textureLoad(fluxTex,a+vec2i(1,0),0),f.x);
+    var hi: vec4f = mix(textureLoad(fluxTex,a+vec2i(0,1),0),textureLoad(fluxTex,a+vec2i(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
     h = (h ^ (h >> 16u))*2246822519u;
     h = (h ^ (h >> 13u))*3266489917u;
     return f32(h ^ (h >> 16u))*2.32830643654e-10;
-}
-
-fn spin(p: vec2f, a: f32) -> vec2f {
-    return vec2f(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y);
 }
 
 fn noise2(p: vec2f) -> f32 {
@@ -35,7 +54,6 @@ fn noise2(p: vec2f) -> f32 {
     return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
                mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
 }
-
 
 fn square(a: f32) -> f32 {
     return a*a;
@@ -49,16 +67,101 @@ fn eyeShift() -> vec2f {
     return vec2f(1.65*(uniforms.travel-0.5),0.58*(uniforms.altitude-0.5));
 }
 
-// Refraction patterns on the underside of the waves and their projected light.
-fn waveField(p: vec2f, t: f32) -> f32 {
-    var drift: vec2f = vec2f(0.45*sin(t),0.74*cos(t));
-    var w: f32 = noise2(p+drift);
-    w += 0.44*noise2(2.2*p+vec2f(0.0,w)-drift);
-    w += 0.18*noise2(5.8*p+vec2f(w)-0.7*drift);
-    return w;
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+
+// A single direction in air defines both Snell's window and the
+// underwater beam axis. The horizontal wave train repeats in world space.
+fn airSun() -> vec3f { return normalize(vec3f(0.53,0.623,1.0)); }
+fn subSun() -> vec3f { return -refract(-airSun(),vec3f(0.0,1.0,0.0),0.75); }
+fn slopeSun() -> vec2f { return subSun().xz/subSun().y; }
+fn seaUV(p: vec2f) -> vec2f {
+    return (fract(p/vec2f(6.0,9.0))*vec2f(384.0,576.0)+vec2f(1.0))/vec2f(386.0,578.0);
 }
 
-fn draw(pixel: vec2f) -> vec4f {
+fn waveAt(p: vec2f) -> vec4f { return waveLinear(seaUV(p)); }
+
+fn causticAt(p: vec2f, depth: f32) -> f32 {
+    var uv: vec2f = (fract(p/vec2f(6.0,9.0))*vec2f(240.0,360.0)+vec2f(1.0))/vec2f(242.0,362.0);
+    var flux: vec2f = fluxLinear(uv).xy;
+    return mix(flux.x,flux.y,smoothstep(1.29,3.227,depth));
+}
+
+// Search across the visible displacement interval before refining the
+// first crossing. A nearer crest can hide the underside of the next one.
+fn seaHit(eye: vec3f, ray: vec3f) -> f32 {
+    if (ray.y<0.035) { return 25.0; }
+    var nearD: f32 = (3.456-0.322-eye.y)/ray.y;
+    var farD: f32 = min(14.1,(3.456+0.322-eye.y)/ray.y);
+    if (nearD>farD) { return 25.0; }
+    var a: f32 = nearD;
+    var b: f32 = nearD;
+    var found: bool = false;
+    for (var j: i32 = 1; j<=18; j++) {
+        b = mix(nearD,farD,f32(j)/18.0);
+        var p: vec3f = eye+ray*b;
+        if (p.y>3.456+waveAt(p.xz).x) { found = true; break; }
+        a = b;
+    }
+    if (!found) { return 25.0; }
+    for (var j: i32 = 0; j<6; j++) {
+        var mid: f32 = (a+b)*0.5;
+        var p: vec3f = eye+ray*mid;
+        if (p.y>3.456+waveAt(p.xz).x) { b = mid; } else { a = mid; }
+    }
+    return 0.5*(a+b);
+}
+
+fn canopy(ray: vec3f, hit: vec3f) -> vec3f {
+    var swell: vec4f = waveAt(hit.xz);
+    var cap: vec4f = waveAt(3.0*hit.xz+vec2f(0.17,1.03));
+    var fine: vec4f = waveAt(8.0*hit.xz+vec2f(2.07,1.29));
+    var slope: vec2f = swell.yz+0.361*cap.yz+0.213*fine.yz;
+    var down: vec3f = normalize(vec3f(slope.x,-1.0,slope.y));
+    var reflection: vec3f = reflect(ray,down);
+    var sky: vec3f = refract(ray,down,1.3333333);
+    var incidence: f32 = sat(-dot(down,ray));
+    var c2: f32 = 1.0-1.77777778*(1.0-incidence*incidence);
+    var trans: f32 = smoothstep(0.0,0.045,c2)*(1.0-pow(1.0-sqrt(max(0.0,c2)),5.0));
+    var gleam: f32 = pow(sat(dot(airSun(),sky)),96.0);
+    var q: vec2f = hit.xz+2.29*reflection.xz+2.4*slopeSun();
+    var lace: f32 = causticAt(q,2.4);
+    var waveLight: f32 = 0.011+0.243*square(sat(0.87+reflection.y))*(0.3+0.61*lace);
+    var silver: f32 = bell((incidence-0.634)*24.8)*(0.31+2.46*cap.w);
+    var pool: f32 = bell((hit.x-1.43)*0.453)*bell((hit.z-2.79)*0.5);
+    var light: vec3f = vec3f(0.037,0.587,1.26)*waveLight+vec3f(0.151,0.793,1.18)*silver;
+    light = mix(light,vec3f(0.293,1.21,1.83)*(0.13+1.37*gleam+0.101*min(lace*lace,6.0)),trans);
+    var crest: f32 = bell(37.3*(incidence-0.691));
+    light += vec3f(0.57,1.39,1.56)*crest*(0.13+0.24*min(lace,2.9));
+    return (0.061+0.476*pool)*light;
+}
+
+// The bell and its grazing reflection both read this water buffer.
+// Project the lit filaments along the sun direction below the waves.
+fn curtains(eye: vec3f, ray: vec3f, top: f32) -> vec3f {
+    var origin: vec2f = eye.xz+(3.456-eye.y)*slopeSun();
+    var slope: vec2f = ray.xz-ray.y*slopeSun();
+    var tint: f32 = 0.0;
+    var sum: f32 = 0.0;
+    for (var j: i32 = 0; j<18; j++) {
+        var z: f32 = 1.231+f32(j)*0.267;
+        var d: f32 = (z-origin.y)/max(slope.y,0.001);
+        if (d>top || d>=9.5) { break; }
+        if (d<0.0) { continue; }
+        var q: vec2f = origin+d*slope;
+        var h: f32 = 3.456-eye.y-ray.y*d;
+        var lobe: f32 = bell((q.x-1.53)*0.62)*bell((q.y-2.83)*0.667);
+        var net: f32 = causticAt(q,2.13);
+        var scatter: f32 = exp(-0.17*d-0.94*abs(h))*smoothstep(0.0,0.61,top-d);
+        scatter *= smoothstep(0.14,1.33,d)*(1.0-smoothstep(7.0,9.5,d));
+        tint += lobe*scatter;
+        sum += lobe*scatter*smoothstep(0.61,4.22,net);
+    }
+    var phaseGain: f32 = 0.067+pow(sat(dot(ray,subSun())),5.0);
+    return 1.069*phaseGain*(vec3f(0.002,0.029,0.051)*tint+vec3f(0.151,0.57,0.91)*sum);
+}
+fn draw(uv: vec2f) -> vec4f {
+    var pixel: vec2f = uv*uniforms.resolution;
     var t: f32 = 6.2831853*fract(uniforms.time);
     var p: vec2f = centered(pixel);
     var cam: vec2f = eyeShift();
@@ -68,30 +171,17 @@ fn draw(pixel: vec2f) -> vec4f {
     var fog: f32 = noise2(3.7*p+0.14*cam+0.43*vec2f(cos(t),sin(t)));
     var c: vec3f = vec3f(0.0008,0.004,0.023)+vec3f(0.0015,0.03,0.105)*(0.43+fog)*smoothstep(-0.45,0.4,p.y);
     c += vec3f(0.014,0.31,0.53)*bright;
-    // Compress the upper field smoothly in portrait crops so both
-    // perspective projections stay below the water plane.
-    var elevation: f32 = min(p.y,0.5)+0.18*(1.0-exp(-max(0.0,p.y-0.5)/0.18));
-    var ray: f32 = (p.x-source.x)/(0.96-elevation);
-    var f: f32 = 0.0;
-    for (var i: i32 = 0; i<4; i++) {
-        var k: f32 = f32(i);
-        var q: vec2f = vec2f((ray+0.2*k+0.05*cam.x)*(4.6+3.1*k),k*4.5+0.38*sin(t+k));
-        var w: f32 = waveField(q,t);
-        f += square(max(0.0,w-0.45))+0.25*exp(-31.0*abs(w-0.83));
+
+    var eye: vec3f = vec3f(cam.x,1.698+cam.y,0.643*uniforms.approach);
+    var ray: vec3f = normalize(vec3f(p.x,p.y-0.023,0.68));
+    var top: f32 = seaHit(eye,ray);
+    if (p.y> -0.34) {
+        c += curtains(eye,ray,top)*smoothstep(-0.34,0.227,p.y);
     }
-    c += vec3f(0.058,0.64,0.87)*f*(0.094+1.84*bright)*smoothstep(-0.35,0.51,p.y);
-    var q: vec2f = vec2f(2.3*p.x,1.2)/(0.74-elevation)+0.23*cam;
-    var ripples: f32 = waveField(q*1.8,t);
-    var shine: f32 = 0.04+0.22*ripples+exp(-21.0*abs(ripples-0.69))+exp(-43.0*abs(ripples-1.08));
-    c += smoothstep(0.21,0.51,p.y)*vec3f(0.12,0.83,1.15)*shine*bright*7.0;
-    // Nested caustic folds sweep through the upper water. The same
-    // projection is sampled by the bell's grazing reflection.
-    if (p.y>0.085) {
-        var lens: f32 = ripples+0.21*sin(q.x*5.41+1.8*q.y+2.0*t)+0.094*cos(q.y*6.6-q.x*2.1+t);
-        var cell: f32 = min(abs(lens-0.64),abs(lens-0.99));
-        var line: f32 = exp(-24.0*cell)+0.35*exp(-8.0*cell);
-        var flash: f32 = square(smoothstep(0.085,0.48,p.y))*(0.29+bright*1.95);
-        c += vec3f(0.071,0.81,0.92)*flash*line;
+    if (top<14.1) {
+        var hit: vec3f = eye+ray*top;
+        var veil: f32 = smoothstep(0.26,0.598,p.y)*(1.0-smoothstep(6.6,14.1,top));
+        c += veil*canopy(ray,hit);
     }
     c *= 0.43+0.98*uniforms.sunlight;
     for (var i: i32 = 0; i<3; i++) {
@@ -111,4 +201,6 @@ fn draw(pixel: vec2f) -> vec4f {
 }
 
 @fragment
-fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f { return draw(pos.xy); }
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
+}
