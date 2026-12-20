@@ -52,33 +52,91 @@ vec2 turn(vec2 p, float a) {
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/12.0);
-    float j = floor(pixel.y)-g*12.0;
+    float g = floor(pixel.y/16.0);
+    float j = floor(pixel.y)-g*16.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
     float c = hashCell(vec2(g,j+45.0));
     float side = 1.0-4.0*fract(g*0.5);
     float key = a;
-
-    float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
+    // Bays of the viaduct in track coordinates, including their far flange.
+    float bay = (g-2.0)*8.0;
+    float x = bay;
+    float y = 4.21;
+    float z = 0.0;
     vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-
-    float z = 7.2+g*8.89;
-    yaw = 0.0;
-    center = vec3((1.0-2.0*j)*5.21,2.67,z);
-    extent = vec3(0.48,3.3,0.47);
-    if (j == 2.0) {
-        center = vec3(0.0,5.11,z);
-        extent = vec3(13.1,0.27,0.79);
-    } else if (j > 2.0) {
-        center = vec3((j-7.0)*5.3+(transit-0.5)*13.2*side,6.53,z);
-        extent = vec3(2.58,1.07,0.91);
-        key = 1.0+a;
+    vec3 extent = vec3(4.01,0.14,1.73);
+    float yaw = -0.844;
+    key = 0.1;
+    if (j == 1.0) {
+        y = 5.54;
+        extent = vec3(4.01,0.17,1.52);
+    } else if (j >= 2.0 && j < 10.0) {
+        float localX = j-1.5;
+        x += localX-4.0;
+        y = 4.88;
+        z = -1.58;
+        direction = vec3(0.571,0.89,0.642);
+        if (fract(localX*0.5) > 0.49) { direction.y = -0.89; }
+        extent = vec3(0.074,0.92,0.099);
+    } else if (j == 10.0) {
+        x -= 3.83;
+        y = 1.93;
+        extent = vec3(0.55,2.42,1.34);
+        key = 2.0+seed;
+    } else if (j == 11.0) {
+        y = 6.84;
+        x += (transit-0.5)*22.4;
+        extent = vec3(3.96,1.15,1.23);
+        key = 4.0+seed;
+    } else if (j == 12.0) {
+        y = 4.02;
+        z = -1.47;
+        extent = vec3(1.54,0.078,0.077);
+        key = 6.0;
+    } else if (j == 13.0) {
+        y = 8.35;
+        z = -1.48;
+        x -= 3.8;
+        extent = vec3(0.049,2.84,0.061);
+    } else if (j == 14.0) {
+        y = 10.51;
+        z = -1.44;
+        extent = vec3(4.02,0.023,0.021);
+    } else if (j == 15.0) {
+        y = 6.07;
+        z = -1.47;
+        extent = vec3(4.02,0.029,0.048);
+    }
+    vec3 center = vec3(0.6645*x-0.7473*z,y,15.1+0.7473*x+0.6645*z);
+    if (g >= 11.0) {
+        // Platform handrail, crimson obstruction beacons and cable run.
+        float d = 3.61+(g-11.0)*6.7;
+        float rail = -1.73;
+        if (g > 16.0) { d -= 40.2; rail = 4.6; }
+        yaw = 0.0;
+        key = 0.1;
+        direction = vec3(0.0,1.0,0.0);
+        center = vec3(rail,0.54,d+(j-3.0)*0.94);
+        extent = vec3(0.034,0.64,0.034);
+        if (j >= 7.0) {
+            center = vec3(rail,0.19*(j-6.0),d);
+            extent = vec3(0.039,0.023,3.36);
+        }
+        if (j > 12.0) {
+            center = vec3(rail,1.09,d);
+            extent = vec3(0.057,1.09,0.052);
+            if (j == 14.0) {
+                center.y = 1.76;
+                extent = vec3(0.186,0.359,0.125);
+                key = 7.0;
+            }
+            if (j == 15.0) {
+                center.y = 0.065;
+                extent = vec3(0.16,0.13,3.36);
+            }
+        }
     }
 
     vec3 axis = normalize(direction);

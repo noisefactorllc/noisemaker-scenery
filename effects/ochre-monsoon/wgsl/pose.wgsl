@@ -51,8 +51,8 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 // Store the local frame and the surface key once per solid.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/8.0);
-    var j: f32 = floor(pixel.y)-g*8.0;
+    var g: f32 = floor(pixel.y/9.0);
+    var j: f32 = floor(pixel.y)-g*9.0;
     var seed: f32 = hashCell(vec2f(g,17.0));
     var a: f32 = hashCell(vec2f(g,j));
     var b: f32 = hashCell(vec2f(g,j+23.0));
@@ -60,18 +60,36 @@ fn draw(pixel: vec2f) -> vec4f {
     var side: f32 = 1.0-4.0*fract(g*0.5);
     var key: f32 = a;
 
+    // Walled lane and stepped hilltop citadel. Keep the stair clear.
     var row: f32 = floor(g*0.5);
-    var angle: f32 = j*2.39996+seed*6.28;
+    var z: f32 = 3.1+row*4.4;
+    var x: f32 = side*(4.82+seed*3.6)+1.54*sin(z*0.24);
+    var h: f32 = 2.68+row*0.79+3.21*seed;
+    if (side < 0.0 && row > 0.0) { x -= row*1.86; h *= 0.92; }
+    if (row > 6.0) { x = 5.0+side*(row-6.0)*3.61; h = 9.34+8.7*seed; }
+    var yaw: f32 = 0.17*(seed-0.5);
     var direction: vec3f = vec3f(0.0,1.0,0.0);
-    var yaw: f32 = angle;
-    var extent: vec3f = vec3f(1.0);
-    var center: vec3f = vec3f(0.0);
-    var x: f32 = g-13.0;
-    var w: f32 = 1.96+1.12*a;
-    var h: f32 = 0.91+1.21*b+j*(0.36+0.94*seed);
-    center = vec3f(2.58*x+0.52*c,j*0.71,16.7+2.21*j+3.1*seed+3.5*sin(x*0.43));
-    extent = vec3f(w,h,1.61);
-    yaw = 0.21*(c-0.5);
+    var center: vec3f = vec3f(x,h*0.5-0.53,z);
+    var extent: vec3f = vec3f(2.84,h*0.5+0.51,2.32);
+    key = seed;
+    if (j == 1.0) {
+        center = vec3f(x-side*2.03,0.64*h,z-1.24);
+        extent = vec3f(0.94,h*0.69,1.37);
+    } else if (j == 2.0) {
+        center = vec3f(x+side*3.37,0.0,z+1.7);
+        extent = vec3f(2.7,1.37*h,2.19);
+    } else if (j == 3.0) {
+        center = vec3f(x,h-0.21,z);
+        extent = vec3f(2.98,0.11,2.51);
+    } else if (j == 4.0) {
+        center = vec3f(x-side*2.68,h*0.46,z-1.17);
+        extent = vec3f(1.24,0.065,1.89);
+        direction = vec3f(-side*0.31,1.0,0.08);
+        key = 2.0+a;
+    } else if (j > 4.0) {
+        center = vec3f(x-2.37+(j-5.0)*1.53,h,z-2.16);
+        extent = vec3f(0.21,0.32,0.17);
+    }
 
     var axis: vec3f = normalize(direction);
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));

@@ -52,8 +52,8 @@ vec2 turn(vec2 p, float a) {
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/8.0);
-    float j = floor(pixel.y)-g*8.0;
+    float g = floor(pixel.y/9.0);
+    float j = floor(pixel.y)-g*9.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
@@ -61,18 +61,36 @@ vec4 draw(vec2 pixel) {
     float side = 1.0-4.0*fract(g*0.5);
     float key = a;
 
+    // Walled lane and stepped hilltop citadel. Keep the stair clear.
     float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
+    float z = 3.1+row*4.4;
+    float x = side*(4.82+seed*3.6)+1.54*sin(z*0.24);
+    float h = 2.68+row*0.79+3.21*seed;
+    if (side < 0.0 && row > 0.0) { x -= row*1.86; h *= 0.92; }
+    if (row > 6.0) { x = 5.0+side*(row-6.0)*3.61; h = 9.34+8.7*seed; }
+    float yaw = 0.17*(seed-0.5);
     vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-    float x = g-13.0;
-    float w = 1.96+1.12*a;
-    float h = 0.91+1.21*b+j*(0.36+0.94*seed);
-    center = vec3(2.58*x+0.52*c,j*0.71,16.7+2.21*j+3.1*seed+3.5*sin(x*0.43));
-    extent = vec3(w,h,1.61);
-    yaw = 0.21*(c-0.5);
+    vec3 center = vec3(x,h*0.5-0.53,z);
+    vec3 extent = vec3(2.84,h*0.5+0.51,2.32);
+    key = seed;
+    if (j == 1.0) {
+        center = vec3(x-side*2.03,0.64*h,z-1.24);
+        extent = vec3(0.94,h*0.69,1.37);
+    } else if (j == 2.0) {
+        center = vec3(x+side*3.37,0.0,z+1.7);
+        extent = vec3(2.7,1.37*h,2.19);
+    } else if (j == 3.0) {
+        center = vec3(x,h-0.21,z);
+        extent = vec3(2.98,0.11,2.51);
+    } else if (j == 4.0) {
+        center = vec3(x-side*2.68,h*0.46,z-1.17);
+        extent = vec3(1.24,0.065,1.89);
+        direction = vec3(-side*0.31,1.0,0.08);
+        key = 2.0+a;
+    } else if (j > 4.0) {
+        center = vec3(x-2.37+(j-5.0)*1.53,h,z-2.16);
+        extent = vec3(0.21,0.32,0.17);
+    }
 
     vec3 axis = normalize(direction);
     vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));

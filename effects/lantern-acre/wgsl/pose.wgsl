@@ -70,11 +70,18 @@ fn draw(pixel: vec2f) -> vec4f {
     var z: f32 = 4.6+g*2.44;
     var x: f32 = (seed-0.5)*(8.7+0.56*z);
     var u: f32 = 2.0*t+6.28*a+uniforms.draft*1.76;
-    var r: f32 = 0.167+0.26*b;
-    center = vec3f(x+(c-0.5)*8.6+sin(u)*0.56,0.49+(0.51+0.47*sin(u+b))*z*0.44,z+3.6*a);
+    var r: f32 = 0.081+0.19*b;
+    center = vec3f(x+(c-0.5)*8.6+sin(u)*0.56,0.49+(0.42+0.39*sin(u+b))*z*0.44,z+3.6*a);
     direction = vec3f(0.19*cos(u),1.0,0.08);
     extent = vec3f(r,r*1.41,r);
 
+    if (g < 2.0) {
+        center.z += 6.1;
+        if (j == 0.0) {
+            center = vec3f(side*2.47+0.38*sin(t+seed),2.1+uniforms.draft*1.39+0.8*sin(t+3.14*g),5.8+3.1*g);
+            extent = vec3f(0.56,0.74,0.56);
+        }
+    }
     var axis: vec3f = normalize(direction);
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
     var front: vec3f = cross(right,axis);

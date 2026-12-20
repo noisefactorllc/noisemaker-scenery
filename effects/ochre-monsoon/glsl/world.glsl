@@ -54,21 +54,27 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
+
 vec3 camera() {
-    return vec3(9.6*(travel-0.5),1.46+0.7*(altitude-0.5),4.9*(approach-0.5));
+    float phase = 6.28318530718*fract(time);
+    return vec3(1.17*(travel-0.5),1.44+0.29*altitude+0.38*approach+0.034*cos(8.0*phase),5.1*approach-0.88);
+
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    vec2 yz = turn(vec2(film.y,1.09),-(0.226+0.027*(altitude-0.5)));
-    vec2 xz = turn(vec2(film.x,yz.y),0.22*(travel-0.5));
+    float phase = 6.28318530718*fract(time);
+    film = turn(film,0.007*sin(4.0*phase));
+    vec2 yz = turn(vec2(film.y,0.84),-(0.22+0.065*cos(phase+0.9)));
+    vec2 xz = turn(vec2(film.x,yz.y),-(0.11+0.156*(travel-0.5)));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
+
 
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
     vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 27; g++) {
+    for (int g = 0; g < 22; g++) {
         vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
         vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
         vec3 t0g = (lo.xyz-eye)*inv;
@@ -145,51 +151,45 @@ float terrain(vec3 eye, vec3 ray, float limit) {
     return 180.0;
 }
 
-vec3 horizon(vec3 eye, vec3 ray, float t) {
-    vec2 slope = ray.xy/max(0.15,ray.z);
-    float h = max(0.0,ray.y);
-    float radius = length(ray-sun());
-    vec2 q = vec2(slope.x,1.8*slope.y)*2.4+vec2(0.26*cos(t),0.19*sin(t));
-    float vapor = fbm(q+vec2(fbm(q*1.36)*1.25));
-    float edge = fbm(q*vec2(2.6,8.3)+vec2(vapor*1.54));
-    float cloud = smoothstep(0.39,0.77,vapor*0.77+edge*0.35);
-    vec3 color = mix(vec3(0.10729,0.06588,0.09035),vec3(0.54667,0.30667,0.224),exp(-4.1*h));
-    color = mix(color,color*0.31+vec3(1.51,0.9889,0.31384)*(0.24+0.38*edge)*exp(-3.8*radius),cloud);
-    color += vec3(1.51,0.9889,0.31384)*(0.66*exp(-5.1*radius)+1.6*exp(-22.0*radius)+5.0*(1.0-smoothstep(0.062,0.062+0.002,radius)))*(1.0-0.64*cloud);
 
-    // Reproject the mountain profiles at their own distances.
-    for (int i = 0; i < 4; i++) {
-        float j = float(i);
-        float x = eye.x+slope.x*(187.0-j*43.0-eye.z);
-        vec2 m = vec2(x*0.054,71.21*j);
-        float rock = 0.68*noise2(m*0.34)+0.32*fbm(m);
-        float ridge = (0.014+0.28*rock-0.04*j)*1.0;
-        float top = ridge-slope.y;
-        float snow = smoothstep(0.47,0.73,rock+0.23*noise2(m*6.3)-1.72*max(top,0.0));
-        vec3 peak = mix(vec3(0.10094,0.03518,0.026),vec3(0.54667,0.30667,0.224),0.79-0.193*j);
-        peak += vec3(1.51,0.9889,0.31384)*(snow*0.44+0.08)*exp(-max(0.0,top)*13.0)*(0.4+0.6*edge);
-        peak += vec3(1.51,0.9889,0.31384)*0.32*exp(-radius*7.0);
-        color = mix(color,peak,smoothstep(-0.001,0.001,top));
+vec3 horizon(vec3 eye, vec3 ray, float t) {
+
+    vec2 dir = ray.xy/max(0.12,ray.z);
+    vec2 cloudUV = dir*vec2(3.2,9.0)+0.29*vec2(sin(t),cos(t));
+    float vapor = fbm(cloudUV);
+    vec3 high = vec3(0.021,0.084,0.11);
+    vec3 low = vec3(2.14,0.81,0.22);
+    vec3 sky = mix(high,low,exp(-18.1*max(0.0,dir.y-0.13*vapor)))*(0.23+1.2*vapor*vapor);
+    float glare = length(ray-sun());
+    sky += low*(0.66*exp(-4.0*glare)+3.51*exp(-38.0*glare));
+    for (int k = 0; k < 4; k++) {
+        float f = float(k);
+        float farZ = 141.0-27.0*f;
+        vec2 a = (eye.xy+dir*(farZ-eye.z))/farZ;
+        float x = a.x*(4.1-f*0.44)+61.71*f;
+        float peak = fbm(vec2(x,8.23+f));
+        float h = (0.054+0.99*sq(peak))*(1.0-0.205*f)*(0.83);
+        float below = h-a.y;
+        if (below > 0.0) {
+            float crag = fbm(vec2(18.0*x,9.0*below+32.0*peak));
+            float stone = (0.23+1.01*crag)*exp(-below*4.13);
+            sky = mix(vec3(0.17,0.091,0.11)*stone,low,0.016+(3.0-f)*0.098);
+
+        }
     }
-    return color;
+    return sky;
 }
 
 vec3 ground(vec3 p, vec3 ray, float t, float sunlit) {
-    float e = 0.073;
-    vec2 off = vec2(e,0.0);
-    vec3 normal = normalize(vec3(floorAt(p.xz-off)-floorAt(p.xz+off),2.0*e,
-                                 floorAt(p.xz-off.yx)-floorAt(p.xz+off.yx)));
-    float vein = fbm(p.xz*1.8+vec2(9.63));
-    float grain = fbm(p.xz*34.0+vec2(vein*0.91));
-    float bank = smoothstep(0.09,0.92,p.y+vein-0.33);
-    float lambert = sat(dot(normal,sun())+0.46*(grain-0.45));
-    float glaze = max(0.0,dot(reflect(ray,normal),sun()));
-    float rough = 0.21+0.76*grain;
-    vec3 base = mix(vec3(0.10094,0.03518,0.026),vec3(0.93153,0.35694,0.04353),sat(1.3*vein+0.39*bank-0.39));
-    vec3 color = base*rough*(0.29+sunlit*lambert*1.67);
-    color += vec3(1.51,0.9889,0.31384)*sunlit*pow(glaze,51.0)*sq(grain);
 
-    return color;
+    float rough = fbm(p.xz*8.0);
+    float joint = abs(fract(p.z*2.21-3.094)-0.5);
+    float rim = smoothstep(0.31,0.495,joint);
+    float grout = abs(fract(p.x*1.26+0.47*floor(p.z*2.21))-0.5);
+    float moisture = sq(noise2(p.xz*vec2(6.1,41.0)));
+    vec3 stone = vec3(0.23,0.11,0.061)*rough*(0.55+sunlit);
+    vec3 light = mix(vec3(0.11,0.24,0.31),vec3(2.81,1.02,0.12),sq(noise2(vec2(p.x*1.93,1.6))));
+    return (stone+light*(0.19+rim)*moisture)*(1.0-smoothstep(0.466,0.5,grout));
 }
 
 vec3 objectLight(vec3 p, vec3 ray, vec3 hit, float t, float sunlit) {
@@ -210,67 +210,54 @@ vec3 objectLight(vec3 p, vec3 ray, vec3 hit, float t, float sunlit) {
     if (edge.y < edge.x) { normal = v.xyz*sign(q.y); }
     if (edge.z < min(edge.x,edge.y)) { normal = w.xyz*sign(q.z); }
 
-    float facing = abs(dot(ray,normal));
-    float diffuse = sat(dot(normal,sun()));
-    float fresnel = sq(sq(1.0-facing));
-    float spec = max(0.0,dot(reflect(ray,normal),sun()));
-    float anchor = sat((p.y-floorAt(p.xz))*1.7);
 
-    vec2 face = vec2(q.x+0.69*q.z,q.y+0.42*q.z);
-    float vein = fbm(face*vec2(4.1,2.0)+vec2(key*11.0));
-    float grain = fbm(face*vec2(23.0,16.0)+vec2(vein*2.7));
-    float light = (0.21+0.83*diffuse*sunlit)*(0.41+0.59*anchor);
-    float rim = 0.13+0.87*fresnel;
-    float rhythm = 0.5+0.5*cos(t*2.0+key*5.0-1.4*p.y);
-    vec3 base = mix(vec3(0.10094,0.03518,0.026),vec3(0.93153,0.35694,0.04353),smoothstep(0.27,0.71,vein));
-    vec3 color = base*light*(0.29+1.12*grain);
-
-    float beds = sin(58.0*p.y+vein*19.0+3.0*grain);
-    float fractures = smoothstep(0.34,0.52,abs(vein+grain*0.43-0.62));
-    float flake = smoothstep(0.1,0.86,grain+0.12*beds);
-    color *= 0.51+0.87*flake+0.43*fractures;
-    color += vec3(1.51,0.9889,0.31384)*(0.18+0.72*sunlit)*rim*sq(grain)*0.59;
-    color += vec3(0.93153,0.35694,0.04353)*sat(normal.y)*flake*sunlit;
-
-    vec2 wall = fract(vec2(q.x+q.z,size.y-q.y)*vec2(0.71,0.69));
-    float arch = length((wall-vec2(0.5,0.57))*vec2(1.6,1.0));
-    float opening = (1.0-smoothstep(0.26,0.29,arch))*step(0.29+0.17*shutter,wall.x);
-    float room = hashCell(floor(vec2(q.x+q.z,size.y-q.y)*vec2(0.71,0.69)));
-    color *= 1.2+0.7*key;
-    color += vec3(2.14,1.14973,0.09231)*opening*lamps*(0.12+vein)*step(0.34,room);
-    color += vec3(0.93153,0.35694,0.04353)*exp(-21.0*abs(q.y-size.y+0.18));
-
-    return color*(0.23+0.77*anchor);
+    vec2 wall = vec2(q.x+q.z,p.y);
+    float clay = fbm(wall*2.43);
+    float grit = noise2(wall*63.8);
+    vec2 grid = wall/vec2(1.72,2.21)+vec2(key,0.36);
+    vec2 cell = fract(grid)-vec2(0.5);
+    float salt = hashCell(floor(grid)+vec2(floor(31.0*key)));
+    float crown = length(vec2(cell.x,max(0.0,cell.y-0.092)*1.3));
+    float arch = max(crown,-cell.y*0.88);
+    float reveal = min(size.x+size.z-abs(q.x)-abs(q.z),size.y-abs(q.y));
+    float frame = smoothstep(0.04,0.16,reveal)*step(0.13,salt)*step(abs(normal.y),0.4);
+    float crust = noise2(wall*vec2(24.0,1.04));
+    vec3 mud = mix(vec3(0.081,0.029,0.019),vec3(0.67,0.26,0.081),clay*crust+0.23*key);
+    vec3 color = mud*(0.51+0.81*grit)*(0.21+sunlit*0.64+max(0.0,normal.y));
+    color += vec3(0.081,0.11,0.16)*pow(grit,5.0)*(0.29+sq(normal.y));
+    if (key > 1.5) {
+        float warp = abs(fract(4.7*q.z)-0.5);
+        return mix(vec3(0.27,0.018,0.009),vec3(0.78,0.39,0.102),exp(-14.1*warp))*(0.18+grit);
+    }
+    float edgeGlow = exp(-12.1*abs(arch-0.21));
+    color += vec3(0.74,0.27,0.05)*edgeGlow*frame*lamps;
+    if (frame > 0.05 && arch < 0.228) {
+        vec2 fret = abs(fract(vec2(cell.x+cell.y,cell.x-cell.y)*10.0)-vec2(0.5));
+        float screen = smoothstep(0.07,0.18,min(fret.x,fret.y));
+        float gate = smoothstep(0.11,0.15,0.48+cell.x-shutter*0.26-salt*0.31);
+        color *= 0.16;
+        color += vec3(5.71,1.98,0.137)*lamps*gate*screen*frame*salt*smoothstep(0.0,0.06,0.21-arch);
+    }
+    return color;
 
 }
 
 vec3 mist(vec3 eye, vec3 ray, vec3 col, float depth, float t, float offset) {
-    float path = min(depth,60.0);
-    float mass = 0.0;
-    float shafts = 0.0;
-    float alignment = exp(-4.7*length(ray-sun()));
-    vec2 breeze = vec2(sin(t),cos(t))*0.52;
-    for (int j = 0; j < 10; j++) {
-        vec3 p = eye+ray*(path*(float(j)+offset)*0.1);
-        float f = 0.28+0.88*noise2(p.xz*0.21+vec2(0.26*p.y)+breeze);
-        float fog = (0.31+0.93*exp(-abs(p.y-0.84)*0.73))*f;
-        mass += fog;
-        shafts += fog*transmission(p);
-    }
-    float density = 0.032*path*(0.25+veil)*0.1;
-    float tau = mass*density;
-    vec3 inscatter = vec3(0.54667,0.30667,0.224)*(0.41+0.76*shafts/max(0.001,mass));
-    inscatter += vec3(1.51,0.9889,0.31384)*(0.14+alignment*1.68)*(shafts*0.096);
-    return mix(col,inscatter,1.0-exp(-tau))+vec3(1.51,0.9889,0.31384)*alignment*shafts*0.013*min(1.0,path*0.12);
+
+    vec2 slope = ray.xy/max(0.14,ray.z);
+    vec2 windUV = vec2(cos(t),sin(t));
+    float vapor = noise2(slope*vec2(9.1,17.0)+windUV*0.32);
+    float path = 1.0-exp(-min(depth,52.0)*0.022*(0.22+veil)*(0.56+0.84*vapor));
+    vec3 color = mix(col,vec3(0.127,0.124,0.156)*(0.5+vapor),path);
+
+    return color;
 }
 
 vec4 draw(vec2 uv) {
     float t = 6.28318530718*fract(time);
     vec3 eye = camera();
     vec3 ray = viewRay(uv);
-    float level = 0.065;
-    float waterT = min(180.0,(eye.y-level)/max(0.0001,-ray.y));
-    vec3 hit = trace(eye,ray,waterT);
+    vec3 hit = trace(eye,ray,180.0);
     float landT = terrain(eye,ray,hit.x);
     float depth = min(hit.x,landT);
     vec3 p = eye+ray*depth;
@@ -279,23 +266,7 @@ vec4 draw(vec2 uv) {
         color = ground(p,ray,t,transmission(p));
     } else if (hit.y >= 0.0) {
         color = objectLight(p,ray,hit,t,transmission(p));
-    } else if (waterT < 180.0) {
-        vec2 flow = vec2(cos(t*2.0),sin(t*2.0));
-        float eddy = fbm(p.xz*vec2(3.2,5.0)+flow);
-        float current = noise2(p.xz*vec2(8.0,23.0)+flow*1.1+vec2(eddy*2.3));
-        vec3 up = normalize(vec3((eddy-0.5)*0.21,1.0,(current-0.5)*0.16));
-        vec3 bounce = reflect(ray,up);
-        bounce.y = max(0.002,bounce.y);
-        bounce = normalize(bounce);
-        vec3 rh = trace(p,bounce,65.0);
-        vec3 reflection = vec3(0.54667,0.30667,0.224)+vec3(1.51,0.9889,0.31384)*0.87*exp(-9.0*length(bounce-sun()));
-        if (rh.y > -0.5) {
-            vec3 rp = p+bounce*rh.x;
-            reflection = mix(objectLight(rp,bounce,rh,t,transmission(rp)),reflection,1.0-exp(-0.035*rh.x));
-        }
-        float rim = exp(-62.0*abs(level-floorAt(p.xz)));
-        color = mix(vec3(0.009,0.058,0.046),reflection,0.17+0.69*sq(1.0+ray.y));
-        color += vec3(1.51,0.9889,0.31384)*(0.14*rim*current+exp(-length(bounce-sun())*39.0)*transmission(p));
+
     } else {
         color = horizon(eye,ray,t);
     }
