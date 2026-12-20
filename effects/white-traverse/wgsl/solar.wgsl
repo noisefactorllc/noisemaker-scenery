@@ -22,7 +22,7 @@ fn sun() -> vec3f { return normalize(vec3f(0.21,0.29,1.0)); }
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
     var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
-    for (var g: i32 = 0; g < 37; g++) {
+    for (var g: i32 = 0; g < 11; g++) {
         var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
         var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
         var t0g: vec3f = (lo.xyz-eye)*inv;
@@ -39,23 +39,17 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
             var o: vec3f = vec3f(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
             var d: vec3f = vec3f(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
             var extent: vec3f = vec3f(u.w,v.w,w.w);
-            var invLocal: vec3f = vec3f(1.0)/(d+vec3f(1e-8));
-            var m: vec3f = -o*invLocal;
-            var r: vec3f = abs(invLocal)*extent;
-            var a: vec3f = m-r;
-            var b: vec3f = m+r;
-            var nearT: f32 = max(a.x,max(a.y,a.z));
-            var farT: f32 = min(b.x,min(b.y,b.z));
-            // Clip the two bevel families and the sloping termination.
-            var face: vec3f = vec3f(0.74*o.x+o.z,0.74*o.x-o.z,o.y+o.x*0.64+o.z*0.46);
-            var rate: vec3f = vec3f(0.74*d.x+d.z,0.74*d.x-d.z,d.y+d.x*0.64+d.z*0.46);
-            var halfSize: vec3f = vec3f(vec2f(0.55*extent.x+0.74*extent.z),extent.y-0.31*extent.x);
-            var t0: vec3f = (-halfSize-face)/(rate+vec3f(1e-8));
-            var t1: vec3f = (halfSize-face)/(rate+vec3f(1e-8));
-            var ins: vec3f = min(t0,t1);
-            var outs: vec3f = max(t0,t1);
-            nearT = max(nearT,max(ins.x,max(ins.y,ins.z)));
-            farT = min(farT,min(outs.x,min(outs.y,outs.z)));
+            // Analytic tapered icicle, apex at the lower end.
+            var a: vec3f = o/extent;
+            var b: vec3f = d/extent;
+            var radius: f32 = 0.5+0.5*a.y;
+            var aa: f32 = dot(b.xz,b.xz)-0.25*b.y*b.y;
+            var ab: f32 = dot(a.xz,b.xz)-radius*0.5*b.y;
+            var det: f32 = ab*ab-aa*(dot(a.xz,a.xz)-radius*radius);
+            if (det < 0.0 || aa < 0.00001) { continue; }
+            var nearT: f32 = (-ab-sqrt(det))/aa;
+            var farT: f32 = nearT+2.0*sqrt(det)/aa;
+            if (abs(a.y+nearT*b.y) > 1.0) { continue; }
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
                 best = vec3f(nearT,f32(i),farT-nearT);
             }

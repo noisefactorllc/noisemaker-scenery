@@ -52,8 +52,8 @@ vec2 turn(vec2 p, float a) {
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/18.0);
-    float j = floor(pixel.y)-g*18.0;
+    float g = floor(pixel.y/7.0);
+    float j = floor(pixel.y)-g*7.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
@@ -61,23 +61,17 @@ vec4 draw(vec2 pixel) {
     float side = 1.0-4.0*fract(g*0.5);
     float key = a;
 
-    float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
-    vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
+    // Individual laminae flake away where the fault opens.
+    float z = -2.0+25.13274123*fract((g+0.89*a)/7.0-fract(time));
+    float x = 1.33*sin(0.5*z+2.0*t)+side*(1.01+0.41*b);
+    float y = 0.49+c*3.26+(suspension-0.45)*1.6+0.28*sin(t+6.3*a);
+    float yaw = b*5.9+0.43*sin(t+3.4*b);
+    vec3 center = vec3(x,y,z);
+    float r = 0.024+0.17*sq(b);
+    vec3 extent = vec3(r,r*0.16,r*0.57);
+    vec3 direction = vec3(a-0.5,1.0,c-0.6);
 
-    float z = 5.34+row*5.93+1.83*seed;
-    float radius = 2.86+seed*1.66;
-    float spread = sin(j*0.46+seed*7.18);
-    float gap = suspension*smoothstep(3.0,8.0,j);
-    float size = radius*(1.0+0.19*spread);
-    center = vec3(side*(radius+3.91+2.21*sin(g*1.8)+0.45*spread),j*0.69+gap*1.39,z+0.54*sin(j));
-    extent = vec3(size,0.42+0.12*b,size*0.86);
-    direction = vec3((seed-0.5)*0.26,1.0,0.057*spread);
-    yaw = g+j*0.034+striation*0.59*spread;
-
+    extent *= 0.012+0.988*(1.0-smoothstep(15.0,23.0,z));
     vec3 axis = normalize(direction);
     vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));
     vec3 front = cross(right,axis);

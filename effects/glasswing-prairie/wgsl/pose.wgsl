@@ -51,8 +51,8 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 // Store the local frame and the surface key once per solid.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/15.0);
-    var j: f32 = floor(pixel.y)-g*15.0;
+    var g: f32 = floor(pixel.y/9.0);
+    var j: f32 = floor(pixel.y)-g*9.0;
     var seed: f32 = hashCell(vec2f(g,17.0));
     var a: f32 = hashCell(vec2f(g,j));
     var b: f32 = hashCell(vec2f(g,j+23.0));
@@ -60,35 +60,31 @@ fn draw(pixel: vec2f) -> vec4f {
     var side: f32 = 1.0-4.0*fract(g*0.5);
     var key: f32 = a;
 
-    var row: f32 = floor(g*0.5);
-    var angle: f32 = j*2.39996+seed*6.28;
-    var direction: vec3f = vec3f(0.0,1.0,0.0);
-    var yaw: f32 = angle;
-    var extent: vec3f = vec3f(1.0);
-    var center: vec3f = vec3f(0.0);
-
-    var z: f32 = 1.5+row*1.61+seed;
-    var foot: vec3f = vec3f(side*(1.46+5.23*seed),-0.08,z);
-    var height: f32 = 0.45+1.48*b;
-    var bend: f32 = 0.44*uniforms.gust*sin(t*3.0+0.52*z)+0.16*seed;
-    direction = vec3f(bend+0.36*(a-0.5),1.0,c-0.5);
-    center = foot+direction*height*0.5;
-    extent = vec3f(0.019,height*0.67,0.054);
-    key = 1.4;
-    if (j >= 7.0) {
-        var lift: f32 = 1.83+1.31*seed;
-        var tip: vec3f = vec3f(bend,1.0,0.0);
-        direction = tip;
-        center = foot+lift*tip*0.5;
-        extent = vec3f(0.039,lift*0.58,0.033);
-        if (j > 7.0) {
-            direction = normalize(vec3f(cos(angle)*uniforms.furl,0.26,sin(angle)*uniforms.furl));
-            center = foot+lift*tip+direction*0.49;
-            extent = vec3f(0.218,0.68,0.033);
-            key = b;
-        }
+    var z: f32 = 2.56+g*0.761;
+    var x: f32 = (seed-0.5)*z*1.49;
+    if (g == 0.0) { x = 0.91; }
+    var sway: f32 = uniforms.gust*0.44*sin(t*2.0+0.47*z)+0.16;
+    var stem: vec3f = vec3f(sway,1.0,0.12);
+    var foot: vec3f = vec3f(x,-0.13,z);
+    var h: f32 = 1.17+1.16*hashCell(vec2f(g,31.1));
+    var center: vec3f = foot+stem*h*0.5;
+    var direction: vec3f = stem;
+    var extent: vec3f = vec3f(0.022,h*length(stem)*0.56,0.022);
+    var yaw: f32 = seed-0.48;
+    key = 2.0;
+    if (j > 0.0 && j < 5.0) {
+        var wing: f32 = 1.0-4.0*fract(j*0.5);
+        var u: f32 = wing*(0.33+0.86*uniforms.furl+0.41*a);
+        direction = normalize(vec3f(u+sway,1.62-0.41*j,0.71*(c-0.5)));
+        extent = vec3f(0.13+0.11*b,0.32+0.19*a,0.023);
+        center = foot+stem*h+direction*extent.y*0.83;
+        key = a;
+    } else if (j >= 5.0) {
+        direction = normalize(stem+vec3f(a-0.5,0.0,c-0.5));
+        center = foot+stem*h*(0.71+j*0.033);
+        extent = vec3f(0.048,0.091,0.039);
+        key = 1.5;
     }
-
     var axis: vec3f = normalize(direction);
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
     var front: vec3f = cross(right,axis);

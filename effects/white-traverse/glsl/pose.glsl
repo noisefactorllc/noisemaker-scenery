@@ -52,8 +52,8 @@ vec2 turn(vec2 p, float a) {
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/5.0);
-    float j = floor(pixel.y)-g*5.0;
+    float g = floor(pixel.y/10.0);
+    float j = floor(pixel.y)-g*10.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
@@ -61,26 +61,14 @@ vec4 draw(vec2 pixel) {
     float side = 1.0-4.0*fract(g*0.5);
     float key = a;
 
-    float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
-    vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-
-    float u = (g+0.5)*0.13089969;
-    float r = 8.5+0.66*sin(g*3.0);
-    float h = 7.1+2.2*arc;
-    float off = 1.73*(b-0.5);
-    direction = vec3(sin(u),-cos(u),0.11*(a-0.44));
-    center = vec3((r+off)*cos(u)-1.38,(h+off)*sin(u),12.1+4.1*c+cos(u)*4.1);
-    extent = vec3(0.91+a,1.09+0.61*b,1.18);
-    yaw = 0.38*seed;
-    if (g >= 24.0) {
-        center = vec3(side*(5.0+4.1*seed+2.63*a),0.12*b,3.91+(g-24.0)*2.61+c);
-        extent = vec3(1.51,0.7+3.6*b*b,1.27);
-        direction = vec3(0.51*(seed-0.5),1.0,0.37*a);
-    }
+    float x = (g-4.8)*1.13+a;
+    float z = 5.61+1.83*cos(x*0.71)+c*1.41;
+    float h = 3.97+arc*0.91-0.064*sq(x-1.71)+0.28*sin(z*1.69);
+    float r = 0.019+0.077*sq(a);
+    float yaw = 0.0;
+    vec3 direction = vec3(0.052*(b-0.5),1.0,0.014);
+    vec3 center = vec3(x,h,z);
+    vec3 extent = vec3(r,0.64+0.91*sq(b),r);
 
     vec3 axis = normalize(direction);
     vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));

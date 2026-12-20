@@ -62,27 +62,33 @@ vec3 expose(vec3 c) {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
+
 vec3 camera() {
-    return vec3(4.5*(travel-0.5),1.4+0.7*(altitude-0.5),9.2*(approach-0.5));
+    float phase = 6.28318530718*fract(time);
+    return vec3(0.92*sin(2.0*phase)+0.31*(travel-0.5),1.41+0.71*altitude+0.097*cos(3.0*phase),0.86*(approach-0.5));
+
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    vec2 yz = turn(vec2(film.y,1.09),-(0.19+0.027*(altitude-0.5)));
-    vec2 xz = turn(vec2(film.x,yz.y),0.22*(travel-0.5));
+    float phase = 6.28318530718*fract(time);
+    film = turn(film,-0.076*sin(2.0*phase+0.58));
+    vec2 yz = turn(vec2(film.y,0.81),-(0.126+0.063*sin(3.0*phase)));
+    vec2 xz = turn(vec2(film.x,yz.y),-(0.33*cos(2.0*phase+0.78)));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
+
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     vec3 light = vec3(0.0);
     for (int k = 0; k < 7; k++) {
-        float z = float(k)*2.45+1.5;
+        float z = 25.13274123*fract(float(k)/7.0-fract(time));
         float dist = (z-eye.z)/max(0.05,ray.z);
         if (dist <= 0.25 || dist >= depth) { continue; }
         vec2 p = eye.xy+ray.xy*dist;
-        float span = 0.56+0.04*z;
-        vec2 flow = (p-(vec2(1.3*sin(t+z),0.56*cos(t*2.0+z))))/span+vec2(z*17.0);
+        float span = 0.71+0.036*float(k);
+        vec2 flow = (p-(vec2(0.63*sin(t+float(k)),0.31*cos(t*2.0+float(k)))))/span+vec2(float(k)*17.0);
         vec2 cell = floor(flow);
         float id = hashCell(cell);
         vec2 shift = vec2(id,hashCell(cell+vec2(3.0,27.0)));
@@ -92,7 +98,7 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         float rad = (0.0027+0.004*id+blur+dist*0.00074)/span;
         float r = dot(delta,delta)/sq(rad);
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
-        float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
+        float fade = (1.0-smoothstep(16.0,24.0,z))*smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
         light += vec3(2.0,1.24706,0.41569)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*motes;

@@ -23,7 +23,7 @@ vec3 sun() { return normalize(vec3(0.21,0.29,1.0)); }
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
     vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 37; g++) {
+    for (int g = 0; g < 11; g++) {
         vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
         vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
         vec3 t0g = (lo.xyz-eye)*inv;
@@ -40,23 +40,17 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
             vec3 o = vec3(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
             vec3 d = vec3(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
             vec3 extent = vec3(u.w,v.w,w.w);
-            vec3 invLocal = vec3(1.0)/(d+vec3(1e-8));
-            vec3 m = -o*invLocal;
-            vec3 r = abs(invLocal)*extent;
-            vec3 a = m-r;
-            vec3 b = m+r;
-            float nearT = max(a.x,max(a.y,a.z));
-            float farT = min(b.x,min(b.y,b.z));
-            // Clip the two bevel families and the sloping termination.
-            vec3 face = vec3(0.74*o.x+o.z,0.74*o.x-o.z,o.y+o.x*0.64+o.z*0.46);
-            vec3 rate = vec3(0.74*d.x+d.z,0.74*d.x-d.z,d.y+d.x*0.64+d.z*0.46);
-            vec3 halfSize = vec3(vec2(0.55*extent.x+0.74*extent.z),extent.y-0.31*extent.x);
-            vec3 t0 = (-halfSize-face)/(rate+vec3(1e-8));
-            vec3 t1 = (halfSize-face)/(rate+vec3(1e-8));
-            vec3 ins = min(t0,t1);
-            vec3 outs = max(t0,t1);
-            nearT = max(nearT,max(ins.x,max(ins.y,ins.z)));
-            farT = min(farT,min(outs.x,min(outs.y,outs.z)));
+            // Analytic tapered icicle, apex at the lower end.
+            vec3 a = o/extent;
+            vec3 b = d/extent;
+            float radius = 0.5+0.5*a.y;
+            float aa = dot(b.xz,b.xz)-0.25*b.y*b.y;
+            float ab = dot(a.xz,b.xz)-radius*0.5*b.y;
+            float det = ab*ab-aa*(dot(a.xz,a.xz)-radius*radius);
+            if (det < 0.0 || aa < 0.00001) { continue; }
+            float nearT = (-ab-sqrt(det))/aa;
+            float farT = nearT+2.0*sqrt(det)/aa;
+            if (abs(a.y+nearT*b.y) > 1.0) { continue; }
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
                 best = vec3(nearT,float(i),farT-nearT);
             }

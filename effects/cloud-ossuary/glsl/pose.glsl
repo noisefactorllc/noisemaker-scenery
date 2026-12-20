@@ -52,8 +52,8 @@ vec2 turn(vec2 p, float a) {
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/12.0);
-    float j = floor(pixel.y)-g*12.0;
+    float g = floor(pixel.y/13.0);
+    float j = floor(pixel.y)-g*13.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
@@ -62,20 +62,22 @@ vec4 draw(vec2 pixel) {
     float key = a;
 
     float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
-    vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-
-    float z = 6.2+row*2.76;
-    float r = 3.96+1.29*sin(row*0.62+breath*1.31);
-    float u = j*0.136+0.03;
-    float v = curl*0.39+u*0.74;
-    float taper = 0.48-0.023*j;
-    center = vec3(side*(r*cos(u)+0.21)+0.81*sin(z*0.32),r*1.51*sin(u),z-1.38*v);
-    direction = vec3(-side*sin(u),1.51*cos(u),-0.29);
-    extent = vec3(taper,0.228*r,taper*1.23);
+    float z = 3.81+row*2.67;
+    float bend = sin(0.26*z);
+    float yaw = seed*0.47;
+    float reach = 2.07+0.77*seed+0.33*sin(row+breath*2.4);
+    float sweep = (1.56+0.96*seed)*mix(1.0,0.33,step(0.0,side)*step(0.21,seed));
+    float u = (j+0.14)/11.0;
+    float theta = u*sweep+0.51*curl*u*u-0.39;
+    float radius = (0.54+0.23*seed)*(1.03-0.94*u);
+    vec3 center = vec3(1.71*bend+side*(reach*cos(theta)-0.44),0.94+reach*1.31*(0.39+sin(theta)),z-1.81*u);
+    vec3 direction = vec3(-side*sin(theta),1.31*cos(theta),-0.81/reach);
+    vec3 extent = vec3(radius,0.22+reach*sweep*0.104,1.13*radius);
+    if (j == 12.0) {
+        center = vec3(1.71*bend+side*0.56,0.04,z);
+        direction = vec3(side,0.21,-0.31);
+        extent = vec3(0.72,2.08,1.04);
+    }
 
     vec3 axis = normalize(direction);
     vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));

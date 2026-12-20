@@ -22,7 +22,7 @@ fn sun() -> vec3f { return normalize(vec3f(-0.49,0.143,1.0)); }
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
     var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
-    for (var g: i32 = 0; g < 22; g++) {
+    for (var g: i32 = 0; g < 20; g++) {
         var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
         var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
         var t0g: vec3f = (lo.xyz-eye)*inv;
@@ -46,16 +46,15 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
             var b: vec3f = m+r;
             var nearT: f32 = max(a.x,max(a.y,a.z));
             var farT: f32 = min(b.x,min(b.y,b.z));
-            // Clip the two bevel families and the sloping termination.
-            var face: vec3f = vec3f(0.74*o.x+o.z,0.74*o.x-o.z,o.y+o.x*0.64+o.z*0.46);
-            var rate: vec3f = vec3f(0.74*d.x+d.z,0.74*d.x-d.z,d.y+d.x*0.64+d.z*0.46);
-            var halfSize: vec3f = vec3f(vec2f(0.55*extent.x+0.74*extent.z),extent.y-0.31*extent.x);
-            var t0: vec3f = (-halfSize-face)/(rate+vec3f(1e-8));
-            var t1: vec3f = (halfSize-face)/(rate+vec3f(1e-8));
-            var ins: vec3f = min(t0,t1);
-            var outs: vec3f = max(t0,t1);
-            nearT = max(nearT,max(ins.x,max(ins.y,ins.z)));
-            farT = min(farT,min(outs.x,min(outs.y,outs.z)));
+
+            // Clip both sloped pairs of faces of the hexagonal prism.
+            for (var j: i32 = 0; j < 2; j++) {
+                var n: vec2f = vec2f(0.8660254,f32(j)-0.5);
+                var id: f32 = 1.0/(dot(n,d.xz)+1e-8);
+                var c0: f32 = -dot(n,o.xz)*id;
+                nearT = max(nearT,c0-extent.z*abs(id));
+                farT = min(farT,c0+extent.z*abs(id));
+            }
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
                 best = vec3f(nearT,f32(i),farT-nearT);
             }

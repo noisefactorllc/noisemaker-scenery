@@ -60,16 +60,22 @@ fn expose(c: vec3f) -> vec3f {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
+
 fn camera() -> vec3f {
-    return vec3f(6.2*(uniforms.travel-0.5),1.7+0.7*(uniforms.altitude-0.5),8.6*(uniforms.approach-0.5));
+    var phase: f32 = 6.28318530718*fract(uniforms.time);
+    return vec3f(1.91*(uniforms.travel-0.5),1.41+0.46*uniforms.altitude-0.33*uniforms.approach,4.2*(uniforms.approach-0.5));
+
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
-    var yz: vec2f = turn(vec2f(film.y,1.09),-(0.147+0.027*(uniforms.altitude-0.5)));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.22*(uniforms.travel-0.5));
+    var phase: f32 = 6.28318530718*fract(uniforms.time);
+    film = turn(film,0.032*cos(2.0*phase));
+    var yz: vec2f = turn(vec2f(film.y,0.83),-(0.19-0.15*uniforms.approach));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),-(0.14*(0.5-uniforms.travel)));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
+
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
@@ -80,7 +86,7 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         if (dist <= 0.25 || dist >= depth) { continue; }
         var p: vec2f = eye.xy+ray.xy*dist;
         var span: f32 = 0.56+0.04*z;
-        var flow: vec2f = (p-(vec2f(2.1*sin(t+z),0.64*cos(t*3.0+z))))/span+vec2f(z*17.0);
+        var flow: vec2f = (p-(vec2f((0.71+uniforms.drift*3.71)*sin(t+z),0.64*cos(t*3.0+z))))/span+vec2f(z*17.0);
         var cell: vec2f = floor(flow);
         var id: f32 = hashCell(cell);
         var shift: vec2f = vec2f(id,hashCell(cell+vec2f(3.0,27.0)));
@@ -100,6 +106,15 @@ fn draw(uv: vec2f) -> vec4f {
     var pixel: vec2i = vec2i(uv*vec2f(textureDimensions(worldTex,0)));
     var sampleColor: vec4f = textureLoad(worldTex,pixel,0);
     var radiance: vec3f = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(uniforms.time));
+    var halo: vec3f = vec3f(0.0);
+    var hi: vec2i = vec2i(textureDimensions(worldTex,0))-vec2i(1);
+    for (var i: i32 = 0; i < 8; i++) {
+        var a: f32 = f32(i)*2.39996;
+        var delta: vec2f = vec2f(cos(a),sin(a))*(0.96+0.14*f32(i*i))*uniforms.resolution.y/720.0;
+        var spill: vec3f = textureLoad(worldTex,clamp(pixel+vec2i(round(delta)),vec2i(0),hi),0).rgb;
+        halo += max(spill-vec3f(0.54),vec3f(0.0));
+    }
+    radiance += halo*0.026;
     var grain: f32 = (hashCell(vec2f(pixel))-0.5)*0.007;
     return vec4f(clamp(expose(radiance)+vec3f(grain),vec3f(0.0),vec3f(1.0)),1.0);
 }

@@ -60,27 +60,33 @@ fn expose(c: vec3f) -> vec3f {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
+
 fn camera() -> vec3f {
-    return vec3f(4.5*(uniforms.travel-0.5),1.4+0.7*(uniforms.altitude-0.5),9.2*(uniforms.approach-0.5));
+    var phase: f32 = 6.28318530718*fract(uniforms.time);
+    return vec3f(0.92*sin(2.0*phase)+0.31*(uniforms.travel-0.5),1.41+0.71*uniforms.altitude+0.097*cos(3.0*phase),0.86*(uniforms.approach-0.5));
+
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
-    var yz: vec2f = turn(vec2f(film.y,1.09),-(0.19+0.027*(uniforms.altitude-0.5)));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.22*(uniforms.travel-0.5));
+    var phase: f32 = 6.28318530718*fract(uniforms.time);
+    film = turn(film,-0.076*sin(2.0*phase+0.58));
+    var yz: vec2f = turn(vec2f(film.y,0.81),-(0.126+0.063*sin(3.0*phase)));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),-(0.33*cos(2.0*phase+0.78)));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
+
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     var light: vec3f = vec3f(0.0);
     for (var k: i32 = 0; k < 7; k++) {
-        var z: f32 = f32(k)*2.45+1.5;
+        var z: f32 = 25.13274123*fract(f32(k)/7.0-fract(uniforms.time));
         var dist: f32 = (z-eye.z)/max(0.05,ray.z);
         if (dist <= 0.25 || dist >= depth) { continue; }
         var p: vec2f = eye.xy+ray.xy*dist;
-        var span: f32 = 0.56+0.04*z;
-        var flow: vec2f = (p-(vec2f(1.3*sin(t+z),0.56*cos(t*2.0+z))))/span+vec2f(z*17.0);
+        var span: f32 = 0.71+0.036*f32(k);
+        var flow: vec2f = (p-(vec2f(0.63*sin(t+f32(k)),0.31*cos(t*2.0+f32(k)))))/span+vec2f(f32(k)*17.0);
         var cell: vec2f = floor(flow);
         var id: f32 = hashCell(cell);
         var shift: vec2f = vec2f(id,hashCell(cell+vec2f(3.0,27.0)));
@@ -90,7 +96,7 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var rad: f32 = (0.0027+0.004*id+blur+dist*0.00074)/span;
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
-        var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
+        var fade: f32 = (1.0-smoothstep(16.0,24.0,z))*smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
         light += vec3f(2.0,1.24706,0.41569)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*uniforms.motes;

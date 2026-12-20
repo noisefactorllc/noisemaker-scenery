@@ -119,12 +119,12 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 286,
+      "height": 240,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 22,
+      "height": 20,
       "format": "rgba32f"
     },
     "_solar": {

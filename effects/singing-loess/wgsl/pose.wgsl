@@ -51,8 +51,8 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 // Store the local frame and the surface key once per solid.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/18.0);
-    var j: f32 = floor(pixel.y)-g*18.0;
+    var g: f32 = floor(pixel.y/7.0);
+    var j: f32 = floor(pixel.y)-g*7.0;
     var seed: f32 = hashCell(vec2f(g,17.0));
     var a: f32 = hashCell(vec2f(g,j));
     var b: f32 = hashCell(vec2f(g,j+23.0));
@@ -60,23 +60,17 @@ fn draw(pixel: vec2f) -> vec4f {
     var side: f32 = 1.0-4.0*fract(g*0.5);
     var key: f32 = a;
 
-    var row: f32 = floor(g*0.5);
-    var angle: f32 = j*2.39996+seed*6.28;
-    var direction: vec3f = vec3f(0.0,1.0,0.0);
-    var yaw: f32 = angle;
-    var extent: vec3f = vec3f(1.0);
-    var center: vec3f = vec3f(0.0);
+    // Individual laminae flake away where the fault opens.
+    var z: f32 = -2.0+25.13274123*fract((g+0.89*a)/7.0-fract(uniforms.time));
+    var x: f32 = 1.33*sin(0.5*z+2.0*t)+side*(1.01+0.41*b);
+    var y: f32 = 0.49+c*3.26+(uniforms.suspension-0.45)*1.6+0.28*sin(t+6.3*a);
+    var yaw: f32 = b*5.9+0.43*sin(t+3.4*b);
+    var center: vec3f = vec3f(x,y,z);
+    var r: f32 = 0.024+0.17*sq(b);
+    var extent: vec3f = vec3f(r,r*0.16,r*0.57);
+    var direction: vec3f = vec3f(a-0.5,1.0,c-0.6);
 
-    var z: f32 = 5.34+row*5.93+1.83*seed;
-    var radius: f32 = 2.86+seed*1.66;
-    var spread: f32 = sin(j*0.46+seed*7.18);
-    var gap: f32 = uniforms.suspension*smoothstep(3.0,8.0,j);
-    var size: f32 = radius*(1.0+0.19*spread);
-    center = vec3f(side*(radius+3.91+2.21*sin(g*1.8)+0.45*spread),j*0.69+gap*1.39,z+0.54*sin(j));
-    extent = vec3f(size,0.42+0.12*b,size*0.86);
-    direction = vec3f((seed-0.5)*0.26,1.0,0.057*spread);
-    yaw = g+j*0.034+uniforms.striation*0.59*spread;
-
+    extent *= 0.012+0.988*(1.0-smoothstep(15.0,23.0,z));
     var axis: vec3f = normalize(direction);
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
     var front: vec3f = cross(right,axis);
