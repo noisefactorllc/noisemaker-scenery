@@ -52,21 +52,27 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
+
 fn camera() -> vec3f {
-    return vec3f(6.6*(uniforms.travel-0.5),1.62+0.7*(uniforms.altitude-0.5),6.2*(uniforms.approach-0.5));
+    var phase: f32 = 6.28318530718*fract(uniforms.time);
+    return vec3f(4.73*(uniforms.travel-0.5)+1.31*sin(2.0*phase),1.07+1.16*uniforms.altitude,4.4*(uniforms.approach-0.5));
+
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
-    var yz: vec2f = turn(vec2f(film.y,1.09),-(0.21+0.027*(uniforms.altitude-0.5)));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.22*(uniforms.travel-0.5));
+    var phase: f32 = 6.28318530718*fract(uniforms.time);
+    film = turn(film,0.031*cos(3.0*phase));
+    var yz: vec2f = turn(vec2f(film.y,0.81),-(0.149+0.091*uniforms.orbHeight));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),-(-0.27*(uniforms.travel-0.5)-0.09*sin(2.0*phase)));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
+
 
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
     var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
-    for (var g: i32 = 0; g < 23; g++) {
+    for (var g: i32 = 0; g < 24; g++) {
         var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
         var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
         var t0g: vec3f = (lo.xyz-eye)*inv;
@@ -143,44 +149,24 @@ fn terrain(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
     return 180.0;
 }
 
+
 fn horizon(eye: vec3f, ray: vec3f, t: f32) -> vec3f {
-    var slope: vec2f = ray.xy/max(0.15,ray.z);
-    var h: f32 = max(0.0,ray.y);
-    var radius: f32 = length(ray-sun());
-    var q: vec2f = vec2f(slope.x,1.8*slope.y)*2.4+vec2f(0.26*cos(t),0.19*sin(t));
-    var vapor: f32 = fbm(q+vec2f(fbm(q*1.36)*1.25));
-    var edge: f32 = fbm(q*vec2f(2.6,8.3)+vec2f(vapor*1.54));
-    var cloud: f32 = smoothstep(0.39,0.77,vapor*0.77+edge*0.35);
-    var color: vec3f = mix(vec3f(0.00745,0.00588,0.01294),vec3f(0.09486,0.05627,0.15275),exp(-4.1*h));
-    color = mix(color,color*0.31+vec3f(1.53043,1.13388,1.58)*(0.24+0.38*edge)*exp(-3.8*radius),cloud);
-    color += vec3f(1.53043,1.13388,1.58)*(0.66*exp(-5.1*radius)+1.6*exp(-22.0*radius)+5.0*(1.0-smoothstep(0.016,0.016+0.002,radius)))*(1.0-0.64*cloud);
 
-    var index: vec2f = vec2f(floor(382.0*slope.x),floor(382.0*slope.y));
-    var seed: f32 = hashCell(index);
-    var site: vec2f = fract(382.0*slope)-vec2f(0.5);
-    var star: f32 = smoothstep(0.975,1.0,seed)*exp(-13.0*dot(site,site));
-    color += vec3f(0.53,0.72,1.0)*star*(0.72+0.28*cos(t*3.0+seed*93.0));
-
-    color = mix(color,vec3f(0.05612,0.03533,0.09353),1.0-smoothstep(-0.052,0.016,slope.y));
-    return color;
+    var grid: vec2f = ray.xy*341.0;
+    var star: f32 = pow(hashCell(floor(grid)),24.0)*exp(-29.0*sq(length(fract(grid)-vec2f(0.5))));
+    return vec3f(0.016,0.003,0.074)*(0.14+fbm(ray.xy*13.6))+vec3f(0.94,0.73,1.11)*star;
 }
 
 fn ground(p: vec3f, ray: vec3f, t: f32, sunlit: f32) -> vec3f {
-    var e: f32 = 0.073;
-    var off: vec2f = vec2f(e,0.0);
-    var normal: vec3f = normalize(vec3f(floorAt(p.xz-off)-floorAt(p.xz+off),2.0*e,
-                                 floorAt(p.xz-off.yx)-floorAt(p.xz+off.yx)));
-    var vein: f32 = fbm(p.xz*1.8+vec2f(9.63));
-    var grain: f32 = fbm(p.xz*34.0+vec2f(vein*0.91));
-    var bank: f32 = smoothstep(0.09,0.92,p.y+vein-0.33);
-    var lambert: f32 = sat(dot(normal,sun())+0.46*(grain-0.45));
-    var glaze: f32 = max(0.0,dot(reflect(ray,normal),sun()));
-    var rough: f32 = 0.21+0.76*grain;
-    var base: vec3f = mix(vec3f(0.05612,0.03533,0.09353),vec3f(0.24439,0.22353,0.33678),sat(1.3*vein+0.39*bank-0.39));
-    var color: vec3f = base*rough*(0.29+sunlit*lambert*1.67);
-    color += vec3f(1.53043,1.13388,1.58)*sunlit*pow(glaze,51.0)*sq(grain);
-        color += vec3f(0.42,0.18,0.71)*exp(-0.22*length(p.xz-vec2f(0.0,16.0)));
-    return color;
+
+    var d: vec2f = vec2f(0.081,0.0);
+    var norm: vec3f = normalize(vec3f(floorAt(p.xz-d)-floorAt(p.xz+d),0.162,floorAt(p.xz-d.yx)-floorAt(p.xz+d.yx)));
+    var fine: f32 = fbm(p.xz*13.9);
+    var field: f32 = fbm(p.xz*1.86);
+    var light: f32 = max(0.0,dot(norm,sun()))*sunlit;
+    var glare: f32 = pow(max(0.0,dot(reflect(ray,norm),sun())),14.0);
+    var soil: vec3f = mix(vec3f(0.061,0.013,0.084),vec3f(0.33,0.19,0.41),smoothstep(0.29,0.76,field));
+    return soil*(0.3+1.8*fine*fine)*(0.24+1.22*light)+vec3f(0.87,0.46,1.27)*glare*fine*sunlit;
 }
 
 fn objectLight(p: vec3f, ray: vec3f, hit: vec3f, t: f32, sunlit: f32) -> vec3f {
@@ -201,54 +187,44 @@ fn objectLight(p: vec3f, ray: vec3f, hit: vec3f, t: f32, sunlit: f32) -> vec3f {
     if (edge.y < edge.x) { normal = v.xyz*sign(q.y); }
     if (edge.z < min(edge.x,edge.y)) { normal = w.xyz*sign(q.z); }
 
-    var facing: f32 = abs(dot(ray,normal));
-    var diffuse: f32 = sat(dot(normal,sun()));
-    var fresnel: f32 = sq(sq(1.0-facing));
-    var spec: f32 = max(0.0,dot(reflect(ray,normal),sun()));
-    var anchor: f32 = sat((p.y-floorAt(p.xz))*1.7);
 
-    var face: vec2f = vec2f(q.x+0.69*q.z,q.y+0.42*q.z);
-    var vein: f32 = fbm(face*vec2f(4.1,2.0)+vec2f(key*11.0));
-    var grain: f32 = fbm(face*vec2f(23.0,16.0)+vec2f(vein*2.7));
-    var light: f32 = (0.21+0.83*diffuse*sunlit)*(0.41+0.59*anchor);
-    var rim: f32 = 0.13+0.87*fresnel;
-    var rhythm: f32 = 0.5+0.5*cos(t*2.0+key*5.0-1.4*p.y);
-    var base: vec3f = mix(vec3f(0.05612,0.03533,0.09353),vec3f(0.24439,0.22353,0.33678),smoothstep(0.27,0.71,vein));
-    var color: vec3f = base*light*(0.29+1.12*grain);
-
-    var beds: f32 = sin(58.0*p.y+vein*19.0+3.0*grain);
-    var fractures: f32 = smoothstep(0.34,0.52,abs(vein+grain*0.43-0.62));
-    var flake: f32 = smoothstep(0.1,0.86,grain+0.12*beds);
-    color *= 0.51+0.87*flake+0.43*fractures;
-    color += vec3f(1.53043,1.13388,1.58)*(0.18+0.72*sunlit)*rim*sq(grain)*0.59;
-    color += vec3f(0.24439,0.22353,0.33678)*sat(normal.y)*flake*sunlit;
-
-    if (key > 1.0) { color = vec3f(1.36576,1.29388,1.41)*(0.018+sq(vein)*grain+1.27*fresnel); }
-    color += vec3f(0.21,0.056,0.47)*(0.12+vein)*exp(-5.47*abs(q.y-size.y+0.19));
-    color += vec3f(0.93,0.26,1.31)*sq(grain)*exp(-abs(p.y-2.14))*rim;
-
-    return color*(0.23+0.77*anchor);
+    var face: vec2f = vec2f(q.x+q.z*0.43,p.y+q.z*0.51);
+    var grain: f32 = fbm(face*5.1);
+    var ridge: f32 = noise2(face*vec2f(6.71,1.09));
+    var ore: f32 = abs(fract(p.y*0.61+0.14*ridge+0.11*grain)-0.5);
+    var source: vec3f = vec3f(0.0,4.11+1.53*uniforms.orbHeight,13.1);
+    var light: vec3f = normalize(source-p);
+    var direct: f32 = sat(dot(light,normal));
+    var edgeLight: f32 = pow(sat(1.0-abs(dot(normal,ray))),3.0);
+    var rock: vec3f = mix(vec3f(0.026,0.008,0.046),vec3f(0.29,0.17,0.34),sq(grain));
+    if (key < 1.1) { rock += vec3f(0.74,0.56,0.87)*exp(-22.1*ore)*ridge; }
+    return rock*(0.27+1.67*direct)*(0.31+sunlit)+vec3f(0.66,0.29,1.03)*edgeLight*grain;
 
 }
 
 fn mist(eye: vec3f, ray: vec3f, col: vec3f, depth: f32, t: f32, offset: f32) -> vec3f {
-    var path: f32 = min(depth,60.0);
-    var mass: f32 = 0.0;
-    var shafts: f32 = 0.0;
-    var alignment: f32 = exp(-4.7*length(ray-sun()));
-    var breeze: vec2f = vec2f(sin(t),cos(t))*0.52;
-    for (var j: i32 = 0; j < 10; j++) {
-        var p: vec3f = eye+ray*(path*(f32(j)+offset)*0.1);
-        var f: f32 = 0.28+0.88*noise2(p.xz*0.21+vec2f(0.26*p.y)+breeze);
-        var fog: f32 = (0.31+0.93*exp(-abs(p.y-0.84)*0.73))*f;
-        mass += fog;
-        shafts += fog*transmission(p);
+
+    var slope: vec2f = ray.xy/max(0.14,ray.z);
+    var windUV: vec2f = vec2f(cos(t),sin(t));
+    var vapor: f32 = noise2(slope*vec2f(9.1,17.0)+windUV*0.32);
+    var path: f32 = 1.0-exp(-min(depth,52.0)*0.019*(0.22+uniforms.veil)*(0.56+0.84*vapor));
+    var color: vec3f = mix(col,vec3f(0.16,0.063,0.31)*(0.41+0.51*vapor),path);
+
+    var offsetStar: vec3f = vec3f(0.0,4.11+1.53*uniforms.orbHeight,13.1)-eye;
+    var d: f32 = dot(offsetStar,ray);
+    var radial: vec3f = d*ray-offsetStar;
+    var r: f32 = length(radial);
+    var root: f32 = sqrt(max(0.0,6.25-dot(radial,radial)));
+    var glow: f32 = smoothstep(d-3.4,d+1.31,depth);
+    color += vec3f(1.64,0.66,2.41)*exp(-1.91*abs(r-2.5))*glow;
+    if (r < 2.5 && d-root < depth) {
+        var normal: vec3f = (radial-root*ray)*0.4;
+        var uv: vec2f = turn(normal.xy,t)+vec2f(0.31*normal.z);
+        var corona: f32 = fbm(uv*5.6+vec2f(0.83*fbm(uv*7.41)));
+        var star: vec3f = vec3f(1.31,0.54,2.71)*(0.17+4.14*sq(corona));
+        color = star+vec3f(3.9,2.91,5.13)*exp(-71.0*abs(corona-0.41));
     }
-    var density: f32 = 0.018*path*(0.25+uniforms.veil)*0.1;
-    var tau: f32 = mass*density;
-    var inscatter: vec3f = vec3f(0.09486,0.05627,0.15275)*(0.41+0.76*shafts/max(0.001,mass));
-    inscatter += vec3f(1.53043,1.13388,1.58)*(0.14+alignment*1.68)*(shafts*0.096);
-    return mix(col,inscatter,1.0-exp(-tau))+vec3f(1.53043,1.13388,1.58)*alignment*shafts*0.013*min(1.0,path*0.12);
+    return color;
 }
 
 fn draw(uv: vec2f) -> vec4f {

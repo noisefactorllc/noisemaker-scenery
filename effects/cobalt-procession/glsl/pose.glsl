@@ -52,8 +52,8 @@ vec2 turn(vec2 p, float a) {
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/5.0);
-    float j = floor(pixel.y)-g*5.0;
+    float g = floor(pixel.y/4.0);
+    float j = floor(pixel.y)-g*4.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
@@ -61,19 +61,28 @@ vec4 draw(vec2 pixel) {
     float side = 1.0-4.0*fract(g*0.5);
     float key = a;
 
-    float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
-    vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-    float u = g*0.237+ascend*1.7;
-    float v = 0.24*cos(t*2.0+u*2.23);
-    float x = 4.7*sin(u);
-    center = vec3(x+(j-2.0)*0.91,0.36+g*0.349+v,6.25+1.17*g);
-    extent = vec3(0.45,0.125,0.55);
-    direction = vec3(0.14*sin(u)*bankAngle,1.0,0.11*cos(u));
-    yaw = 0.0;
+    // The next stair replaces the previous one behind the eye.
+    float stepZ = 32.0*fract(g/32.0-fract(time))-2.0;
+    float u = g*0.19634954;
+    float x = 3.41*sin(u);
+    float y = stepZ*0.191+0.051*ascend*cos(3.0*t+u*3.0);
+    vec3 center = vec3(x,y,stepZ*1.14);
+    float yaw = 0.49*cos(u);
+    vec3 direction = vec3(bankAngle*0.091*sin(u),1.0,0.024*cos(2.0*u+2.0*t));
+    vec3 extent = vec3(1.91,0.159,0.721);
+    key = 0.0;
+    if (j == 1.0) {
+        center.y += 0.124;
+        center += vec3(-sin(yaw)*0.649,0.0,-cos(yaw)*0.649);
+        extent = vec3(1.94,0.03,0.063);
+        key = 1.0;
+    } else if (j > 1.0) {
+        float edge = 2.0*j-5.0;
+        float h = 0.27+1.91*step(0.91,cos(u*8.0));
+        center += vec3(edge*cos(yaw)*1.81,h*0.5,-edge*sin(yaw)*1.81);
+        extent = vec3(0.117,h*0.5,0.117);
+        key = 2.0;
+    }
 
     vec3 axis = normalize(direction);
     vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));

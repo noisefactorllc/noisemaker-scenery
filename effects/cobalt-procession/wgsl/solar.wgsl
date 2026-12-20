@@ -22,7 +22,7 @@ fn sun() -> vec3f { return normalize(vec3f(0.42,0.099,1.0)); }
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
     var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
-    for (var g: i32 = 0; g < 27; g++) {
+    for (var g: i32 = 0; g < 32; g++) {
         var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
         var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
         var t0g: vec3f = (lo.xyz-eye)*inv;
@@ -46,6 +46,17 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
             var b: vec3f = m+r;
             var nearT: f32 = max(a.x,max(a.y,a.z));
             var farT: f32 = min(b.x,min(b.y,b.z));
+            // Four tapered faces converge at the finial.
+            if (extent.x < 0.12) {
+                for (var side: i32 = 0; side < 4; side++) {
+                    var signX: f32 = 1.0-2.0*f32(side%2);
+                    var n: vec3f = vec3f(signX,0.49*extent.x/extent.y,0.0);
+                    if (side > 1) { n = vec3f(0.0,0.49*extent.x/extent.y,signX); }
+                    var den: f32 = dot(d,n);
+                    var cut: f32 = (extent.x*0.5-dot(o,n))/(den+1e-8);
+                    if (den < 0.0) { nearT = max(nearT,cut); } else { farT = min(farT,cut); }
+                }
+            }
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
                 best = vec3f(nearT,f32(i),farT-nearT);
             }

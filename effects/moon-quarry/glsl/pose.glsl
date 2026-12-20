@@ -61,26 +61,21 @@ vec4 draw(vec2 pixel) {
     float side = 1.0-4.0*fract(g*0.5);
     float key = a;
 
-    float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
-    vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-    float u = (g-10.0)*0.188+0.16*orbit;
-    float r = 11.0+j*1.37;
-    center = vec3(r*sin(u),0.56*j,15.0+r*cos(u));
-    extent = vec3(0.095*r,0.34*j+0.66,0.93);
-    yaw = u;
-    if (g == 22.0) {
-    float u2 = j*0.628319+t;
-    center = vec3(cos(u2)*2.0,3.52+1.82*orbHeight+sin(u2)*2.0,16.0);
-    extent = vec3(0.44,0.43,0.67);
-    direction = vec3(cos(u2),sin(u2),0.1);
-    yaw = 0.0;
-    key = 1.73;
+    float yaw = (g-9.5)*0.216;
+    float r = 8.3+1.47*j+0.44*a;
+    float h = 0.94*j+2.11*b+0.76;
+    vec3 center = vec3(r*sin(yaw),h*0.5-0.43,12.9+r*cos(yaw));
+    vec3 extent = vec3(0.117*r,h*0.5+0.11,1.17);
+    vec3 direction = vec3(0.074*a,1.0,0.12*b);
+    if (g >= 20.0) {
+        float theta = (g-20.0)*1.5707963+j*0.15707963+t+0.33*orbit;
+        float radius = 3.6+1.6*a;
+        direction = vec3(cos(theta),0.7+0.49*sin(t+b),sin(theta));
+        center = vec3(radius*cos(theta),4.11+1.53*orbHeight+0.47*sin(theta)+0.74*(b-0.5),13.1+radius*sin(theta));
+        extent = vec3(0.017+0.17*sq(c),0.021+0.18*sq(a),0.033+0.17*b);
+        yaw = theta+0.71*sin(t+a*6.28);
+        key = 2.0;
     }
-
     vec3 axis = normalize(direction);
     vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));
     vec3 front = cross(right,axis);

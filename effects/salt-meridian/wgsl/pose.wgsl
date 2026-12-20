@@ -66,19 +66,20 @@ fn draw(pixel: vec2f) -> vec4f {
     var row: f32 = floor(g*0.5);
     var scale: f32 = 1.0+row*0.132;
     var z: f32 = 7.2+row*(4.7+0.26*row)+2.65*seed;
-    var x: f32 = side*(4.9+z*0.54*seed+0.65*sin(g*1.71));
+    var x: f32 = side*(3.91+z*0.34*seed+0.65*sin(g*1.71));
     if (g == 3.0) { x = -4.9; }
+    if (g == 1.0) { x = -3.9; z = 5.91; }
     if (g == 6.0) { x = 6.1; }
     if (row > 2.0) { x = side*max(abs(x),z*(0.15+0.09*seed)+3.7)+0.052*z; }
-    var radius: f32 = 0.32+0.57*seed;
-    var height: f32 = (3.75+8.3*hashCell(vec2f(g,91.0)))*scale;
+    var radius: f32 = 0.19+0.56*seed;
+    var height: f32 = (2.63+6.7*hashCell(vec2f(g,91.0)))*scale;
     var spread: f32 = j/11.0;
-    var lean: f32 = (0.1+uniforms.fan*0.78)*(a-0.53)*spread*2.8;
+    var lean: f32 = (0.23+uniforms.fan*0.89)*(a-0.53)*spread*2.8;
     var angle: f32 = seed*6.28+j*2.4;
     var width: f32 = radius*scale*(1.14-0.9*spread)*(0.71+a*0.39);
     var lengthY: f32 = height*(1.0-spread*0.8)*(0.68+b*0.38);
     var foot: vec3f = vec3f(x+cos(angle)*spread*scale*2.1,-width-0.3,z+sin(angle)*spread*scale*2.8);
-    var direction: vec3f = vec3f(-side*0.094+lean+0.55*(seed-0.5),1.0,0.53*(c-0.5));
+    var direction: vec3f = vec3f(-side*0.094+lean+0.71*(seed-0.5),1.0,0.53*(c-0.5));
     var reach: f32 = max(0.0,(abs(foot.x-0.052*z)-0.073*z-width*1.4)/lengthY);
     direction.x = side*max(direction.x*side,-reach);
     var extent: vec3f = vec3f(width,lengthY*0.5,width*(0.37+c*0.42));

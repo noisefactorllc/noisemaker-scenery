@@ -54,21 +54,27 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
+
 vec3 camera() {
-    return vec3(6.6*(travel-0.5),1.62+0.7*(altitude-0.5),6.2*(approach-0.5));
+    float phase = 6.28318530718*fract(time);
+    return vec3(4.73*(travel-0.5)+1.31*sin(2.0*phase),1.07+1.16*altitude,4.4*(approach-0.5));
+
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    vec2 yz = turn(vec2(film.y,1.09),-(0.21+0.027*(altitude-0.5)));
-    vec2 xz = turn(vec2(film.x,yz.y),0.22*(travel-0.5));
+    float phase = 6.28318530718*fract(time);
+    film = turn(film,0.031*cos(3.0*phase));
+    vec2 yz = turn(vec2(film.y,0.81),-(0.149+0.091*orbHeight));
+    vec2 xz = turn(vec2(film.x,yz.y),-(-0.27*(travel-0.5)-0.09*sin(2.0*phase)));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
+
 
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
     vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 23; g++) {
+    for (int g = 0; g < 24; g++) {
         vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
         vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
         vec3 t0g = (lo.xyz-eye)*inv;
@@ -145,44 +151,24 @@ float terrain(vec3 eye, vec3 ray, float limit) {
     return 180.0;
 }
 
+
 vec3 horizon(vec3 eye, vec3 ray, float t) {
-    vec2 slope = ray.xy/max(0.15,ray.z);
-    float h = max(0.0,ray.y);
-    float radius = length(ray-sun());
-    vec2 q = vec2(slope.x,1.8*slope.y)*2.4+vec2(0.26*cos(t),0.19*sin(t));
-    float vapor = fbm(q+vec2(fbm(q*1.36)*1.25));
-    float edge = fbm(q*vec2(2.6,8.3)+vec2(vapor*1.54));
-    float cloud = smoothstep(0.39,0.77,vapor*0.77+edge*0.35);
-    vec3 color = mix(vec3(0.00745,0.00588,0.01294),vec3(0.09486,0.05627,0.15275),exp(-4.1*h));
-    color = mix(color,color*0.31+vec3(1.53043,1.13388,1.58)*(0.24+0.38*edge)*exp(-3.8*radius),cloud);
-    color += vec3(1.53043,1.13388,1.58)*(0.66*exp(-5.1*radius)+1.6*exp(-22.0*radius)+5.0*(1.0-smoothstep(0.016,0.016+0.002,radius)))*(1.0-0.64*cloud);
 
-    vec2 index = vec2(floor(382.0*slope.x),floor(382.0*slope.y));
-    float seed = hashCell(index);
-    vec2 site = fract(382.0*slope)-vec2(0.5);
-    float star = smoothstep(0.975,1.0,seed)*exp(-13.0*dot(site,site));
-    color += vec3(0.53,0.72,1.0)*star*(0.72+0.28*cos(t*3.0+seed*93.0));
-
-    color = mix(color,vec3(0.05612,0.03533,0.09353),1.0-smoothstep(-0.052,0.016,slope.y));
-    return color;
+    vec2 grid = ray.xy*341.0;
+    float star = pow(hashCell(floor(grid)),24.0)*exp(-29.0*sq(length(fract(grid)-vec2(0.5))));
+    return vec3(0.016,0.003,0.074)*(0.14+fbm(ray.xy*13.6))+vec3(0.94,0.73,1.11)*star;
 }
 
 vec3 ground(vec3 p, vec3 ray, float t, float sunlit) {
-    float e = 0.073;
-    vec2 off = vec2(e,0.0);
-    vec3 normal = normalize(vec3(floorAt(p.xz-off)-floorAt(p.xz+off),2.0*e,
-                                 floorAt(p.xz-off.yx)-floorAt(p.xz+off.yx)));
-    float vein = fbm(p.xz*1.8+vec2(9.63));
-    float grain = fbm(p.xz*34.0+vec2(vein*0.91));
-    float bank = smoothstep(0.09,0.92,p.y+vein-0.33);
-    float lambert = sat(dot(normal,sun())+0.46*(grain-0.45));
-    float glaze = max(0.0,dot(reflect(ray,normal),sun()));
-    float rough = 0.21+0.76*grain;
-    vec3 base = mix(vec3(0.05612,0.03533,0.09353),vec3(0.24439,0.22353,0.33678),sat(1.3*vein+0.39*bank-0.39));
-    vec3 color = base*rough*(0.29+sunlit*lambert*1.67);
-    color += vec3(1.53043,1.13388,1.58)*sunlit*pow(glaze,51.0)*sq(grain);
-        color += vec3(0.42,0.18,0.71)*exp(-0.22*length(p.xz-vec2(0.0,16.0)));
-    return color;
+
+    vec2 d = vec2(0.081,0.0);
+    vec3 norm = normalize(vec3(floorAt(p.xz-d)-floorAt(p.xz+d),0.162,floorAt(p.xz-d.yx)-floorAt(p.xz+d.yx)));
+    float fine = fbm(p.xz*13.9);
+    float field = fbm(p.xz*1.86);
+    float light = max(0.0,dot(norm,sun()))*sunlit;
+    float glare = pow(max(0.0,dot(reflect(ray,norm),sun())),14.0);
+    vec3 soil = mix(vec3(0.061,0.013,0.084),vec3(0.33,0.19,0.41),smoothstep(0.29,0.76,field));
+    return soil*(0.3+1.8*fine*fine)*(0.24+1.22*light)+vec3(0.87,0.46,1.27)*glare*fine*sunlit;
 }
 
 vec3 objectLight(vec3 p, vec3 ray, vec3 hit, float t, float sunlit) {
@@ -203,54 +189,44 @@ vec3 objectLight(vec3 p, vec3 ray, vec3 hit, float t, float sunlit) {
     if (edge.y < edge.x) { normal = v.xyz*sign(q.y); }
     if (edge.z < min(edge.x,edge.y)) { normal = w.xyz*sign(q.z); }
 
-    float facing = abs(dot(ray,normal));
-    float diffuse = sat(dot(normal,sun()));
-    float fresnel = sq(sq(1.0-facing));
-    float spec = max(0.0,dot(reflect(ray,normal),sun()));
-    float anchor = sat((p.y-floorAt(p.xz))*1.7);
 
-    vec2 face = vec2(q.x+0.69*q.z,q.y+0.42*q.z);
-    float vein = fbm(face*vec2(4.1,2.0)+vec2(key*11.0));
-    float grain = fbm(face*vec2(23.0,16.0)+vec2(vein*2.7));
-    float light = (0.21+0.83*diffuse*sunlit)*(0.41+0.59*anchor);
-    float rim = 0.13+0.87*fresnel;
-    float rhythm = 0.5+0.5*cos(t*2.0+key*5.0-1.4*p.y);
-    vec3 base = mix(vec3(0.05612,0.03533,0.09353),vec3(0.24439,0.22353,0.33678),smoothstep(0.27,0.71,vein));
-    vec3 color = base*light*(0.29+1.12*grain);
-
-    float beds = sin(58.0*p.y+vein*19.0+3.0*grain);
-    float fractures = smoothstep(0.34,0.52,abs(vein+grain*0.43-0.62));
-    float flake = smoothstep(0.1,0.86,grain+0.12*beds);
-    color *= 0.51+0.87*flake+0.43*fractures;
-    color += vec3(1.53043,1.13388,1.58)*(0.18+0.72*sunlit)*rim*sq(grain)*0.59;
-    color += vec3(0.24439,0.22353,0.33678)*sat(normal.y)*flake*sunlit;
-
-    if (key > 1.0) { color = vec3(1.36576,1.29388,1.41)*(0.018+sq(vein)*grain+1.27*fresnel); }
-    color += vec3(0.21,0.056,0.47)*(0.12+vein)*exp(-5.47*abs(q.y-size.y+0.19));
-    color += vec3(0.93,0.26,1.31)*sq(grain)*exp(-abs(p.y-2.14))*rim;
-
-    return color*(0.23+0.77*anchor);
+    vec2 face = vec2(q.x+q.z*0.43,p.y+q.z*0.51);
+    float grain = fbm(face*5.1);
+    float ridge = noise2(face*vec2(6.71,1.09));
+    float ore = abs(fract(p.y*0.61+0.14*ridge+0.11*grain)-0.5);
+    vec3 source = vec3(0.0,4.11+1.53*orbHeight,13.1);
+    vec3 light = normalize(source-p);
+    float direct = sat(dot(light,normal));
+    float edgeLight = pow(sat(1.0-abs(dot(normal,ray))),3.0);
+    vec3 rock = mix(vec3(0.026,0.008,0.046),vec3(0.29,0.17,0.34),sq(grain));
+    if (key < 1.1) { rock += vec3(0.74,0.56,0.87)*exp(-22.1*ore)*ridge; }
+    return rock*(0.27+1.67*direct)*(0.31+sunlit)+vec3(0.66,0.29,1.03)*edgeLight*grain;
 
 }
 
 vec3 mist(vec3 eye, vec3 ray, vec3 col, float depth, float t, float offset) {
-    float path = min(depth,60.0);
-    float mass = 0.0;
-    float shafts = 0.0;
-    float alignment = exp(-4.7*length(ray-sun()));
-    vec2 breeze = vec2(sin(t),cos(t))*0.52;
-    for (int j = 0; j < 10; j++) {
-        vec3 p = eye+ray*(path*(float(j)+offset)*0.1);
-        float f = 0.28+0.88*noise2(p.xz*0.21+vec2(0.26*p.y)+breeze);
-        float fog = (0.31+0.93*exp(-abs(p.y-0.84)*0.73))*f;
-        mass += fog;
-        shafts += fog*transmission(p);
+
+    vec2 slope = ray.xy/max(0.14,ray.z);
+    vec2 windUV = vec2(cos(t),sin(t));
+    float vapor = noise2(slope*vec2(9.1,17.0)+windUV*0.32);
+    float path = 1.0-exp(-min(depth,52.0)*0.019*(0.22+veil)*(0.56+0.84*vapor));
+    vec3 color = mix(col,vec3(0.16,0.063,0.31)*(0.41+0.51*vapor),path);
+
+    vec3 offsetStar = vec3(0.0,4.11+1.53*orbHeight,13.1)-eye;
+    float d = dot(offsetStar,ray);
+    vec3 radial = d*ray-offsetStar;
+    float r = length(radial);
+    float root = sqrt(max(0.0,6.25-dot(radial,radial)));
+    float glow = smoothstep(d-3.4,d+1.31,depth);
+    color += vec3(1.64,0.66,2.41)*exp(-1.91*abs(r-2.5))*glow;
+    if (r < 2.5 && d-root < depth) {
+        vec3 normal = (radial-root*ray)*0.4;
+        vec2 uv = turn(normal.xy,t)+vec2(0.31*normal.z);
+        float corona = fbm(uv*5.6+vec2(0.83*fbm(uv*7.41)));
+        vec3 star = vec3(1.31,0.54,2.71)*(0.17+4.14*sq(corona));
+        color = star+vec3(3.9,2.91,5.13)*exp(-71.0*abs(corona-0.41));
     }
-    float density = 0.018*path*(0.25+veil)*0.1;
-    float tau = mass*density;
-    vec3 inscatter = vec3(0.09486,0.05627,0.15275)*(0.41+0.76*shafts/max(0.001,mass));
-    inscatter += vec3(1.53043,1.13388,1.58)*(0.14+alignment*1.68)*(shafts*0.096);
-    return mix(col,inscatter,1.0-exp(-tau))+vec3(1.53043,1.13388,1.58)*alignment*shafts*0.013*min(1.0,path*0.12);
+    return color;
 }
 
 vec4 draw(vec2 uv) {

@@ -119,7 +119,7 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 216,
+      "height": 288,
       "format": "rgba32f"
     },
     "_bounds": {

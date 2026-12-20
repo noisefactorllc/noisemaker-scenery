@@ -67,19 +67,20 @@ vec4 draw(vec2 pixel) {
     float row = floor(g*0.5);
     float scale = 1.0+row*0.132;
     float z = 7.2+row*(4.7+0.26*row)+2.65*seed;
-    float x = side*(4.9+z*0.54*seed+0.65*sin(g*1.71));
+    float x = side*(3.91+z*0.34*seed+0.65*sin(g*1.71));
     if (g == 3.0) { x = -4.9; }
+    if (g == 1.0) { x = -3.9; z = 5.91; }
     if (g == 6.0) { x = 6.1; }
     if (row > 2.0) { x = side*max(abs(x),z*(0.15+0.09*seed)+3.7)+0.052*z; }
-    float radius = 0.32+0.57*seed;
-    float height = (3.75+8.3*hashCell(vec2(g,91.0)))*scale;
+    float radius = 0.19+0.56*seed;
+    float height = (2.63+6.7*hashCell(vec2(g,91.0)))*scale;
     float spread = j/11.0;
-    float lean = (0.1+fan*0.78)*(a-0.53)*spread*2.8;
+    float lean = (0.23+fan*0.89)*(a-0.53)*spread*2.8;
     float angle = seed*6.28+j*2.4;
     float width = radius*scale*(1.14-0.9*spread)*(0.71+a*0.39);
     float lengthY = height*(1.0-spread*0.8)*(0.68+b*0.38);
     vec3 foot = vec3(x+cos(angle)*spread*scale*2.1,-width-0.3,z+sin(angle)*spread*scale*2.8);
-    vec3 direction = vec3(-side*0.094+lean+0.55*(seed-0.5),1.0,0.53*(c-0.5));
+    vec3 direction = vec3(-side*0.094+lean+0.71*(seed-0.5),1.0,0.53*(c-0.5));
     float reach = max(0.0,(abs(foot.x-0.052*z)-0.073*z-width*1.4)/lengthY);
     direction.x = side*max(direction.x*side,-reach);
     vec3 extent = vec3(width,lengthY*0.5,width*(0.37+c*0.42));

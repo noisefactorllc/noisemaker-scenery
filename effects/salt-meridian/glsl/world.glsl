@@ -55,16 +55,22 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
+
 vec3 camera() {
-    return vec3(6.8*(travel-0.5),1.09+0.7*(altitude-0.5),7.2*(approach-0.5));
+    float phase = 6.28318530718*fract(time);
+    return vec3(2.86*(travel-0.5)+1.04*sin(phase*2.0),0.36+0.83*altitude+0.32*sq(sin(phase)),5.47*(approach-0.5));
+
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    vec2 yz = turn(vec2(film.y,1.09),-(0.076+0.021*(altitude-0.5)));
-    vec2 xz = turn(vec2(film.x,yz.y),0.22*(travel-0.5));
+    float phase = 6.28318530718*fract(time);
+    film = turn(film,0.036*sin(2.0*phase+0.41));
+    vec2 yz = turn(vec2(film.y,0.88),-(0.086+0.067*fan));
+    vec2 xz = turn(vec2(film.x,yz.y),-(-0.23*(travel-0.5)+0.079*sin(phase)));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
+
 
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
@@ -129,14 +135,14 @@ float transmission(vec3 p) {
 
 vec3 haze(vec3 ray) {
     float r = length(ray-sun());
-    return vec3(0.34,0.33,0.53)+vec3(2.6,0.81,0.27)*exp(-5.1*r);
+    return vec3(0.63,0.39,0.49)+vec3(2.6,0.81,0.27)*exp(-5.1*r);
 }
 
 vec3 horizon(vec3 eye, vec3 ray, float t) {
     float h = max(0.0,ray.y);
     float r = length(ray-sun());
     vec3 warm = vec3(1.0,0.388,0.115);
-    vec3 col = mix(vec3(0.016,0.063,0.19),haze(ray),exp(-5.3*h));
+    vec3 col = mix(vec3(0.139,0.121,0.31),haze(ray),exp(-5.3*h));
     vec2 loc = (ray.xy+vec2(0.0,0.033))/max(0.14,ray.z);
     vec2 q = vec2(loc.x,loc.y*4.0)+vec2(0.04*sin(t),0.028*cos(t));
     float mist = fbm(q*3.6+vec2(noise2(q*5.0))*0.38);
@@ -150,7 +156,7 @@ vec3 horizon(vec3 eye, vec3 ray, float t) {
         float j = float(k);
         float x = eye.x+ray.x*(215.0-j*58.0-eye.z)/max(ray.z,0.1);
         float terrain = fbm(vec2(x*0.054,19.2*j+0.4));
-        float level = (0.025+0.15*terrain-0.019*j)*(0.35+0.8*smoothstep(0.02,0.57,abs(loc.x)));
+        float level = (0.044+0.21*terrain-0.019*j)*(0.35+0.8*smoothstep(0.02,0.57,abs(loc.x)));
         vec3 rock = mix(vec3(0.042,0.046,0.13),haze(ray),0.68-0.24*j);
         rock += warm*0.26*exp(-abs(level-h)*87.0)*terrain;
         col = mix(col,rock,smoothstep(-0.001,0.001,level-h));
@@ -195,10 +201,20 @@ vec3 crystal(vec3 p, vec3 ray, vec3 hit, float t) {
     float lamina = mix(0.21,1.96,smoothstep(0.24,0.8,grain));
     vec3 tint = exp(-vec3(2.75,1.06,0.41)*hit.z*lamina);
     float gleam = max(0.0,dot(normal,sun()));
-    vec3 light = vec3(0.009,0.024,0.061)*lamina*lamina;
+    vec3 light = vec3(0.034,0.061,0.134)*lamina*lamina;
     light += vec3(0.72,0.45,0.28)*gleam;
     light += vec3(0.19,0.74,1.07)*tint*(0.17+0.67*grain);
     light *= 0.28+0.82*fault+0.3*smoothstep(0.25,0.48,seam);
+    // Transmitted horizon and solar dispersion through variable thickness.
+    vec3 inside = refract(ray,normal,0.672);
+    float distanceInSalt = min(3.6,hit.z);
+    vec3 bent = normalize(ray+distanceInSalt*0.36*(inside-ray));
+    float alignment = length(bent-sun());
+    vec3 caustic = exp(-71.0*abs(vec3(alignment)-vec3(0.036,0.054,0.071)));
+    float layers = smoothstep(0.33,0.91,fault+0.17*grain);
+    light += haze(bent)*mix(vec3(0.61,0.36,0.31),tint,0.74)*(0.19+0.71*layers);
+    light += vec3(1.67,1.13,1.24)*caustic*(0.43+grain)*luster;
+    light += vec3(1.61,0.83,0.51)*(0.39+grain)*exp(-37.0*seam)*smoothstep(0.26,0.57,fault);
     vec3 reflected = mix(vec3(0.024,0.083,0.17),haze(refl),exp(-abs(refl.y)*8.7));
     reflected += vec3(6.8,3.5,1.4)*exp(-23.0*length(refl-sun()));
     float rim = exp(-max(0.0,edge.x+abs(cut))*70.0)+exp(-max(0.0,edge.z+abs(cut))*70.0);
@@ -259,9 +275,15 @@ vec4 draw(vec2 uv) {
     float line = 1.0-smoothstep(0.025,0.083,crust+0.175*(0.55-mineral));
     float salt = sat(line+smoothstep(0.57,0.78,mineral))*exp(-floorT*0.063)*salinity;
     vec3 ground = mix(vec3(0.005,0.021,0.046),vec3(0.16,0.41,0.53),sq(mineral));
-    vec3 color = mix(ground,mirror,0.34+0.66*sq(1.0+ray.y));
+    vec3 color = mix(ground,mirror,0.28+0.71*sq(1.0+ray.y));
     vec3 foam = mix(vec3(0.11,0.19,0.33),vec3(1.1,0.68,0.47),ripple);
     color = mix(color,foam,salt)+vec3(4.7,1.92,0.53)*spec;
+    float distanceFade = exp(-0.091*floorT);
+    float tide = noise2(p.xz*2.41+off*0.34);
+    float sparkle = smoothstep(0.63,0.91,noise2(p.xz*64.0));
+    float lightNet = brine(p.xz*1.24+vec2(0.19*tide));
+    color += vec3(1.71,0.89,0.44)*distanceFade*exp(-76.0*lightNet)*luster;
+    color += vec3(1.14,1.11,1.26)*sparkle*sat(1.6*salt);
     float direct = transmission(p);
     color *= 0.66+0.34*direct;
     color += vec3(0.94,0.49,0.18)*salt*(0.18+0.64*ripple)*direct;

@@ -53,16 +53,22 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
+
 fn camera() -> vec3f {
-    return vec3f(6.8*(uniforms.travel-0.5),1.09+0.7*(uniforms.altitude-0.5),7.2*(uniforms.approach-0.5));
+    var phase: f32 = 6.28318530718*fract(uniforms.time);
+    return vec3f(2.86*(uniforms.travel-0.5)+1.04*sin(phase*2.0),0.36+0.83*uniforms.altitude+0.32*sq(sin(phase)),5.47*(uniforms.approach-0.5));
+
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
-    var yz: vec2f = turn(vec2f(film.y,1.09),-(0.076+0.021*(uniforms.altitude-0.5)));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.22*(uniforms.travel-0.5));
+    var phase: f32 = 6.28318530718*fract(uniforms.time);
+    film = turn(film,0.036*sin(2.0*phase+0.41));
+    var yz: vec2f = turn(vec2f(film.y,0.88),-(0.086+0.067*uniforms.fan));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),-(-0.23*(uniforms.travel-0.5)+0.079*sin(phase)));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
+
 
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
@@ -127,14 +133,14 @@ fn transmission(p: vec3f) -> f32 {
 
 fn haze(ray: vec3f) -> vec3f {
     var r: f32 = length(ray-sun());
-    return vec3f(0.34,0.33,0.53)+vec3f(2.6,0.81,0.27)*exp(-5.1*r);
+    return vec3f(0.63,0.39,0.49)+vec3f(2.6,0.81,0.27)*exp(-5.1*r);
 }
 
 fn horizon(eye: vec3f, ray: vec3f, t: f32) -> vec3f {
     var h: f32 = max(0.0,ray.y);
     var r: f32 = length(ray-sun());
     var warm: vec3f = vec3f(1.0,0.388,0.115);
-    var col: vec3f = mix(vec3f(0.016,0.063,0.19),haze(ray),exp(-5.3*h));
+    var col: vec3f = mix(vec3f(0.139,0.121,0.31),haze(ray),exp(-5.3*h));
     var loc: vec2f = (ray.xy+vec2f(0.0,0.033))/max(0.14,ray.z);
     var q: vec2f = vec2f(loc.x,loc.y*4.0)+vec2f(0.04*sin(t),0.028*cos(t));
     var mist: f32 = fbm(q*3.6+vec2f(noise2(q*5.0))*0.38);
@@ -148,7 +154,7 @@ fn horizon(eye: vec3f, ray: vec3f, t: f32) -> vec3f {
         var j: f32 = f32(k);
         var x: f32 = eye.x+ray.x*(215.0-j*58.0-eye.z)/max(ray.z,0.1);
         var terrain: f32 = fbm(vec2f(x*0.054,19.2*j+0.4));
-        var level: f32 = (0.025+0.15*terrain-0.019*j)*(0.35+0.8*smoothstep(0.02,0.57,abs(loc.x)));
+        var level: f32 = (0.044+0.21*terrain-0.019*j)*(0.35+0.8*smoothstep(0.02,0.57,abs(loc.x)));
         var rock: vec3f = mix(vec3f(0.042,0.046,0.13),haze(ray),0.68-0.24*j);
         rock += warm*0.26*exp(-abs(level-h)*87.0)*terrain;
         col = mix(col,rock,smoothstep(-0.001,0.001,level-h));
@@ -193,10 +199,20 @@ fn crystal(p: vec3f, ray: vec3f, hit: vec3f, t: f32) -> vec3f {
     var lamina: f32 = mix(0.21,1.96,smoothstep(0.24,0.8,grain));
     var tint: vec3f = exp(-vec3f(2.75,1.06,0.41)*hit.z*lamina);
     var gleam: f32 = max(0.0,dot(normal,sun()));
-    var light: vec3f = vec3f(0.009,0.024,0.061)*lamina*lamina;
+    var light: vec3f = vec3f(0.034,0.061,0.134)*lamina*lamina;
     light += vec3f(0.72,0.45,0.28)*gleam;
     light += vec3f(0.19,0.74,1.07)*tint*(0.17+0.67*grain);
     light *= 0.28+0.82*fault+0.3*smoothstep(0.25,0.48,seam);
+    // Transmitted horizon and solar dispersion through variable thickness.
+    var inside: vec3f = refract(ray,normal,0.672);
+    var distanceInSalt: f32 = min(3.6,hit.z);
+    var bent: vec3f = normalize(ray+distanceInSalt*0.36*(inside-ray));
+    var alignment: f32 = length(bent-sun());
+    var caustic: vec3f = exp(-71.0*abs(vec3f(alignment)-vec3f(0.036,0.054,0.071)));
+    var layers: f32 = smoothstep(0.33,0.91,fault+0.17*grain);
+    light += haze(bent)*mix(vec3f(0.61,0.36,0.31),tint,0.74)*(0.19+0.71*layers);
+    light += vec3f(1.67,1.13,1.24)*caustic*(0.43+grain)*uniforms.luster;
+    light += vec3f(1.61,0.83,0.51)*(0.39+grain)*exp(-37.0*seam)*smoothstep(0.26,0.57,fault);
     var reflected: vec3f = mix(vec3f(0.024,0.083,0.17),haze(refl),exp(-abs(refl.y)*8.7));
     reflected += vec3f(6.8,3.5,1.4)*exp(-23.0*length(refl-sun()));
     var rim: f32 = exp(-max(0.0,edge.x+abs(cut))*70.0)+exp(-max(0.0,edge.z+abs(cut))*70.0);
@@ -257,9 +273,15 @@ fn draw(uv: vec2f) -> vec4f {
     var line: f32 = 1.0-smoothstep(0.025,0.083,crust+0.175*(0.55-mineral));
     var salt: f32 = sat(line+smoothstep(0.57,0.78,mineral))*exp(-floorT*0.063)*uniforms.salinity;
     var ground: vec3f = mix(vec3f(0.005,0.021,0.046),vec3f(0.16,0.41,0.53),sq(mineral));
-    var color: vec3f = mix(ground,mirror,0.34+0.66*sq(1.0+ray.y));
+    var color: vec3f = mix(ground,mirror,0.28+0.71*sq(1.0+ray.y));
     var foam: vec3f = mix(vec3f(0.11,0.19,0.33),vec3f(1.1,0.68,0.47),ripple);
     color = mix(color,foam,salt)+vec3f(4.7,1.92,0.53)*spec;
+    var distanceFade: f32 = exp(-0.091*floorT);
+    var tide: f32 = noise2(p.xz*2.41+off*0.34);
+    var sparkle: f32 = smoothstep(0.63,0.91,noise2(p.xz*64.0));
+    var lightNet: f32 = brine(p.xz*1.24+vec2f(0.19*tide));
+    color += vec3f(1.71,0.89,0.44)*distanceFade*exp(-76.0*lightNet)*uniforms.luster;
+    color += vec3f(1.14,1.11,1.26)*sparkle*sat(1.6*salt);
     var direct: f32 = transmission(p);
     color *= 0.66+0.34*direct;
     color += vec3f(0.94,0.49,0.18)*salt*(0.18+0.64*ripple)*direct;

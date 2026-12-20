@@ -52,8 +52,8 @@ vec2 turn(vec2 p, float a) {
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/18.0);
-    float j = floor(pixel.y)-g*18.0;
+    float g = floor(pixel.y/19.0);
+    float j = floor(pixel.y)-g*19.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
@@ -61,30 +61,37 @@ vec4 draw(vec2 pixel) {
     float side = 1.0-4.0*fract(g*0.5);
     float key = a;
 
-    float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
+    // Swept vanes built from contiguous chords of a rotating curved blade.
+    float z = 8.1+g*3.71;
+    float x = side*(4.1+seed*0.36*z);
+    if (g == 0.0) { x = -3.19; }
+    float r = 2.34+1.39*seed;
+    vec3 hub = vec3(x,r*1.39+0.46,z);
+    float yaw = 0.0;
     vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-
-    float z = 9.2+row*7.8+seed*2.9;
-    float r = 1.68+seed*2.76;
-    vec3 hub = vec3(side*(4.3+seed*9.57+2.31*sin(g*2.19)),r*1.47+0.49,z);
-    float spin = j*0.39269908+t*side*(1.0+floor(seed*2.0))+seed*2.73;
-    vec3 spoke = vec3(cos(spin),sin(spin),0.0);
-    if (j < 16.0) {
-        direction = spoke+vec3(0.0,0.0,0.037+0.24*pitch);
-        center = hub+spoke*r*0.545;
-        extent = r*vec3(0.032+pitch*0.065,0.465,0.011);
-        yaw = 0.0;
-    } else if (j < 17.0) {
-        center = hub+vec3(0.0,-hub.y*0.5,0.53);
-        extent = vec3(0.19,hub.y*0.5+0.37,0.25);
-    } else {
-        center = hub;
-        extent = r*vec3(0.187,0.187,0.239);
-        yaw = 0.0;
+    vec3 center = hub;
+    vec3 extent = r*vec3(0.139,0.139,0.18);
+    key = 2.0;
+    if (j < 15.0) {
+        float blade = floor(j/5.0);
+        float radial = (j-5.0*blade)*0.2;
+        float spin = blade*2.0943951+t*(1.0+floor(seed*2.0))+seed*6.28;
+        float a0 = spin+0.79*sq(radial);
+        float a1 = spin+0.79*sq(radial+0.2);
+        vec3 p0 = radial*vec3(cos(a0),sin(a0),pitch*0.21);
+        vec3 p1 = (radial+0.2)*vec3(cos(a1),sin(a1),pitch*0.21);
+        center += 0.5*r*(p0+p1);
+        direction = p1-p0;
+        extent = r*vec3((0.074+0.046*pitch)*(1.0-0.91*radial),length(direction)*0.56,0.017);
+        key = radial;
+    } else if (j > 15.0) {
+        float theta = 2.0943951*j;
+        vec3 foot = vec3(x+0.86*cos(theta),-0.41,z+0.74*sin(theta)+0.43);
+        vec3 support = hub+vec3(0.0,0.0,0.44);
+        center = 0.5*(foot+support);
+        direction = support-foot;
+        extent = vec3(0.089,0.5*length(direction)+0.13,0.094);
+        key = 3.0;
     }
 
     vec3 axis = normalize(direction);

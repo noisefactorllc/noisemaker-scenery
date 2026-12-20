@@ -51,8 +51,8 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 // Store the local frame and the surface key once per solid.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/18.0);
-    var j: f32 = floor(pixel.y)-g*18.0;
+    var g: f32 = floor(pixel.y/19.0);
+    var j: f32 = floor(pixel.y)-g*19.0;
     var seed: f32 = hashCell(vec2f(g,17.0));
     var a: f32 = hashCell(vec2f(g,j));
     var b: f32 = hashCell(vec2f(g,j+23.0));
@@ -60,30 +60,37 @@ fn draw(pixel: vec2f) -> vec4f {
     var side: f32 = 1.0-4.0*fract(g*0.5);
     var key: f32 = a;
 
-    var row: f32 = floor(g*0.5);
-    var angle: f32 = j*2.39996+seed*6.28;
+    // Swept vanes built from contiguous chords of a rotating curved blade.
+    var z: f32 = 8.1+g*3.71;
+    var x: f32 = side*(4.1+seed*0.36*z);
+    if (g == 0.0) { x = -3.19; }
+    var r: f32 = 2.34+1.39*seed;
+    var hub: vec3f = vec3f(x,r*1.39+0.46,z);
+    var yaw: f32 = 0.0;
     var direction: vec3f = vec3f(0.0,1.0,0.0);
-    var yaw: f32 = angle;
-    var extent: vec3f = vec3f(1.0);
-    var center: vec3f = vec3f(0.0);
-
-    var z: f32 = 9.2+row*7.8+seed*2.9;
-    var r: f32 = 1.68+seed*2.76;
-    var hub: vec3f = vec3f(side*(4.3+seed*9.57+2.31*sin(g*2.19)),r*1.47+0.49,z);
-    var spin: f32 = j*0.39269908+t*side*(1.0+floor(seed*2.0))+seed*2.73;
-    var spoke: vec3f = vec3f(cos(spin),sin(spin),0.0);
-    if (j < 16.0) {
-        direction = spoke+vec3f(0.0,0.0,0.037+0.24*uniforms.pitch);
-        center = hub+spoke*r*0.545;
-        extent = r*vec3f(0.032+uniforms.pitch*0.065,0.465,0.011);
-        yaw = 0.0;
-    } else if (j < 17.0) {
-        center = hub+vec3f(0.0,-hub.y*0.5,0.53);
-        extent = vec3f(0.19,hub.y*0.5+0.37,0.25);
-    } else {
-        center = hub;
-        extent = r*vec3f(0.187,0.187,0.239);
-        yaw = 0.0;
+    var center: vec3f = hub;
+    var extent: vec3f = r*vec3f(0.139,0.139,0.18);
+    key = 2.0;
+    if (j < 15.0) {
+        var blade: f32 = floor(j/5.0);
+        var radial: f32 = (j-5.0*blade)*0.2;
+        var spin: f32 = blade*2.0943951+t*(1.0+floor(seed*2.0))+seed*6.28;
+        var a0: f32 = spin+0.79*sq(radial);
+        var a1: f32 = spin+0.79*sq(radial+0.2);
+        var p0: vec3f = radial*vec3f(cos(a0),sin(a0),uniforms.pitch*0.21);
+        var p1: vec3f = (radial+0.2)*vec3f(cos(a1),sin(a1),uniforms.pitch*0.21);
+        center += 0.5*r*(p0+p1);
+        direction = p1-p0;
+        extent = r*vec3f((0.074+0.046*uniforms.pitch)*(1.0-0.91*radial),length(direction)*0.56,0.017);
+        key = radial;
+    } else if (j > 15.0) {
+        var theta: f32 = 2.0943951*j;
+        var foot: vec3f = vec3f(x+0.86*cos(theta),-0.41,z+0.74*sin(theta)+0.43);
+        var support: vec3f = hub+vec3f(0.0,0.0,0.44);
+        center = 0.5*(foot+support);
+        direction = support-foot;
+        extent = vec3f(0.089,0.5*length(direction)+0.13,0.094);
+        key = 3.0;
     }
 
     var axis: vec3f = normalize(direction);

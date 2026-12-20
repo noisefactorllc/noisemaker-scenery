@@ -60,26 +60,21 @@ fn draw(pixel: vec2f) -> vec4f {
     var side: f32 = 1.0-4.0*fract(g*0.5);
     var key: f32 = a;
 
-    var row: f32 = floor(g*0.5);
-    var angle: f32 = j*2.39996+seed*6.28;
-    var direction: vec3f = vec3f(0.0,1.0,0.0);
-    var yaw: f32 = angle;
-    var extent: vec3f = vec3f(1.0);
-    var center: vec3f = vec3f(0.0);
-    var u: f32 = (g-10.0)*0.188+0.16*uniforms.orbit;
-    var r: f32 = 11.0+j*1.37;
-    center = vec3f(r*sin(u),0.56*j,15.0+r*cos(u));
-    extent = vec3f(0.095*r,0.34*j+0.66,0.93);
-    yaw = u;
-    if (g == 22.0) {
-    var u2: f32 = j*0.628319+t;
-    center = vec3f(cos(u2)*2.0,3.52+1.82*uniforms.orbHeight+sin(u2)*2.0,16.0);
-    extent = vec3f(0.44,0.43,0.67);
-    direction = vec3f(cos(u2),sin(u2),0.1);
-    yaw = 0.0;
-    key = 1.73;
+    var yaw: f32 = (g-9.5)*0.216;
+    var r: f32 = 8.3+1.47*j+0.44*a;
+    var h: f32 = 0.94*j+2.11*b+0.76;
+    var center: vec3f = vec3f(r*sin(yaw),h*0.5-0.43,12.9+r*cos(yaw));
+    var extent: vec3f = vec3f(0.117*r,h*0.5+0.11,1.17);
+    var direction: vec3f = vec3f(0.074*a,1.0,0.12*b);
+    if (g >= 20.0) {
+        var theta: f32 = (g-20.0)*1.5707963+j*0.15707963+t+0.33*uniforms.orbit;
+        var radius: f32 = 3.6+1.6*a;
+        direction = vec3f(cos(theta),0.7+0.49*sin(t+b),sin(theta));
+        center = vec3f(radius*cos(theta),4.11+1.53*uniforms.orbHeight+0.47*sin(theta)+0.74*(b-0.5),13.1+radius*sin(theta));
+        extent = vec3f(0.017+0.17*sq(c),0.021+0.18*sq(a),0.033+0.17*b);
+        yaw = theta+0.71*sin(t+a*6.28);
+        key = 2.0;
     }
-
     var axis: vec3f = normalize(direction);
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
     var front: vec3f = cross(right,axis);
