@@ -1,0 +1,123 @@
+{
+  "name": "Cenote Beam",
+  "func": "cenoteBeam",
+  "description": "Float inside a Yucatan limestone sinkhole cenote as volumetric turquoise sunbeams pour past hanging aerial roots onto caustic-lit underwater shelves.",
+  "tags": [
+    "cave",
+    "water",
+    "nature",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "drift": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "drift"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "sunbeam": {
+      "type": "float",
+      "default": 0.74,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sunbeam"
+    },
+    "clarity": {
+      "type": "float",
+      "default": 0.76,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "clarity"
+    },
+    "caustics": {
+      "type": "float",
+      "default": 0.72,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "caustics"
+    },
+    "ripples": {
+      "type": "float",
+      "default": 0.48,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "ripples"
+    },
+    "foliage": {
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "foliage"
+    },
+    "mist": {
+      "type": "float",
+      "default": 0.54,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "mist"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet poolDrift = osc(type: oscKind.sine, min: 0.22, max: 0.78, speed: 1, offset: 0.0)\nlet floatLift = osc(type: oscKind.sine, min: 0.38, max: 0.62, speed: 1, offset: 0.25)\nlet shaftPulse = osc(type: oscKind.sine, min: 0.64, max: 0.86, speed: 1, offset: 0.12)\nlet causticWave = osc(type: oscKind.sine, min: 0.62, max: 0.84, speed: 2, offset: 0.30)\nlet dripBreeze = osc(type: oscKind.sine, min: 0.36, max: 0.62, speed: 2, offset: 0.18)\nlet caveMist = osc(type: oscKind.sine, min: 0.44, max: 0.66, speed: 1, offset: 0.46)\n\ncenoteBeam(\n  drift: poolDrift,\n  altitude: floatLift,\n  sunbeam: shaftPulse,\n  clarity: 0.76,\n  caustics: causticWave,\n  ripples: dripBreeze,\n  foliage: 0.68,\n  mist: caveMist\n)\n  .subchain(name: \"optics\", id: \"cen\") {\n    .fxaa(strength: 0.52, sharpness: 1.04)\n    .bloom(threshold: 0.74, softKnee: 0.18, radius: 16, intensity: 0.20, taps: 15)\n    .grade(vibrance: 0.10, vignetteAmount: 0.20, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": { "slot": 0, "components": "xy" },
+    "time":       { "slot": 0, "components": "z" },
+    "drift":      { "slot": 0, "components": "w" },
+    "altitude":   { "slot": 1, "components": "x" },
+    "sunbeam":    { "slot": 1, "components": "y" },
+    "clarity":    { "slot": 1, "components": "z" },
+    "caustics":   { "slot": 1, "components": "w" },
+    "ripples":    { "slot": 2, "components": "x" },
+    "foliage":    { "slot": 2, "components": "y" },
+    "mist":       { "slot": 2, "components": "z" }
+  },
+  "textures": {
+    "_world": {
+      "width": { "scale": 1.0 },
+      "height": { "scale": 1.0 },
+      "format": "rgba16f"
+    },
+    "_glow": {
+      "width": { "scale": 0.5 },
+      "height": { "scale": 0.5 },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {},
+      "outputs": { "color": "_world" }
+    },
+    {
+      "name": "glow",
+      "program": "glow",
+      "inputs": { "worldTex": "_world" },
+      "outputs": { "color": "_glow" }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
+      "outputs": { "color": "outputTex" }
+    }
+  ]
+}
