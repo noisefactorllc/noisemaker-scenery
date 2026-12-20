@@ -207,7 +207,7 @@ fn mapBirchForest(p : vec3f, zScroll : f32) -> vec2f {
             let wobble = 0.055 * s * sin(s * 9.5 + bMod * 3.1 + side * 1.7);
             let archY = brY + lift * (1.65 * s - droop * s * s) + wobble;
             let archZ = clamp(tZ1 + (h3 - 0.5) * 1.25 * s + 0.14 * s * sin(s * PI + h1 * 4.0), -1.38, 1.38);
-            let bRad = mix(0.024, 0.004, s);
+            let bRad = mix(0.036, 0.018, s);
             var dBr = length(vec2f(p.y - archY, bz - archZ)) - bRad;
             let xLo = min(rootX, rootX - reachDir * spanX);
             let xHi = max(rootX, rootX - reachDir * spanX);
@@ -250,44 +250,49 @@ fn shadeBirchForest(p : vec3f, nIn : vec3f, matId : f32, ray : vec3f, zScroll : 
     var albedo = vec3f(0.2);
 
     if (matId < 1.5) {
-        let grit = fbm3Z(vec2f(p.x * 2.4, pzLin * 2.0), 48.0);
-        let fineA = noise2Z(vec2f(p.x * 16.0, pzLin * 16.0), 384.0);
-        let fineB = noise2Z(vec2f(p.x * 38.0 + grit * 2.4, pzLin * 38.0), 912.0);
-        let leafTex = sat(fineA * 0.52 + fineB * 0.48);
+        let grit = fbm3Z(vec2f(p.x * 2.2 + 0.6 * sin(pzLin * (TAU / 12.0)), pzLin * 2.0), 48.0);
+        let patchDrift = fbm3Z(vec2f(p.x * 1.15 - grit * 1.4, pzLin * 1.0 + grit * 1.2), 24.0);
+        let fineA = noise2Z(vec2f(p.x * 14.0 + patchDrift * 4.5, pzLin * 14.0 - grit * 4.2), 336.0);
+        let fineB = noise2Z(vec2f(p.x * 34.0 - fineA * 3.2, pzLin * 34.0 + grit * 3.5), 816.0);
+        let leafDot = noise2Z(vec2f(p.x * 58.0 + fineB * 2.8, pzLin * 58.0 - fineA * 2.6), 1392.0);
+        let leafTex = sat(fineA * 0.42 + fineB * 0.36 + leafDot * 0.22);
 
-        let onTrail = 1.0 - smoothstep(0.68, 1.48, ax);
-        let trailRut = exp(-sq((abs(p.x - cx) - 0.44) * 3.8)) * onTrail;
-        let fernClump = (1.0 - onTrail) * smoothstep(0.36, 0.76, grit * 0.65 + fineA * 0.35);
-        let darkEarth = vec3f(0.036, 0.024, 0.014);
-        let mossGreen = mix(vec3f(0.022, 0.068, 0.012), vec3f(0.12, 0.19, 0.028), sat(grit * 0.6 + fineA * 0.4));
-        let russetFern = mix(vec3f(0.20, 0.088, 0.018), vec3f(0.42, 0.19, 0.032), fineB);
-        let copperLeaf = mix(vec3f(0.32, 0.12, 0.018), vec3f(0.72, 0.42, 0.064), fineB);
+        let axWarp = abs(p.x - cx + (grit - 0.5) * 0.95 + (patchDrift - 0.5) * 0.55);
+        let onTrail = 1.0 - smoothstep(0.55, 1.58, axWarp);
+        let fernClump = (1.0 - onTrail * 0.75) * smoothstep(0.36, 0.76, patchDrift * 0.58 + fineA * 0.42);
+        let darkEarth = mix(vec3f(0.028, 0.018, 0.010), vec3f(0.068, 0.044, 0.024), fineB);
+        let mossGreen = mix(vec3f(0.018, 0.056, 0.010), vec3f(0.095, 0.155, 0.022), sat(grit * 0.55 + fineA * 0.45));
+        let russetFern = mix(vec3f(0.18, 0.078, 0.016), vec3f(0.38, 0.17, 0.028), fineB);
+        let copperLeaf = mix(vec3f(0.28, 0.11, 0.016), vec3f(0.76, 0.46, 0.068), sat(fineB * 0.55 + leafDot * 0.45));
 
-        albedo = mix(mossGreen, darkEarth, sat(onTrail * (0.48 + 0.52 * grit) + trailRut * 0.55));
-        albedo = mix(albedo, russetFern, fernClump * 0.70);
-        let leafCarpet = smoothstep(0.58 - 0.28 * lAmt, 0.82 - 0.22 * lAmt, leafTex + onTrail * 0.12 - trailRut * 0.18) * (0.34 + 0.66 * lAmt);
-        albedo = mix(albedo, copperLeaf, sat(leafCarpet * 0.88));
-        n = normalize(nIn + vec3f((fineB - 0.5) * 0.34, 0.0, (fineA - 0.5) * 0.32));
+        albedo = mix(mossGreen, darkEarth, sat(onTrail * (0.42 + 0.58 * grit) + smoothstep(0.62, 0.88, patchDrift) * 0.28));
+        albedo = mix(albedo, russetFern, fernClump * 0.62);
+        let leafScatter = smoothstep(0.54 - 0.26 * lAmt, 0.80 - 0.20 * lAmt, leafTex + (patchDrift - 0.45) * 0.28 - onTrail * 0.10) * (0.36 + 0.64 * lAmt);
+        albedo = mix(albedo, copperLeaf, sat(leafScatter * 0.88));
+        let darkTwig = smoothstep(0.78, 0.94, 1.0 - abs(fineB * 2.0 - 1.0)) * smoothstep(0.45, 0.80, grit);
+        albedo *= mix(1.0, 0.42, darkTwig * 0.55);
+        n = normalize(nIn + vec3f((fineB - 0.5) * 0.42 + (leafDot - 0.5) * 0.22, 0.0, (fineA - 0.5) * 0.38 + (leafDot - 0.5) * 0.22));
     } else if (matId < 2.5) {
-        let ringY = p.y * 12.5 + sin(p.x * 4.8 + pzLin * (TAU / 6.0)) * 0.85;
+        let ringY = p.y * 14.0 + sin(p.x * 5.2 + pzLin * (TAU / 6.0)) * 0.85;
         let horizBand = noise2Z(vec2f(ringY, p.x * 2.4 + pzLin * 1.0), 24.0);
-        let fineBark = noise2Z(vec2f(p.x * 10.0, p.y * 30.0 + pzLin * 4.0), 96.0);
-        let lenticel = smoothstep(0.62, 0.78, horizBand * 0.70 + fineBark * 0.30);
-        let peelPatch = smoothstep(0.68, 0.84, noise2Z(vec2f(p.y * 5.0, p.x * 3.5 + pzLin * 2.0), 48.0));
-        let knots = smoothstep(0.74, 0.90, noise2Z(vec2f(p.x * 4.2 + p.y * 2.2, pzLin * 3.0), 72.0));
+        let fineBark = noise2Z(vec2f(p.x * 11.0, p.y * 34.0 + pzLin * 4.0), 96.0);
+        let lentThin = smoothstep(0.58, 0.78, 0.5 + 0.5 * sin(ringY * 3.1 + horizBand * 4.2)) * smoothstep(0.40, 0.76, fineBark);
+        let lenticel = sat(smoothstep(0.60, 0.76, horizBand * 0.68 + fineBark * 0.32) + lentThin * 0.85);
+        let peelPatch = smoothstep(0.64, 0.82, noise2Z(vec2f(p.y * 5.2, p.x * 3.8 + pzLin * 2.0), 48.0));
+        let knots = smoothstep(0.70, 0.86, noise2Z(vec2f(p.x * 4.4 + p.y * 2.4, pzLin * 3.0), 72.0));
         let gY = forestGroundY(p.xz, zScroll);
         let darkBase = 1.0 - smoothstep(0.16, 0.98, p.y - gY);
         let baseMoss = (1.0 - smoothstep(0.05, 0.52, p.y - gY)) * smoothstep(0.35, 0.75, fineBark);
 
-        let whiteBark = mix(vec3f(0.64, 0.62, 0.58), vec3f(0.88, 0.85, 0.78), fineBark);
-        let peelAmber = vec3f(0.42, 0.25, 0.13);
-        let darkCrevice = vec3f(0.032, 0.030, 0.028);
-        let fissuredBase = mix(vec3f(0.024, 0.022, 0.020), vec3f(0.14, 0.12, 0.10), fineBark);
-        albedo = mix(whiteBark, peelAmber, peelPatch * 0.52);
-        albedo = mix(albedo, darkCrevice, sat(lenticel * 0.86 + knots * 0.74));
-        albedo = mix(albedo, fissuredBase, darkBase * 0.92);
-        albedo = mix(albedo, vec3f(0.05, 0.12, 0.022), baseMoss * 0.58);
-        n = normalize(nIn + vec3f((fineBark - 0.5) * 0.28 + (lenticel - 0.5) * 0.18, (horizBand - 0.5) * 0.26, (fineBark - 0.5) * 0.28));
+        let whiteBark = mix(vec3f(0.72, 0.70, 0.65), vec3f(0.96, 0.94, 0.88), sat(fineBark * 0.68 + 0.28));
+        let peelAmber = vec3f(0.44, 0.24, 0.10);
+        let charcoalBark = vec3f(0.014, 0.013, 0.012);
+        let fissuredBase = mix(vec3f(0.014, 0.013, 0.012), vec3f(0.11, 0.095, 0.078), fineBark);
+        albedo = mix(whiteBark, peelAmber, peelPatch * 0.58);
+        albedo = mix(albedo, charcoalBark, sat(lenticel * 0.94 + knots * 0.86));
+        albedo = mix(albedo, fissuredBase, darkBase * 0.94);
+        albedo = mix(albedo, vec3f(0.045, 0.11, 0.020), baseMoss * 0.58);
+        n = normalize(nIn + vec3f((fineBark - 0.5) * 0.34 + (lenticel - 0.5) * 0.26, (horizBand - 0.5) * 0.32 - lentThin * 0.24, (fineBark - 0.5) * 0.34));
     } else if (matId < 3.5) {
         let st = fbm3Z(vec2f(p.x * 4.0, pzLin * 4.0), 96.0);
         let granite = mix(vec3f(0.14, 0.14, 0.13), vec3f(0.28, 0.27, 0.24), st);
@@ -314,17 +319,21 @@ fn compositeBirchCanopy(eye : vec3f, ray : vec3f, bgCol : vec3f, depth : f32, zS
 
     if (cAmt > 0.02) {
         let cStep = 2.4;
-        let k0 = floor((eye.z + zScroll) / cStep);
-        for (var k : i32 = 0; k < 10; k = k + 1) {
+        let uCan = (eye.z + zScroll) / cStep;
+        let k0 = floor(uCan);
+        let kFrac = fract(uCan);
+        for (var k : i32 = 1; k <= 10; k = k + 1) {
             if (trans < 0.05) { break; }
             let idx = k0 + f32(k);
             let cMod = wrapMod(idx, 10.0);
-            let cz = (idx + 0.5) * cStep - zScroll;
+            let cz = idx * cStep - zScroll;
             let ct = (cz - eye.z) / ray.z;
             if (ct <= 1.6 || ct >= depth || ct > 26.0) { continue; }
             let cp = eye + ray * ct;
             if (cp.y < 2.2 || cp.y > 7.8) { continue; }
 
+            var stationFade = 1.0;
+            if (k == 1) { stationFade = 1.0 - kFrac; } else if (k == 10) { stationFade = kFrac; }
             let cx = trailCenterX(cz + zScroll);
             let dx = cp.x - cx;
             let ax = abs(dx);
@@ -338,7 +347,7 @@ fn compositeBirchCanopy(eye : vec3f, ray : vec3f, bgCol : vec3f, depth : f32, zS
             let lfC = noise2(vec2f(dx * 16.0 + cMod * 5.3, cp.y * 17.0));
             let cluster = sat(lfA * 0.48 + lfB * 0.32 + lfC * 0.20);
             let thresh = 0.65 - 0.25 * cAmt - 0.08 * smoothstep(1.2, 4.2, ax);
-            let alpha = smoothstep(thresh, thresh + 0.18, cluster) * hMask;
+            let alpha = smoothstep(thresh, thresh + 0.18, cluster) * hMask * stationFade;
             if (alpha > 0.02) {
                 let rangeFade = smoothstep(1.8, 4.2, ct) * (1.0 - smoothstep(18.0, 25.5, ct));
                 let aEff = sat(alpha * rangeFade * 0.88);
@@ -363,21 +372,28 @@ fn compositeBirchCanopy(eye : vec3f, ray : vec3f, bgCol : vec3f, depth : f32, zS
     if (sbAmt > 0.02) {
         var beamAcc = vec3f(0.0);
         let bStep = 4.0;
-        let k0 = floor((eye.z + zScroll) / bStep);
-        for (var k : i32 = 0; k < 5; k = k + 1) {
+        let uB = (eye.z + zScroll) / bStep;
+        let k0 = floor(uB);
+        let kFrac = fract(uB);
+        for (var k : i32 = 1; k <= 6; k = k + 1) {
             let idx = k0 + f32(k);
             let bMod = wrapMod(idx, 6.0);
-            let sz = (idx + 0.55) * bStep - zScroll;
+            let sz = idx * bStep - zScroll;
             let st = (sz - eye.z) / ray.z;
             if (st <= 2.0 || st >= depth || st > 24.0) { continue; }
             let sp = eye + ray * st;
             if (sp.y < 0.0 || sp.y > 5.5) { continue; }
+            var stationFade = 1.0;
+            if (k == 1) { stationFade = 1.0 - kFrac; } else if (k == 6) { stationFade = kFrac; }
             let cx = trailCenterX(sz + zScroll);
             let beamX = cx + 1.85 - (4.5 - sp.y) * 0.72 + 0.35 * sin(bMod * 2.1);
-            let env = exp(-sq((sp.x - beamX) * 0.85)) * smoothstep(0.0, 0.9, sp.y) * (1.0 - smoothstep(3.4, 5.4, sp.y));
-            let stripe = 0.45 + 0.55 * sin((sp.x - beamX) * 4.8 + 0.22 * sin(t + bMod * 1.6));
-            let rangeFade = smoothstep(2.2, 5.4, st) * (1.0 - smoothstep(16.0, 23.5, st));
-            beamAcc += vec3f(1.08, 0.82, 0.40) * env * stripe * rangeFade * 0.16;
+            let dxB = sp.x - beamX;
+            let env = exp(-sq(dxB * 0.78)) * smoothstep(0.0, 0.85, sp.y) * (1.0 - smoothstep(3.5, 5.4, sp.y));
+            let rayA = smoothstep(0.18, 0.88, 0.5 + 0.5 * sin(dxB * 5.0 + 0.22 * sin(t + bMod * 1.6)));
+            let rayB = smoothstep(0.28, 0.92, 0.5 + 0.5 * sin(dxB * 10.6 - 0.18 * cos(t - bMod * 1.1) + 1.1));
+            let stripe = 0.26 + 0.54 * rayA + 0.40 * rayB;
+            let rangeFade = smoothstep(2.2, 5.4, st) * (1.0 - smoothstep(16.0, 23.5, st)) * stationFade;
+            beamAcc += vec3f(1.08, 0.82, 0.40) * env * stripe * rangeFade * 0.165;
         }
         outCol += beamAcc * sbAmt;
     }
@@ -486,10 +502,10 @@ fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
         ) + vec3f(1e-6));
         col = shadeBirchForest(hp, n, matId, ray, zScroll, sunDir);
         let sb = 0.55 + 0.65 * sat(uniforms.sunbeams);
-        let fog = 1.0 - exp(-max(0.0, bestT - 6.5) * (0.032 + 0.038 * sat(uniforms.mist)));
-        let farFade = smoothstep(21.0, maxDist - 2.0, bestT);
-        let fogCol = mix(vec3f(0.34, 0.28, 0.16), vec3f(0.64, 0.52, 0.32) * sb, sat(pow(max(1e-4, sat(dot(ray, sunDir))), 1.4) * 0.72 + 0.22));
-        col = mix(col, mix(fogCol, skyCol, farFade), sat(max(fog * 0.76, farFade)));
+        let fog = 1.0 - exp(-max(0.0, bestT - 8.5) * (0.020 + 0.026 * sat(uniforms.mist)));
+        let farFade = smoothstep(24.5, maxDist - 1.5, bestT);
+        let fogCol = mix(vec3f(0.22, 0.17, 0.095), vec3f(0.54, 0.42, 0.23) * sb, sat(pow(max(1e-4, sat(dot(ray, sunDir))), 1.4) * 0.70 + 0.20));
+        col = mix(col, mix(fogCol, skyCol * 0.84, farFade), sat(max(fog * 0.58, farFade * 0.88)));
     }
 
     col = compositeBirchCanopy(eye, ray, col, bestT, zScroll, t, sunDir);
