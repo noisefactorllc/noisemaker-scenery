@@ -119,32 +119,45 @@ float tarnHeight(vec2 xz) {
     float rockNoise = fbm2Z(vec2(xz.x * 0.65 + side * 3.1, pzLin * 0.5), 12.0);
     // Stepped angular glaciated granite bedrock ledges and fractured shoreline slabs
     float slabStep = (floor(rockNoise * 3.2) + smoothstep(0.18, 0.82, fract(rockNoise * 3.2))) / 3.2;
-    float cragFine = ridged2Z(vec2(xz.x * 1.65 + side * 2.1, pzLin * (12.0 / PERIOD_Z)), 12.0);
-    float boulder = smoothstep(0.56, 0.88, ridged2Z(vec2(xz.x * 1.35 + 1.4, pzLin * 1.0), 24.0)) * 0.28 * (1.0 - smoothstep(2.4, 5.4, shoreDist));
-    float promontory = shelf * (0.14 + 0.34 * slabStep + 0.24 * cragFine) + boulder * shelf;
+    float cragFine = ridged2Z(vec2(xz.x * 1.05 + side * 2.1, pzLin * (12.0 / PERIOD_Z)), 12.0);
+    float boulder = smoothstep(0.54, 0.86, ridged2Z(vec2(xz.x * 0.95 + 1.4, pzLin * 0.75), 18.0)) * 0.22 * (1.0 - smoothstep(1.6, 3.8, shoreDist));
+    float promontory = shelf * (0.14 + 0.34 * slabStep + 0.20 * cragFine) + boulder * shelf;
 
     // Low terraced foreground granite benches so the panoramic glacial cirque rises unobstructed above the tarn
     float wallT = max(0.0, shoreDist - 2.65);
     float crag = ridged2Z(vec2(xz.x * 0.36 + side * 1.7, pzLin * (6.0 / PERIOD_Z)), 6.0);
-    float flankRise = min(1.85, pow(max(1e-4, wallT * 0.12), 1.10) * (0.78 + 0.85 * crag));
-    float talus = smoothstep(0.9, 4.4, shoreDist) * 0.36 * cragFine;
+    float flankRise = min(1.75, pow(max(1e-4, wallT * 0.12), 1.10) * (0.78 + 0.82 * crag));
+    float talus = smoothstep(0.9, 4.4, shoreDist) * 0.24 * cragFine;
 
     float bedDip = (1.0 - shelf) * (-0.12 + 0.04 * rockNoise);
     return bedDip + promontory + talus + flankRise;
 }
 
 float cirqueRidgeH(float u) {
-    float leftPeak = max(0.305 * max(0.0, 1.0 - abs(u + 0.46) * 2.35), 0.240 * max(0.0, 1.0 - abs(u + 0.72) * 2.45));
-    float midPeak = max(0.242 * max(0.0, 1.0 - abs(u + 0.09) * 3.65), 0.175 * max(0.0, 1.0 - abs(u - 0.08) * 3.05));
-    float rightPeak = max(
-        max(0.355 * max(0.0, 1.0 - abs(u - 0.48) * 2.05), 0.275 * max(0.0, 1.0 - abs(u - 0.26) * 2.95)),
-        0.310 * max(0.0, 1.0 - abs(u - 0.80) * 1.95)
-    );
-    float ridgeMacro = max(max(leftPeak, midPeak), rightPeak) + 0.048 * smoothstep(0.32, 0.96, abs(u));
-    float j1 = 1.0 - abs(noise2(vec2(u * 9.0 + 3.2, 2.4)) * 2.0 - 1.0);
-    float j2 = 1.0 - abs(noise2(vec2(u * 23.0 - 1.7, 6.1)) * 2.0 - 1.0);
-    float j3 = 1.0 - abs(noise2(vec2(u * 52.0 + 5.4, 9.3)) * 2.0 - 1.0);
-    return ridgeMacro + (j1 * 0.040 + j2 * 0.018 + j3 * 0.008 - 0.018) * smoothstep(0.02, 0.16, ridgeMacro);
+    // Asymmetric multi-crag left massif, low offset central glacial saddle/tooth, and dominant broken sunlit RHS ridge
+    float leftMain = 0.258 * max(0.0, 1.0 - abs(u + 0.44) * 2.25);
+    float leftOuter = 0.232 * max(0.0, 1.0 - abs(u + 0.68) * 2.35);
+    float leftStep = 0.196 * max(0.0, 1.0 - abs(u + 0.28) * 3.20);
+    float leftPeak = max(max(leftMain, leftOuter), leftStep);
+
+    // Asymmetric twin-notched center crag beside a sweeping hanging-glacier col (matches study amphitheater)
+    float midCragL = 0.198 * max(0.0, 1.0 - abs(u + 0.088) * ((u + 0.088 < 0.0) ? 5.2 : 3.6));
+    float midCragR = 0.168 * max(0.0, 1.0 - abs(u + 0.025) * 4.4);
+    float saddleFloor = 0.118 * max(0.0, 1.0 - abs(u - 0.045) * 1.90);
+    float midPeak = max(max(midCragL, midCragR), saddleFloor);
+
+    // Broken serrated sunlit alpine ridge rising across the right-hand skyline
+    float rightShoulder = 0.212 * max(0.0, 1.0 - abs(u - 0.19) * 3.10);
+    float rightHorn = 0.264 * max(0.0, 1.0 - abs(u - 0.35) * 2.85);
+    float rightSummit = 0.318 * max(0.0, 1.0 - abs(u - 0.56) * 2.10);
+    float rightFar = 0.296 * max(0.0, 1.0 - abs(u - 0.82) * 1.95);
+    float rightPeak = max(max(rightShoulder, rightHorn), max(rightSummit, rightFar));
+
+    float ridgeMacro = max(max(leftPeak, midPeak), rightPeak) + 0.036 * smoothstep(0.36, 0.96, abs(u));
+    float j1 = 1.0 - abs(noise2(vec2(u * 9.5 + 3.2, 2.4)) * 2.0 - 1.0);
+    float j2 = 1.0 - abs(noise2(vec2(u * 24.0 - 1.7, 6.1)) * 2.0 - 1.0);
+    float j3 = 1.0 - abs(noise2(vec2(u * 54.0 + 5.4, 9.3)) * 2.0 - 1.0);
+    return ridgeMacro + (j1 * 0.038 + j2 * 0.019 + j3 * 0.009 - 0.018) * smoothstep(0.02, 0.14, ridgeMacro);
 }
 
 // Distant panoramic glacial cirque amphitheater, hanging glaciers, alpenglow peaks, and shoreline spruces
@@ -182,80 +195,124 @@ vec3 evalAlpineHorizon(vec3 rd, vec3 sunDir, float zScroll, float t) {
     if (rd.y < ridgeH) {
         float hFrac = sat((ridgeH - rd.y) / max(0.06, ridgeH));
         float dRidge = (cirqueRidgeH(u + 0.008) - cirqueRidgeH(u - 0.008)) * 22.0;
-        // Continuous smooth slope tilt across center peak + high-frequency vertical/diagonal granite aretes
+        // Continuous smooth slope tilt across center peak + carved glacial granite ribs & arêtes
         float slopeTilt = clamp(-u * 2.8, -1.0, 1.0);
         vec2 pUv = vec2(u * 42.0 + slopeTilt * rd.y * 26.0, rd.y * 19.0);
         float ribA = 1.0 - abs(fbm3(pUv + vec2(3.1, 1.7)) * 2.0 - 1.0);
+        float ribSun = 1.0 - abs(fbm3(pUv + vec2(3.1 - 0.42, 1.7 + 0.14)) * 2.0 - 1.0);
         float ribB = 1.0 - abs(fbm3(vec2(u * 78.0 - slopeTilt * rd.y * 38.0, rd.y * 34.0) + vec2(ribA * 1.4, 0.0)) * 2.0 - 1.0);
         float strata = noise2(vec2(u * 34.0, rd.y * 74.0 + ribA * 1.8));
         float granFine = noise2(vec2(u * 136.0, rd.y * 112.0));
-        float microSlope = (ribB - ribA) * 1.65 + (granFine - 0.5) * 0.45;
-        vec3 pn = normalize(vec3(-dRidge * 0.65 + microSlope, 0.42 + 0.34 * strata, -0.82));
+        float microSlope = (ribB - ribA) * 1.85 + (granFine - 0.5) * 0.45;
+        vec3 pn = normalize(vec3(-dRidge * 0.65 + microSlope, 0.40 + 0.36 * strata, -0.82));
 
-        // Direct sunrise alpenglow illuminating sun-facing right peaks and upper arete crests
-        float directSun = sat(dot(pn, sunDir));
+        // Glacial granite ribs casting directional dawn shadows into recessed cirque bowls
+        float ridgeCast = smoothstep(0.004, 0.052, cirqueRidgeH(u - 0.055) - (rd.y + 0.018));
+        float ribCast = smoothstep(0.04, 0.34, ribSun - ribA);
+        float bowlShadow = sat(1.0 - max(ridgeCast * 0.78, ribCast * 0.72));
+
+        // Direct sunrise alpenglow illuminating sun-facing right peaks and prominent granite ribs
+        float directSun = sat(dot(pn, sunDir)) * (0.28 + 0.72 * bowlShadow);
         float rightBias = smoothstep(-0.12, 0.36, u + (rd.y - 0.14) * 1.35) * smoothstep(0.09, 0.25, rd.y);
-        float ridgeCrest = 1.0 - smoothstep(0.05, 0.55, hFrac);
-        float rightWarmth = sat(directSun * 0.60 + rightBias * (0.45 + 0.55 * ridgeCrest));
+        float ridgeCrest = 1.0 - smoothstep(0.05, 0.52, hFrac);
+        float rightWarmth = sat(directSun * 0.68 + rightBias * (0.36 + 0.64 * ridgeCrest) * (0.30 + 0.70 * bowlShadow));
 
-        // Crisp hanging cirque glaciers nestled inside rocky mountain bowls & narrow snow couloirs
-        float chute = pow(max(1e-4, 1.0 - ribA), 3.0) * smoothstep(0.09, 0.24, rd.y) * smoothstep(0.38, 0.78, strata);
-        float bowlMask = exp(-sq((u + 0.09) * 8.4)) * smoothstep(0.08, 0.16, rd.y) * (1.0 - smoothstep(0.18, 0.23, rd.y));
-        float rightGlacier = exp(-sq((u - 0.36) * 4.5)) * smoothstep(0.145, 0.22, rd.y) * (1.0 - smoothstep(0.24, 0.30, rd.y));
-        float leftGlacier = exp(-sq((u + 0.44) * 5.0)) * smoothstep(0.145, 0.21, rd.y) * (1.0 - smoothstep(0.23, 0.29, rd.y));
-        float cornice = (1.0 - smoothstep(0.03, 0.20, hFrac)) * smoothstep(0.52, 0.84, ribB * 0.5 + strata * 0.5) * smoothstep(0.18, 0.27, rd.y);
-        float glacierSheet = sat(bowlMask * 0.95 + rightGlacier * 0.88 + leftGlacier * 0.82) * smoothstep(0.30, 0.60, 0.48 + 0.52 * strata - ribA * 0.34);
-        float snowMask = sat(glacierSheet * (0.48 + 0.55 * snowAmt) + (chute * 0.78 + cornice * 0.46) * snowAmt);
-        snowMask *= smoothstep(0.06, 0.115, rd.y);
+        // Slope-settled snow & hanging cirque glaciers nestled in recessed shelves/saddle basin
+        float slopeHold = smoothstep(0.24, 0.68, pn.y + (strata - 0.48) * 0.42 - ribA * 0.26);
+        float chute = pow(max(1e-4, 1.0 - ribA), 2.8) * smoothstep(0.06, 0.22, rd.y) * smoothstep(0.34, 0.76, strata);
+        float saddleGlacier = exp(-sq((u + 0.05 + (rd.y - 0.10) * 0.72) * 7.2)) * smoothstep(0.062, 0.125, rd.y) * (1.0 - smoothstep(0.145, 0.185, rd.y));
+        float rightShelfY = rd.y - (u - 0.36) * 0.14;
+        float rightGlacier = exp(-sq((u - 0.42) * 3.8)) * smoothstep(0.140, 0.195, rightShelfY) * (1.0 - smoothstep(0.215, 0.275, rightShelfY));
+        float leftShelfY = rd.y + (u + 0.44) * 0.12;
+        float leftGlacier = exp(-sq((u + 0.44) * 4.8)) * smoothstep(0.135, 0.185, leftShelfY) * (1.0 - smoothstep(0.205, 0.255, leftShelfY));
+        float cornice = (1.0 - smoothstep(0.03, 0.18, hFrac)) * smoothstep(0.48, 0.84, strata) * smoothstep(0.16, 0.25, rd.y);
+        float glacierSheet = sat(saddleGlacier * 0.96 + rightGlacier * 0.94 + leftGlacier * 0.82) * smoothstep(0.20, 0.60, slopeHold + 0.26);
+        float snowMask = sat(glacierSheet * (0.52 + 0.52 * snowAmt) + (chute * 0.82 * slopeHold + cornice * 0.44) * snowAmt);
+        snowMask *= smoothstep(0.050, 0.105, rd.y);
 
-        // Deep craggy dark alpine granite massif & sweeping grey talus fans grounded right to the shoreline
-        vec3 rockDark = vec3(0.015, 0.021, 0.036);
-        vec3 rockMid = vec3(0.072, 0.082, 0.106);
-        vec3 screeCol = vec3(0.095, 0.106, 0.124);
-        vec3 rockAlb = mix(rockDark, rockMid, sat(ribA * 0.44 + ribB * 0.36 + granFine * 0.20));
-        float talusMask = (1.0 - smoothstep(0.025, 0.125, rd.y)) * smoothstep(-0.36, 0.36, 0.40 - abs(u));
-        rockAlb = mix(rockAlb, screeCol * (0.80 + 0.38 * granFine), talusMask * 0.62);
+        // Deep craggy alpine granite massif & sweeping grey talus fans grounded right to the valley floor
+        vec3 rockDark = vec3(0.014, 0.020, 0.036);
+        vec3 rockMid = vec3(0.074, 0.084, 0.108);
+        vec3 screeCol = vec3(0.100, 0.112, 0.130);
+        vec3 rockAlb = mix(rockDark, rockMid, sat(ribA * 0.46 + ribB * 0.34 + granFine * 0.20));
+        float talusMask = (1.0 - smoothstep(0.025, 0.130, rd.y)) * smoothstep(-0.36, 0.36, 0.42 - abs(u));
+        rockAlb = mix(rockAlb, screeCol * (0.78 + 0.40 * granFine), talusMask * 0.66);
 
-        vec3 snowCool = vec3(0.36, 0.47, 0.66);
-        vec3 snowWarm = vec3(0.96, 0.68, 0.46);
-        vec3 rockWarm = vec3(0.96, 0.50, 0.26);
+        vec3 snowCool = vec3(0.32, 0.44, 0.66);
+        vec3 snowWarm = vec3(0.98, 0.68, 0.45);
+        vec3 rockWarm = vec3(0.98, 0.50, 0.26);
 
-        vec3 coolAmb = vec3(0.34, 0.45, 0.68);
-        vec3 litRock = rockAlb * (coolAmb * (0.30 + 0.70 * ribB) + rockWarm * rightWarmth * glowAmt * 1.75);
-        vec3 litSnow = mix(snowCool, snowWarm, sat(rightWarmth * glowAmt * 1.38));
-        litSnow *= (0.74 + 0.28 * sat(directSun + 0.35));
+        vec3 coolAmb = vec3(0.32, 0.44, 0.68) * mix(0.62, 1.0, bowlShadow);
+        vec3 litRock = rockAlb * (coolAmb * (0.28 + 0.72 * ribB) + rockWarm * rightWarmth * glowAmt * 1.88);
+        vec3 litSnow = mix(snowCool, snowWarm, sat(rightWarmth * glowAmt * 1.42));
+        litSnow *= (0.68 + 0.34 * sat(directSun + 0.32));
 
         vec3 mtnCol = mix(litRock, litSnow, snowMask);
-        mtnCol = mix(mtnCol, vec3(0.08, 0.13, 0.24), 0.14 * (1.0 - smoothstep(0.04, 0.22, rd.y)));
+        // Atmospheric aerial perspective separating the far glacial cirque from closer valley shoulders
+        mtnCol = mix(mtnCol, vec3(0.15, 0.23, 0.38), 0.22 * (1.0 - smoothstep(0.04, 0.28, rd.y)));
 
-        // Organic dense subalpine conifer silhouette with cell-jittered irregular heights & clustered stands (no periodic picket fence)
-        float flankTreeBase = 0.006 + 0.068 * pow(max(1e-4, smoothstep(0.24, 0.84, abs(u + 0.02))), 1.55);
-        float centerOpening = smoothstep(0.05, 0.26, abs(u + 0.04));
-        float standDens = 0.38 + 0.62 * fbm3(vec2(u * 12.0 + 1.9, 3.4));
-        float cA = floor(u * 82.0);
-        float fA = fract(u * 82.0);
-        float pA = 0.25 + 0.50 * hash21(vec2(cA, 7.1));
-        float hA = (0.35 + 0.65 * hash21(vec2(cA, 19.3))) * max(0.0, 1.0 - abs(fA - pA) * 2.8);
-        float cB = floor(u * 134.0 + 3.7);
-        float fB = fract(u * 134.0 + 3.7);
+        // Distinct closer mid-ground valley shoulder spurs flanking the glacial tarn with organic craggy profiles
+        float spurJitter = 0.026 * (fbm3(vec2(u * 14.0 + 1.3, 4.1)) - 0.45)
+            + 0.012 * (1.0 - abs(noise2(vec2(u * 38.0 - 2.1, 7.2)) * 2.0 - 1.0));
+        float leftSpur = 0.195 * pow(max(1e-4, smoothstep(0.14, 0.84, -u)), 1.25) + spurJitter * smoothstep(0.12, 0.34, -u);
+        float rightSpur = 0.225 * pow(max(1e-4, smoothstep(0.12, 0.84, u)), 1.25) + spurJitter * smoothstep(0.10, 0.32, u);
+        float spurH = max(leftSpur, rightSpur);
+        if (rd.y < spurH) {
+            float spurEdge = (1.0 - smoothstep(spurH - 0.0032, spurH + 0.0032, rd.y)) * smoothstep(0.11, 0.24, abs(u));
+            float sRib = 1.0 - abs(fbm3(vec2(u * 54.0, rd.y * 28.0 + 2.3)) * 2.0 - 1.0);
+            float sGran = noise2(vec2(u * 165.0, rd.y * 135.0));
+            vec3 spurRock = mix(vec3(0.016, 0.024, 0.036), vec3(0.068, 0.078, 0.094), sat(sRib * 0.55 + sGran * 0.45));
+            // Upper-ridge grazing sunlight & lush dark conifer woods cloaking the closer flanking slopes
+            float spurSun = smoothstep(0.14, 0.25, rd.y) * smoothstep(0.35, 0.78, u) * glowAmt;
+            spurRock = spurRock * (vec3(0.28, 0.36, 0.52) + vec3(0.95, 0.52, 0.26) * spurSun * 1.65);
+            float sTalus = (1.0 - smoothstep(0.04, 0.14, rd.y)) * smoothstep(0.24, 0.58, abs(u));
+            spurRock = mix(spurRock, vec3(0.055, 0.064, 0.074) * (0.75 + 0.45 * sGran), sTalus * 0.55);
+            // Upper subalpine spruce forest belt with irregular feathered conifer tips climbing the flanking walls
+            float sTreeC = floor(u * 140.0 + 1.9);
+            float sTreeF = fract(u * 140.0 + 1.9);
+            float sTreeTip = (0.006 + 0.020 * hash21(vec2(sTreeC, 27.3))) * max(0.0, 1.0 - abs(sTreeF - 0.5) * 2.2);
+            float upperTimber = spurH * 0.68 + 0.016 * (fbm3(vec2(u * 22.0 + 5.1, 2.7)) - 0.42) + sTreeTip;
+            float upperWood = (1.0 - smoothstep(upperTimber - 0.0032, upperTimber + 0.0032, rd.y)) * smoothstep(0.020, 0.075, rd.y);
+            float woodTex = noise2(vec2(u * 130.0, rd.y * 145.0));
+            vec3 upperSpruce = mix(vec3(0.008, 0.020, 0.016), vec3(0.028, 0.050, 0.028), woodTex);
+            spurRock = mix(spurRock, upperSpruce, upperWood * 0.86);
+            mtnCol = mix(mtnCol, spurRock, spurEdge);
+        }
+
+        // Fuller tiered foreground-shoreline subalpine spruce stands tapering smoothly down to the center glacial scree fan
+        float centerOpening = smoothstep(0.05, 0.34, abs(u + 0.015));
+        float flankTreeBase = 0.010 * centerOpening + 0.082 * pow(max(1e-4, smoothstep(0.20, 0.80, abs(u + 0.015))), 1.45);
+        float standDens = 0.44 + 0.56 * fbm3(vec2(u * 11.0 + 1.9, 3.4));
+        float cA = floor(u * 76.0);
+        float fA = fract(u * 76.0);
+        float pA = 0.24 + 0.52 * hash21(vec2(cA, 7.1));
+        float hA = (0.38 + 0.62 * hash21(vec2(cA, 19.3))) * max(0.0, 1.0 - abs(fA - pA) * 2.5);
+        float cB = floor(u * 128.0 + 3.7);
+        float fB = fract(u * 128.0 + 3.7);
         float pB = 0.22 + 0.56 * hash21(vec2(cB, 31.7));
-        float hB = (0.30 + 0.70 * hash21(vec2(cB, 43.9))) * max(0.0, 1.0 - abs(fB - pB) * 2.6);
-        float cC = floor(u * 215.0 + 9.2);
-        float fC = fract(u * 215.0 + 9.2);
-        float hC = hash21(vec2(cC, 61.3)) * max(0.0, 1.0 - abs(fC - 0.5) * 2.2);
-        float spireProfile = max(hA, max(hB * 0.85, hC * 0.65));
-        float spireTip = (0.008 + 0.036 * spireProfile) * standDens * (0.24 + 0.76 * centerOpening);
+        float hB = (0.34 + 0.66 * hash21(vec2(cB, 43.9))) * max(0.0, 1.0 - abs(fB - pB) * 2.4);
+        float cC = floor(u * 205.0 + 9.2);
+        float fC = fract(u * 205.0 + 9.2);
+        float hC = hash21(vec2(cC, 61.3)) * max(0.0, 1.0 - abs(fC - 0.5) * 2.1);
+        float spireProfile = max(hA, max(hB * 0.88, hC * 0.70));
+        float spireTip = (0.006 + 0.048 * spireProfile) * standDens * centerOpening;
         float treeH = flankTreeBase + spireTip;
-        float treeMask = 1.0 - smoothstep(treeH - 0.0018, treeH + 0.0018, rd.y);
-        float needleTex = noise2(vec2(u * 140.0, rd.y * 160.0));
-        vec3 spruceCol = mix(vec3(0.005, 0.012, 0.010), vec3(0.020, 0.034, 0.020), sat(needleTex * 0.68 + (rd.y / max(0.02, treeH)) * 0.24));
+        float treeMask = (1.0 - smoothstep(treeH - 0.0020, treeH + 0.0020, rd.y)) * smoothstep(0.002, 0.012, treeH) * centerOpening;
+        float needleTex = noise2(vec2(u * 145.0, rd.y * 165.0));
+        float crownDepth = smoothstep(0.005, max(0.03, treeH), rd.y);
+        vec3 spruceCol = mix(vec3(0.004, 0.010, 0.009), vec3(0.022, 0.038, 0.022), sat(needleTex * 0.65 + crownDepth * 0.28));
         mtnCol = mix(mtnCol, spruceCol, treeMask);
 
-        // Delicate luminous dawn surface mist ribbon floating along the far water edge and spruce bench
-        float mistWave = fbm3(vec2(u * 5.2 + 0.16 * sin(t) + 0.10 * sin(phase), rd.y * 24.0 + 0.08 * cos(t)));
-        float shoreMist = exp(-sq((rd.y - 0.010) / (0.016 + 0.014 * mAmt))) * (0.45 + 0.55 * mistWave);
-        float benchMist = exp(-sq((rd.y - 0.068) / 0.018)) * smoothstep(0.24, 0.64, abs(u)) * smoothstep(0.40, 0.76, mistWave);
-        float mistFactor = sat((shoreMist * 0.58 + benchMist * 0.44) * mAmt);
+        // Thin fragmented dawn mist wisps varying organically in elevation and density across coves and conifer slopes
+        float wispA = fbm3(vec2(u * 4.6 + 0.14 * sin(t) + 0.12 * sin(phase), rd.y * 22.0 + 0.08 * cos(t)));
+        float wispB = fbm3(vec2(u * 10.5 - 0.18 * cos(t) + 0.20 * cos(phase), rd.y * 38.0 + u * 5.5));
+        float patchMask = smoothstep(0.38, 0.78, wispA * 0.56 + wispB * 0.44);
+        float coveH = 0.005 + 0.015 * wispA + 0.008 * sin(u * 7.5 + phase);
+        float shoreWisp = exp(-sq((rd.y - coveH) / (0.011 + 0.010 * wispB))) * patchMask * (0.32 + 0.68 * (1.0 - smoothstep(0.10, 0.48, abs(u + 0.08))));
+        float slopeBaseY = 0.022 + 0.115 * pow(max(1e-4, smoothstep(0.24, 0.78, abs(u))), 1.35) + 0.020 * (wispA - 0.5);
+        float slopePocket = smoothstep(0.46, 0.80, wispB) * smoothstep(0.26, 0.52, abs(u)) * (0.45 + 0.55 * smoothstep(-0.1, 0.45, u));
+        float slopeWisp = exp(-sq((rd.y - slopeBaseY) / (0.014 + 0.012 * wispA))) * slopePocket;
+        float mistFactor = sat((shoreWisp * 0.42 + slopeWisp * 0.34) * mAmt);
         vec3 mistTint = mix(vec3(0.44, 0.53, 0.64), vec3(0.68, 0.60, 0.64), glowAmt * 0.36);
         mtnCol = mix(mtnCol, mistTint, mistFactor);
 
@@ -270,12 +327,12 @@ float traceTarnTerrain(vec3 eye, vec3 ray, float maxT, float zScroll, bool isRef
     float tm = isRefl ? 0.25 : 0.30;
     float prevD = 1.0;
     float prevT = tm;
-    int maxSteps = isRefl ? 20 : 44;
+    int maxSteps = isRefl ? 18 : 40;
 
-    for (int i = 0; i < 44; i++) {
+    for (int i = 0; i < 40; i++) {
         if (i >= maxSteps || tm >= maxT) { break; }
         vec3 p = eye + ray * tm;
-        if (p.y > 14.5 && ray.y > 0.0) { return maxT; }
+        if (p.y > 3.6 && ray.y > 0.0) { return maxT; }
         float h = tarnHeight(vec2(p.x, p.z + zScroll));
         float d = p.y - h;
         if (d < 0.015 + 0.002 * tm) {
@@ -292,7 +349,7 @@ float traceTarnTerrain(vec3 eye, vec3 ray, float maxT, float zScroll, bool isRef
         }
         prevD = d;
         prevT = tm;
-        tm += max(0.08, d * (isRefl ? 0.64 : 0.48) + tm * 0.014);
+        tm += max(0.08 + tm * 0.022, d * (isRefl ? 0.58 : 0.44) + tm * 0.018);
     }
     return maxT;
 }
@@ -418,7 +475,7 @@ vec3 shadeSubmergedCobbles(vec2 xz, float waterDepth, float sunFactor) {
     float pebB = noise2Z(vec2(xz.x * 32.0, xz.y * 32.0), 768.0);
     float clusterField = noise2Z(vec2(xz.x * 1.25 + 2.1, xz.y * 1.25), 30.0);
     float rEll = length(rv) + (pebA - 0.5) * 0.075;
-    float stoneRad = 0.46 + 0.16 * hash21(bestId + vec2(5.0, 61.0));
+    float stoneRad = 0.38 + 0.24 * hash21(bestId + vec2(5.0, 61.0));
     float rGap = sqrt(d2) - sqrt(d1);
     float cobbleMask = (1.0 - smoothstep(stoneRad - 0.055, stoneRad + 0.025, rEll)) * smoothstep(0.014, 0.068, rGap);
 
@@ -465,8 +522,8 @@ vec3 shadeTarnWater(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
     float r1 = noise2Z(vec2(p.x * 2.2 + 0.12 * cos(t), pzLin * 3.0), 72.0) - 0.5;
     float r2 = noise2Z(vec2(p.x * 5.8 - 0.16 * sin(t), pzLin * 8.0), 192.0) - 0.5;
     float r3 = sin(pzLin * (TAU / 4.0) - t + p.x * 1.1) * 0.35;
-    float farCalm = 1.0 - 0.42 * smoothstep(6.0, 26.0, p.z);
-    vec3 wn = normalize(vec3((r1 * 0.55 + r2 * 0.45) * ripAmp * farCalm, 1.0, (r3 * 0.40 + r1 * 0.50 + r2 * 0.55) * ripAmp * 1.45 * farCalm));
+    float farCalm = 1.0 - 0.58 * smoothstep(4.5, 22.0, p.z);
+    vec3 wn = normalize(vec3((r1 * 0.55 + r2 * 0.45) * ripAmp * farCalm, 1.0, (r3 * 0.28 + r1 * 0.50 + r2 * 0.52) * ripAmp * 1.38 * farCalm));
 
     // Refracted shallow cobble bed with rich dark-emerald glacial absorption front
     float bedH = tarnHeight(vec2(p.x, pzLin));
@@ -490,7 +547,7 @@ vec3 shadeTarnWater(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
     bounce.y = max(0.004, bounce.y);
     bounce = normalize(bounce);
 
-    float rMax = 44.0;
+    float rMax = 30.0;
     float rDist = traceTarnTerrain(p + vec3(0.0, 0.03, 0.0), bounce, rMax, zScroll, true);
     vec3 reflCol;
     if (rDist < rMax - 0.5) {
@@ -498,7 +555,7 @@ vec3 shadeTarnWater(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
         reflCol = shadeTarnTerrain(rp, bounce, zScroll, sunDir, true);
         float rFog = 1.0 - exp(-max(0.0, rDist - 8.0) * 0.032);
         vec3 hRefl = evalAlpineHorizon(bounce, sunDir, zScroll, t);
-        reflCol = mix(reflCol, hRefl, sat(max(rFog * 0.58, smoothstep(26.0, 42.0, rDist))));
+        reflCol = mix(reflCol, hRefl, sat(max(rFog * 0.58, smoothstep(13.5, 26.5, rDist))));
     } else {
         reflCol = evalAlpineHorizon(bounce, sunDir, zScroll, t);
     }
@@ -511,9 +568,11 @@ vec3 shadeTarnWater(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
 
     vec3 col = mix(underCol, reflCol * vec3(0.92, 0.96, 1.02), reflMix);
 
-    // Subtle morning surface mist drifting low over the far half of the tarn
-    float surfMist = smoothstep(12.0, 38.0, p.z) * (0.45 + 0.55 * noise2Z(vec2(p.x * 0.35 + 0.15 * sin(t), pzLin * 0.25), 6.0));
-    col = mix(col, vec3(0.34, 0.44, 0.56), surfMist * mAmt * 0.34);
+    // Wispy patchy morning surface mist curling unevenly over sheltered coves of the far tarn
+    float mistP1 = noise2Z(vec2(p.x * 0.38 + 0.16 * sin(t), pzLin * 0.25), 6.0);
+    float mistP2 = noise2Z(vec2(p.x * 0.92 - 0.12 * cos(t), pzLin * 0.50), 12.0);
+    float surfMist = smoothstep(10.0, 34.0, p.z) * smoothstep(0.36, 0.78, mistP1 * 0.62 + mistP2 * 0.38);
+    col = mix(col, vec3(0.36, 0.46, 0.58), surfMist * mAmt * 0.28);
     return col;
 }
 
@@ -535,39 +594,53 @@ void main() {
     // Low dawn sun behind-left illuminating the right-hand peaks in warm peach-rose alpenglow
     vec3 sunDir = normalize(vec3(-0.76, 0.28, -0.58));
 
-    float maxDist = 52.0;
+    float maxDist = 36.0;
     float gT = traceTarnTerrain(eye, ray, maxDist, zScroll, false);
-    float waterT = 180.0;
-    if (ray.y < -0.0004 && eye.y > 0.0) {
+    float waterT = 1e5;
+    if (ray.y < -0.0001 && eye.y > 0.0) {
         waterT = -eye.y / ray.y;
     }
 
     vec3 col;
     float bestT = maxDist;
     bool hitWater = false;
-    if (waterT < gT && waterT < 160.0) {
-        bestT = waterT;
+    bool hitTerrain = false;
+    bool terrainValid = (gT < maxDist - 0.01);
+    if (ray.y < -0.0001 && (!terrainValid || waterT < gT)) {
+        bestT = min(waterT, 180.0);
         hitWater = true;
-        col = shadeTarnWater(eye + ray * waterT, ray, zScroll, t, sunDir);
-    } else if (gT < maxDist) {
+        col = shadeTarnWater(eye + ray * bestT, ray, zScroll, t, sunDir);
+    } else if (terrainValid) {
         bestT = gT;
+        hitTerrain = true;
         col = shadeTarnTerrain(eye + ray * gT, ray, zScroll, sunDir, false);
     } else {
         col = evalAlpineHorizon(vec3(ray.x, max(0.001, ray.y), ray.z), sunDir, zScroll, t);
     }
 
-    // Seamless atmospheric blend into the distant alpine cirque amphitheater
-    if (hitWater || bestT < maxDist - 0.5) {
+    // Seamless atmospheric blend: far water dissolves into soft horizontal shoreline mist (preserving mirror reflection, never clamped horizon stripes)
+    if (hitWater) {
         float mAmt = sat(mist);
-        float farDissolve = hitWater ? smoothstep(42.0, 130.0, bestT) : smoothstep(28.0, 50.0, bestT);
-        float fog = 1.0 - exp(-max(0.0, bestT - 12.0) * (0.014 + 0.020 * mAmt));
-        vec3 mistCol = mix(vec3(0.24, 0.32, 0.45), vec3(0.42, 0.45, 0.55), mAmt * 0.5);
+        vec3 hitP = eye + ray * bestT;
+        float mistXZ = noise2Z(vec2(hitP.x * 0.34 + 0.12 * sin(t), (hitP.z + zScroll) * 0.25), 6.0);
+        float shoreHaze = smoothstep(26.0, 118.0, bestT) * (0.48 + 0.52 * smoothstep(0.28, 0.78, mistXZ));
+        float horizonWisp = smoothstep(75.0, 175.0, bestT) * (0.38 + 0.62 * mAmt);
+        vec3 mistCol = mix(vec3(0.26, 0.35, 0.48), vec3(0.52, 0.58, 0.68), sat(mAmt * 0.58 + horizonWisp * 0.35));
+        col = mix(col, mistCol, sat(shoreHaze * (0.26 + 0.34 * mAmt) + horizonWisp * 0.42));
+    } else if (hitTerrain) {
+        float mAmt = sat(mist);
+        vec3 hitP = eye + ray * bestT;
+        float mistXZ = noise2Z(vec2(hitP.x * 0.34 + 0.12 * sin(t), (hitP.z + zScroll) * 0.25), 6.0);
+        float mistElev = exp(-max(0.0, hitP.y) * 0.72) * (0.35 + 0.65 * smoothstep(0.30, 0.78, mistXZ));
+        float farDissolve = smoothstep(14.5, 29.5, bestT);
+        float fog = (1.0 - exp(-max(0.0, bestT - 12.0) * (0.012 + 0.018 * mAmt))) * mistElev;
+        vec3 mistCol = mix(vec3(0.24, 0.32, 0.45), vec3(0.46, 0.52, 0.62), mAmt * 0.52);
         vec3 targetCol = mistCol;
         if (farDissolve > 0.005) {
-            vec3 skyCol = evalAlpineHorizon(vec3(ray.x, max(0.002, ray.y), ray.z), sunDir, zScroll, t);
-            targetCol = mix(mistCol, skyCol, sat(0.25 + 0.75 * farDissolve));
+            vec3 skyCol = evalAlpineHorizon(vec3(ray.x, max(0.004, ray.y), ray.z), sunDir, zScroll, t);
+            targetCol = mix(mistCol, skyCol, sat(0.28 + 0.72 * farDissolve));
         }
-        col = mix(col, targetCol, sat(max(fog * 0.54, farDissolve)));
+        col = mix(col, targetCol, sat(max(fog * 0.44, farDissolve)));
     }
 
     fragColor = vec4(max(col, vec3(0.0)), 1.0);
