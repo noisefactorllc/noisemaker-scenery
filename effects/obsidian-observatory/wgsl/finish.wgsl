@@ -1,0 +1,44 @@
+struct Uniforms {
+    resolution: vec2f,
+    time: f32,
+    orbit: f32,
+    track: f32,
+    altitude: f32,
+    starlight: f32,
+    lamps: f32,
+    brass: f32,
+    polish: f32,
+    motes: f32,
+    _pad0: f32,
+};
+
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var worldSampler: sampler;
+@group(0) @binding(2) var worldTex: texture_2d<f32>;
+@group(0) @binding(3) var glowSampler: sampler;
+@group(0) @binding(4) var glowTex: texture_2d<f32>;
+
+fn acesFilm(x: vec3f) -> vec3f {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+}
+
+@fragment
+fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let uv = pos.xy / max(uniforms.resolution, vec2f(1.0));
+    let px = 1.0 / max(uniforms.resolution * 0.5, vec2f(1.0));
+    var col = textureSample(worldTex, worldSampler, uv).rgb;
+    let g0 = textureSample(glowTex, glowSampler, uv).rgb;
+    let g1 = 0.25 * (
+        textureSample(glowTex, glowSampler, clamp(uv + vec2f(px.x * 2.4, 0.0), vec2f(0.001), vec2f(0.999))).rgb +
+        textureSample(glowTex, glowSampler, clamp(uv - vec2f(px.x * 2.4, 0.0), vec2f(0.001), vec2f(0.999))).rgb +
+        textureSample(glowTex, glowSampler, clamp(uv + vec2f(0.0, px.y * 2.4), vec2f(0.001), vec2f(0.999))).rgb +
+        textureSample(glowTex, glowSampler, clamp(uv - vec2f(0.0, px.y * 2.4), vec2f(0.001), vec2f(0.999))).rgb
+    );
+    col += (0.55 * g0 + 0.45 * g1) * mix(0.28, 0.48, clamp(uniforms.lamps, 0.0, 1.0));
+    col = acesFilm(col * 1.08);
+    col = pow(max(col, vec3f(0.0)), vec3f(1.0 / 2.2));
+    let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
+    let tint = mix(vec3f(0.95, 0.97, 1.04), vec3f(1.04, 0.99, 0.92), smoothstep(0.20, 0.80, luma));
+    col = clamp(col * mix(vec3f(1.0), tint, 0.5 + 0.35 * clamp(uniforms.starlight, 0.0, 1.0)), vec3f(0.0), vec3f(1.0));
+    return vec4f(col, 1.0);
+}
