@@ -1,0 +1,185 @@
+{
+  "name": "Basalt Organ",
+  "func": "basaltOrgan",
+  "description": "Glide through a sea cavern of interlocking hexagonal basalt columns. Turquoise ocean swell mirrors the golden sunlit cave arch while oblique beams pierce the coastal spray.",
+  "tags": [
+    "landscape",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "approach": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "approach"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "swell": {
+      "type": "float",
+      "default": 0.58,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "swell"
+    },
+    "sunlight": {
+      "type": "float",
+      "default": 0.66,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sunlight"
+    },
+    "mist": {
+      "type": "float",
+      "default": 0.48,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "mist"
+    },
+    "motes": {
+      "type": "float",
+      "default": 0.52,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "motes"
+    },
+    "focus": {
+      "type": "float",
+      "default": 0.54,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "focus"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet kayakDrift = osc(type: oscKind.sine, min: 0.14, max: 0.86, speed: 1, offset: 0.0)\nlet archSurge = osc(type: oscKind.sine, min: 0.12, max: 0.88, speed: 1, offset: 0.75)\nlet tideHeave = osc(type: oscKind.sine, min: 0.28, max: 0.76, speed: 2, offset: 0.18)\nlet oceanSwell = osc(type: oscKind.sine, min: 0.36, max: 0.84, speed: 2, offset: 0.42)\nlet sunBreak = osc(type: oscKind.sine, min: 0.48, max: 0.92, speed: 1, offset: 0.25)\nlet seaSpray = osc(type: oscKind.sine, min: 0.32, max: 0.72, speed: 2, offset: 0.61)\n\nbasaltOrgan(\n  travel: kayakDrift,\n  approach: archSurge,\n  altitude: tideHeave,\n  swell: oceanSwell,\n  sunlight: sunBreak,\n  mist: seaSpray,\n  motes: 0.52,\n  focus: 0.54\n)\n  .subchain(name: \"optics\", id: \"bslt\") {\n    .fxaa(strength: 0.54, sharpness: 1.04)\n    .bloom(threshold: 0.72, softKnee: 0.16, radius: 18, intensity: 0.16, taps: 15)\n    .grade(vibrance: 0.09, vignetteAmount: 0.22, vigHiProtect: 0.84)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "approach": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "swell": {
+      "slot": 1,
+      "components": "z"
+    },
+    "sunlight": {
+      "slot": 1,
+      "components": "w"
+    },
+    "mist": {
+      "slot": 2,
+      "components": "x"
+    },
+    "motes": {
+      "slot": 2,
+      "components": "y"
+    },
+    "focus": {
+      "slot": 2,
+      "components": "z"
+    }
+  },
+  "textures": {
+    "_sky": {
+      "width": 512,
+      "height": 256,
+      "format": "rgba16f"
+    },
+    "_world": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_glow": {
+      "width": {
+        "scale": 0.25
+      },
+      "height": {
+        "scale": 0.25
+      },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "sky",
+      "program": "sky",
+      "inputs": {},
+      "outputs": {
+        "color": "_sky"
+      }
+    },
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {
+        "skyTex": "_sky"
+      },
+      "outputs": {
+        "color": "_world"
+      }
+    },
+    {
+      "name": "glow",
+      "program": "glow",
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
+    }
+  ]
+}
