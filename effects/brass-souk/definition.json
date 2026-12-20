@@ -1,0 +1,123 @@
+{
+  "name": "Brass Souk",
+  "func": "brassSouk",
+  "description": "Sunlit Marrakech vaulted brass-lantern souk corridor with pierced star lamps, diagonal lattice sunbeams, hammered copper trays, and glossy turquoise zellige tile.",
+  "tags": [
+    "architecture",
+    "interior",
+    "lanterns",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "sway": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sway"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "lanterns": {
+      "type": "float",
+      "default": 0.72,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "lanterns"
+    },
+    "sunbeams": {
+      "type": "float",
+      "default": 0.74,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sunbeams"
+    },
+    "brass": {
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "brass"
+    },
+    "incense": {
+      "type": "float",
+      "default": 0.56,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "incense"
+    },
+    "glaze": {
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "glaze"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet soukWalk = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.35)\nlet soukSway = osc(type: oscKind.sine, min: 0.38, max: 0.62, speed: 1, offset: 0.0)\nlet eyeLift = osc(type: oscKind.sine, min: 0.38, max: 0.54, speed: 2, offset: 0.25)\nlet lampGlow = osc(type: oscKind.sine, min: 0.64, max: 0.84, speed: 1, offset: 0.12)\nlet sunShaft = osc(type: oscKind.sine, min: 0.64, max: 0.86, speed: 1, offset: 0.38)\nlet hazeDrift = osc(type: oscKind.sine, min: 0.46, max: 0.68, speed: 1, offset: 0.20)\n\nbrassSouk(\n  travel: soukWalk,\n  sway: soukSway,\n  altitude: eyeLift,\n  lanterns: lampGlow,\n  sunbeams: sunShaft,\n  brass: 0.7,\n  incense: hazeDrift,\n  glaze: 0.68\n)\n  .subchain(name: \"optics\", id: \"brsk\") {\n    .fxaa(strength: 0.54, sharpness: 1.04)\n    .bloom(threshold: 0.72, softKnee: 0.16, radius: 16, intensity: 0.18, taps: 15)\n    .grade(vibrance: 0.08, vignetteAmount: 0.20, vigHiProtect: 0.85)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": { "slot": 0, "components": "xy" },
+    "time":       { "slot": 0, "components": "z" },
+    "travel":     { "slot": 0, "components": "w" },
+    "sway":       { "slot": 1, "components": "x" },
+    "altitude":   { "slot": 1, "components": "y" },
+    "lanterns":   { "slot": 1, "components": "z" },
+    "sunbeams":   { "slot": 1, "components": "w" },
+    "brass":      { "slot": 2, "components": "x" },
+    "incense":    { "slot": 2, "components": "y" },
+    "glaze":      { "slot": 2, "components": "z" }
+  },
+  "textures": {
+    "_world": {
+      "width": { "scale": 1.0 },
+      "height": { "scale": 1.0 },
+      "format": "rgba16f"
+    },
+    "_glow": {
+      "width": { "scale": 0.5 },
+      "height": { "scale": 0.5 },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {},
+      "outputs": { "color": "_world" }
+    },
+    {
+      "name": "glow",
+      "program": "glow",
+      "inputs": { "worldTex": "_world" },
+      "outputs": { "color": "_glow" }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
+      "outputs": { "color": "outputTex" }
+    }
+  ]
+}
