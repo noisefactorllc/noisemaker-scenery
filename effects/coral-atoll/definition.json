@@ -1,0 +1,311 @@
+{
+  "name": "Coral Atoll",
+  "func": "coralAtoll",
+  "description": "Sunlit underwater glide along a white-sand barrier reef canyon flanked by lavender, rose, and amber staghorn and table corals beneath shimmering ocean ripples and diagonal sunbeams.",
+  "tags": [
+    "underwater",
+    "reef",
+    "coral",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "drift": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "drift"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.48,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "sunbeams": {
+      "type": "float",
+      "default": 0.74,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sunbeams"
+    },
+    "caustics": {
+      "type": "float",
+      "default": 0.78,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "caustics"
+    },
+    "coral": {
+      "type": "float",
+      "default": 0.76,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "coral"
+    },
+    "clarity": {
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "clarity"
+    },
+    "surface": {
+      "type": "float",
+      "default": 0.64,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "surface"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet reefSwim = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.35)\nlet surgeSway = osc(type: oscKind.sine, min: 0.36, max: 0.64, speed: 1, offset: 0.0)\nlet diveDepth = osc(type: oscKind.sine, min: 0.38, max: 0.58, speed: 2, offset: 0.25)\nlet rayShimmer = osc(type: oscKind.sine, min: 0.64, max: 0.86, speed: 1, offset: 0.16)\nlet causticWave = osc(type: oscKind.sine, min: 0.68, max: 0.88, speed: 1, offset: 0.42)\nlet waterClear = osc(type: oscKind.sine, min: 0.58, max: 0.78, speed: 1, offset: 0.28)\n\ncoralAtoll(\n  travel: reefSwim,\n  drift: surgeSway,\n  altitude: diveDepth,\n  sunbeams: rayShimmer,\n  caustics: causticWave,\n  coral: 0.76,\n  clarity: waterClear,\n  surface: 0.64\n)\n  .subchain(name: \"optics\", id: \"crat\") {\n    .fxaa(strength: 0.54, sharpness: 1.04)\n    .bloom(threshold: 0.76, softKnee: 0.18, radius: 16, intensity: 0.16, taps: 15)\n    .grade(vibrance: 0.10, vignetteAmount: 0.18, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "drift": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "sunbeams": {
+      "slot": 1,
+      "components": "z"
+    },
+    "caustics": {
+      "slot": 1,
+      "components": "w"
+    },
+    "coral": {
+      "slot": 2,
+      "components": "x"
+    },
+    "clarity": {
+      "slot": 2,
+      "components": "y"
+    },
+    "surface": {
+      "slot": 2,
+      "components": "z"
+    }
+  },
+  "textures": {
+    "_world": {
+      "width": {
+        "scale": 0.914
+      },
+      "height": {
+        "scale": 0.914
+      },
+      "format": "rgba16f"
+    },
+    "_glow": {
+      "width": {
+        "scale": 0.5
+      },
+      "height": {
+        "scale": 0.5
+      },
+      "format": "rgba16f"
+    },
+    "_bed": {
+      "width": 768,
+      "height": 1442,
+      "format": "rgba16f"
+    },
+    "_root": {
+      "width": 2,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_stem": {
+      "width": 192,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_box": {
+      "width": 12,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_span": {
+      "width": 1,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_tile": {
+      "width": 192,
+      "height": 112,
+      "format": "rgba32f"
+    },
+    "_shade": {
+      "width": 322,
+      "height": 578,
+      "format": "rgba16f"
+    },
+    "_wave": {
+      "width": 770,
+      "height": 578,
+      "format": "rgba16f"
+    },
+    "_school": {
+      "width": 2,
+      "height": 132,
+      "format": "rgba32f"
+    }
+  },
+  "passes": [
+    {
+      "name": "bed",
+      "program": "bed",
+      "inputs": {},
+      "outputs": {
+        "color": "_bed"
+      }
+    },
+    {
+      "name": "root",
+      "program": "root",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_root"
+      }
+    },
+    {
+      "name": "stem",
+      "program": "stem",
+      "inputs": {
+        "rootTex": "_root"
+      },
+      "outputs": {
+        "color": "_stem"
+      }
+    },
+    {
+      "name": "box",
+      "program": "box",
+      "inputs": {
+        "rootTex": "_root",
+        "stemTex": "_stem"
+      },
+      "outputs": {
+        "color": "_box"
+      }
+    },
+    {
+      "name": "span",
+      "program": "span",
+      "inputs": {
+        "boxTex": "_box"
+      },
+      "outputs": {
+        "color": "_span"
+      }
+    },
+    {
+      "name": "tile",
+      "program": "tile",
+      "inputs": {
+        "spanTex": "_span"
+      },
+      "outputs": {
+        "color": "_tile"
+      }
+    },
+    {
+      "name": "shade",
+      "program": "shade",
+      "inputs": {
+        "rootTex": "_root"
+      },
+      "outputs": {
+        "color": "_shade"
+      }
+    },
+    {
+      "name": "wave",
+      "program": "wave",
+      "inputs": {},
+      "outputs": {
+        "color": "_wave"
+      }
+    },
+    {
+      "name": "school",
+      "program": "school",
+      "inputs": {},
+      "outputs": {
+        "color": "_school"
+      }
+    },
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {
+        "bedTex": "_bed",
+        "waveTex": "_wave",
+        "rootTex": "_root",
+        "stemTex": "_stem",
+        "boxTex": "_box",
+        "tileTex": "_tile",
+        "shadeTex": "_shade",
+        "schoolTex": "_school"
+      },
+      "outputs": {
+        "color": "_world"
+      }
+    },
+    {
+      "name": "glow",
+      "program": "glow",
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
+    }
+  ]
+}

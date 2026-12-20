@@ -1,0 +1,112 @@
+#version 300 es
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
+precision highp float;
+precision highp int;
+uniform vec2 resolution;
+uniform float time;
+uniform float travel;
+uniform float drift;
+uniform float altitude;
+uniform float sunbeams;
+uniform float caustics;
+uniform float coral;
+uniform float clarity;
+uniform float surface;
+out vec4 fragColor;
+
+float hashCell(vec2 p) {
+    uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return float(h ^ (h >> 16u)) * 2.32830643654e-10;
+}
+
+float sq(float a) { return a*a; }
+vec2 turn(vec2 p, float a) {
+    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+}
+
+float wrapMod(float x, float m) { return x-m*floor(x/m); }
+
+float bend(float z) {
+    float p = z*0.3490658504;
+    return 0.303*sin(p)+0.188*cos(2.0*p+1.34)+0.043*sin(5.0*p);
+}
+
+float noise2Z(vec2 p, float repY) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (vec2(3.0) - 2.0 * f);
+    float y0 = wrapMod(i.y, repY);
+    float y1 = wrapMod(i.y + 1.0, repY);
+    return mix(
+        mix(hashCell(vec2(i.x, y0)), hashCell(vec2(i.x + 1.0, y0)), u.x),
+        mix(hashCell(vec2(i.x, y1)), hashCell(vec2(i.x + 1.0, y1)), u.x),
+        u.y
+    );
+}
+
+float fbm3Z(vec2 p, float repY) {
+    float v = 0.0;
+    float a = 0.52;
+    vec2 q = p;
+    float r = repY;
+    for (int i = 0; i < 3; i++) {
+        v += a * noise2Z(q, r);
+        q = vec2(q.x * 2.0 + 7.13, q.y * 2.0);
+        r *= 2.0;
+        a *= 0.48;
+    }
+    return v;
+}
+
+// The highest of the overlapping outcrops defines the bed, including each
+// clast's crown. The shell seed and relative rise control albedo and pores.
+vec3 outcrop(vec2 p, float count) {
+    vec2 u = p*(count/18.0);
+    float h = 0.0;
+    float tone = 0.0;
+    float crown = 0.0;
+    for (int i = 0; i<9; i++) {
+        vec2 g = floor(u)+vec2(float(i%3),float(i/3))-vec2(1.0);
+        vec2 st = vec2(g.x,wrapMod(g.y,count));
+        float a = hashCell(st+vec2(7.0));
+        vec2 v = u-g-vec2(hashCell(st+vec2(12.0)),hashCell(st+vec2(43.0)));
+        v = turn(v,6.28*a);
+        v.y *= 0.71+0.7*hashCell(st+vec2(109.0));
+        float r = 0.227+0.417*hashCell(st);
+        float cap = sqrt(max(0.0,r*r-dot(v,v)));
+        float high = (cap-0.125*r)*(0.58+0.62*a);
+        if (high>h) {
+            h = high;
+            tone = a;
+            crown = cap/r;
+        }
+    }
+    return vec3(h*18.0/count,tone,crown);
+}
+vec4 draw(vec2 pixel) {
+    vec2 p = vec2(pixel.x-384.0,pixel.y-1.0)/80.0;
+    float x = abs(p.x-bend(p.y));
+    float grains = noise2Z(p*29.0,522.0);
+    float f = fbm3Z(p*(16.0/18.0),16.0);
+    float surf = 0.008*sin(p.x*17.0+2.443461*p.y+f*6.2)+0.008*grains;
+    float edge = x+0.83*(f-0.49);
+    float ledge = smoothstep(0.926,3.18,edge);
+    vec3 b = outcrop(p,29.0);
+    vec3 c = outcrop(p,83.0);
+    float mixin = smoothstep(0.61,1.44,edge+0.31*(b.y-0.5));
+    float reef = 1.591*ledge+(0.09+0.46*ledge)*(fbm3Z(p*2.0,36.0)-0.44);
+    float g = b.x*(0.53+0.67*mixin)+c.x*0.87;
+    float shell = (g-0.057+0.061*(grains-0.37))*mixin+max(0.0,c.x-0.054)*0.31;
+    // Small corallites thicken the shallow flanks. Corrugated folds
+    // emerge only at the crowns of larger boulder corals.
+    float tissue = smoothstep(0.21,0.81,b.y+0.48*c.y-0.13)*smoothstep(0.07,0.62,b.z)*mixin;
+    float flute = sq(cos(fbm3Z(p*7.0,126.0)*14.0+p.x*17.0));
+    float relief = (0.019+0.066*flute+0.16*b.z)*tissue;
+    return vec4(reef+surf*(1.0-ledge)+shell+relief, max(mixin,0.43*smoothstep(0.052,0.11,c.x)), tissue, mix(mix(c.z,b.z,0.41),flute,tissue));
+}
+
+void main() { fragColor = draw(gl_FragCoord.xy); }
