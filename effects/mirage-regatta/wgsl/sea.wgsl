@@ -1,0 +1,64 @@
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
+struct Uniforms {
+    resolution: vec2f,
+    time: f32,
+    travel: f32,
+    approach: f32,
+    altitude: f32,
+    wind: f32,
+    spray: f32,
+    daylight: f32,
+    caustics: f32,
+    breakers: f32,
+    cloudsHigh: f32,
+    focus: f32,
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+
+// Integer spatial frequencies and whole turns of time let the lagoon
+// slide continuously under the boats while its swells move independently.
+fn draw(pixel: vec2f) -> vec4f {
+    var q: vec2f = pixel*vec2f(6.28318530718/768.0,6.28318530718/512.0);
+    var t: f32 = fract(uniforms.time)*6.28318530718;
+    var f: f32 = 1.77*sin(dot(q,vec2f(1.0,1.0))+t);
+    var h: vec3f = vec3f(0.0);
+    var w0: f32 = dot(q,vec2f(2.0,3.0))+0.000+f*0.2740-t*1.0;
+    h += 0.048*vec3f(sin(w0),vec2f(1.04720,2.35619)*cos(w0));
+    var w1: f32 = dot(q,vec2f(4.0,-1.0))+1.917+f*0.4110-t*2.0;
+    h += 0.031*vec3f(sin(w1),vec2f(2.09440,-0.78540)*cos(w1));
+    var w2: f32 = dot(q,vec2f(1.0,-7.0))+3.834+f*0.5480-t*-2.0;
+    h += 0.021*vec3f(sin(w2),vec2f(0.52360,-5.49779)*cos(w2));
+    var w3: f32 = dot(q,vec2f(8.0,4.0))+5.751+f*0.6850-t*2.0;
+    h += 0.012*vec3f(sin(w3),vec2f(4.18879,3.14159)*cos(w3));
+    var w4: f32 = dot(q,vec2f(9.0,-7.0))+7.668+f*0.8220-t*2.0;
+    h += 0.009*vec3f(sin(w4),vec2f(4.71239,-5.49779)*cos(w4));
+    var w5: f32 = dot(q,vec2f(13.0,11.0))+9.585+f*0.9590-t*3.0;
+    h += 0.007*vec3f(sin(w5),vec2f(6.80678,8.63938)*cos(w5));
+    var w6: f32 = dot(q,vec2f(23.0,-4.0))+11.502+f*1.0960-t*3.0;
+    h += 0.0048*vec3f(sin(w6),vec2f(12.04277,-3.14159)*cos(w6));
+    var w7: f32 = dot(q,vec2f(14.0,21.0))+13.419+f*1.2330-t*4.0;
+    h += 0.0043*vec3f(sin(w7),vec2f(7.33038,16.49336)*cos(w7));
+    var w8: f32 = dot(q,vec2f(34.0,-19.0))+15.336+f*1.3700-t*4.0;
+    h += 0.0031*vec3f(sin(w8),vec2f(17.80236,-14.92257)*cos(w8));
+    var w9: f32 = dot(q,vec2f(3.0,31.0))+17.253+f*1.5070-t*5.0;
+    h += 0.0022*vec3f(sin(w9),vec2f(1.57080,24.34734)*cos(w9));
+    var w10: f32 = dot(q,vec2f(51.0,18.0))+19.170+f*1.6440-t*4.0;
+    h += 0.0019*vec3f(sin(w10),vec2f(26.70354,14.13717)*cos(w10));
+    var w11: f32 = dot(q,vec2f(-47.0,34.0))+21.087+f*1.7810-t*5.0;
+    h += 0.0015*vec3f(sin(w11),vec2f(-24.60914,26.70354)*cos(w11));
+    var w12: f32 = dot(q,vec2f(-19.0,61.0))+23.004+f*1.9180-t*5.0;
+    h += 0.0011*vec3f(sin(w12),vec2f(-9.94838,47.90929)*cos(w12));
+    var w13: f32 = dot(q,vec2f(82.0,49.0))+24.921+f*2.0550-t*6.0;
+    h += 0.00096*vec3f(sin(w13),vec2f(42.93510,38.48451)*cos(w13));
+    var w14: f32 = dot(q,vec2f(93.0,-35.0))+26.838+f*2.1920-t*5.0;
+    h += 0.0009*vec3f(sin(w14),vec2f(48.69469,-27.48894)*cos(w14));
+    var w15: f32 = dot(q,vec2f(107.0,65.0))+28.755+f*2.3290-t*7.0;
+    h += 0.00073*vec3f(sin(w15),vec2f(56.02507,51.05088)*cos(w15));
+
+    return vec4f(h,0.0);
+}
+
+@fragment
+fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f { return draw(pos.xy); }
