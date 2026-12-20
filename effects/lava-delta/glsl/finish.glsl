@@ -1,0 +1,124 @@
+#version 300 es
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
+precision highp float;
+precision highp int;
+uniform vec2 resolution;
+uniform float time;
+uniform float travel;
+uniform float approach;
+uniform float altitude;
+uniform float surf;
+uniform float sheen;
+uniform float twilight;
+uniform float incandescence;
+uniform float steam;
+uniform float ejecta;
+uniform highp sampler2D worldTex;
+uniform highp sampler2D sparksTex;
+uniform highp sampler2D binsTex;
+in vec2 v_texCoord;
+out vec4 fragColor;
+
+float hashCell(vec2 p) {
+    uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return float(h ^ (h >> 16u)) * 2.32830643654e-10;
+}
+
+
+
+float sq(float a) { return a*a; }
+vec2 turn(vec2 p, float a) {
+    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+}
+
+float wave() { return 6.28318530718*fract(time); }
+vec3 viewRay(vec2 uv) {
+    float t = wave();
+    float tall = 1.0-smoothstep(0.61,1.51,resolution.x/resolution.y);
+    vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,1.217*resolution.x);
+    p = turn(p,0.0071*sin(t*2.0+1.61));
+    vec2 yz = turn(vec2(p.y,1.031-0.207*tall),0.237+0.107*tall+0.09*(altitude-0.5)+0.051*sin(t));
+    vec2 xz = turn(vec2(p.x,yz.y),0.193+0.271*(approach-0.5)+0.071*sin(2.0*t));
+    return normalize(vec3(xz.x,yz.x,xz.y));
+}
+
+vec3 expose(vec3 c) {
+    vec3 light = max(c,vec3(0.0));
+    float peak = max(light.r,max(light.g,light.b));
+    float y = dot(light,vec3(0.24,0.68,0.08));
+    float hot = smoothstep(1.2,6.0,y);
+    vec3 x = mix(light,vec3(y),0.26*hot);
+    vec3 film = x*(x+vec3(0.046))/(x*(x+vec3(0.25))+vec3(0.32));
+    vec3 colorGain = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
+    return sqrt(mix(film,colorGain,0.22-0.17*hot));
+}
+
+vec4 kernel(float f) {
+    float g = 1.0-f;
+    return vec4(-0.5*f*g*g, g*(1.0+f*(1.0-1.5*f)), f*(1.0+g*(1.0-1.5*g)), -0.5*g*f*f);
+}
+vec4 reconstruct(vec2 uv) {
+    ivec2 size = ivec2(textureSize(worldTex,0));
+    vec2 p = uv*vec2(size)-vec2(0.5);
+    ivec2 base = ivec2(floor(p));
+    vec4 wx = kernel(fract(p.x));
+    vec4 wy = kernel(fract(p.y));
+    vec3 v = vec3(0.0);
+    vec3 hi = vec3(0.0);
+    vec3 lo = vec3(100.0);
+    for (int j = 0; j < 4; j++) {
+        for (int i = 0; i < 4; i++) {
+            ivec2 pos = clamp(base+ivec2(i-1,j-1),ivec2(0),size-ivec2(1));
+            vec3 c = texelFetch(worldTex,pos,0).rgb;
+            if (i > 0 && i < 3 && j > 0 && j < 3) {
+                lo = min(lo,c);
+                hi = max(hi,c);
+            }
+            v += c*wx[i]*wy[j];
+        }
+    }
+    float z = texelFetch(worldTex,clamp(ivec2(p+vec2(0.5)),ivec2(0),size-ivec2(1)),0).a;
+    return vec4(clamp(v,lo,hi),z);
+}
+
+vec3 sprinkle(vec3 ray, float depth) {
+    if (ray.y>0.001 || ejecta < 0.001 || depth<0.51 || ray.z <= 0.0) { return vec3(0.0); }
+    vec2 q = ray.xy/(abs(ray.xy)+vec2(ray.z));
+    ivec2 uv = clamp(ivec2(floor((q+vec2(1.0))*16.0)),ivec2(0),ivec2(31));
+    vec3 light = vec3(0.0);
+    for (int j = 0; j < 8; j++) {
+        vec4 words = texelFetch(binsTex,uv+ivec2(j*32,0),0);
+        if (dot(words,vec4(1.0)) < 0.5) { continue; }
+        for (int lane = 0; lane < 4; lane++) {
+            uint bits = uint(words[lane]);
+            for (int k = 0; k < 20; k++) {
+                if (bits == 0u) { break; }
+                int id = j*80+lane*20+int(floatBitsToUint(float(bits & (~bits+1u)))>>23u)-127;
+                bits = bits & (bits-1u);
+                vec4 p = texelFetch(sparksTex,ivec2(id,0),0);
+                float d = dot(ray,p.xyz);
+                if (d >= depth || d < 0.17) { continue; }
+                vec3 diff = p.xyz-ray*d;
+                float a = hashCell(vec2(float(id),17.0));
+                float size = 0.0029+0.0051*a+0.00041*d;
+                float r = dot(diff,diff)/sq(size);
+                vec3 ink = vec3(11.711,3.61,0.271);
+                if (a < 0.47) { ink = vec3(1.17,1.37,1.91); }
+                light += ink*p.a*(exp(-r)+0.023*exp(-0.13*r))*smoothstep(0.0,0.11,depth-d);
+            }
+        }
+    }
+    return light*ejecta;
+}
+
+vec4 draw(vec2 uv) {
+    vec4 scene = reconstruct(uv);
+    float grit = hashCell(floor(uv*resolution))-0.5;
+    return vec4(clamp(expose(scene.rgb+sprinkle(viewRay(uv),scene.a))+vec3(0.013*grit),vec3(0.0),vec3(1.0)),1.0);
+}
+
+void main() { fragColor = draw(v_texCoord); }

@@ -1,0 +1,235 @@
+{
+  "name": "Lava Delta",
+  "func": "lavaDelta",
+  "description": "Skim a blue-hour basalt coast as molten streams curl over the bench and break into steam and spray.",
+  "tags": [
+    "landscape",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "approach": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "approach"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "surf": {
+      "type": "float",
+      "default": 0.67,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "surf"
+    },
+    "sheen": {
+      "type": "float",
+      "default": 0.817,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sheen"
+    },
+    "twilight": {
+      "type": "float",
+      "default": 0.69,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "twilight"
+    },
+    "incandescence": {
+      "type": "float",
+      "default": 0.711,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "incandescence"
+    },
+    "steam": {
+      "type": "float",
+      "default": 0.731,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "steam"
+    },
+    "ejecta": {
+      "type": "float",
+      "default": 0.711,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "ejecta"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet coastTravel = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet cliffLean = osc(type: oscKind.sine, min: 0.23, max: 0.77, speed: 2, offset: 0.041)\nlet breakerLift = osc(type: oscKind.sine, min: 0.21, max: 0.77, speed: 1, offset: 0.17)\nlet tideSurge = osc(type: oscKind.sine, min: 0.431, max: 0.771, speed: 2, offset: 0.13)\nlet lavaPulse = osc(type: oscKind.sine, min: 0.571, max: 0.811, speed: 3, offset: 0.08)\nlet plumeLift = osc(type: oscKind.sine, min: 0.39, max: 0.791, speed: 2, offset: 0.47)\n\nlavaDelta(\n  travel: coastTravel,\n  approach: cliffLean,\n  altitude: breakerLift,\n  surf: tideSurge,\n  sheen: 0.817,\n  twilight: 0.69,\n  incandescence: lavaPulse,\n  steam: plumeLift,\n  ejecta: 0.711\n)\n  .subchain(name: \"optics\", id: \"lvdl\") {\n    .fxaa(strength: 0.58, sharpness: 1.04)\n    .bloom(threshold: 0.68, softKnee: 0.14, radius: 18, intensity: 0.15, taps: 15)\n    .grade(vibrance: 0.09, vignetteAmount: 0.21, vigHiProtect: 0.82)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "approach": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "surf": {
+      "slot": 1,
+      "components": "z"
+    },
+    "sheen": {
+      "slot": 1,
+      "components": "w"
+    },
+    "twilight": {
+      "slot": 2,
+      "components": "x"
+    },
+    "incandescence": {
+      "slot": 2,
+      "components": "y"
+    },
+    "steam": {
+      "slot": 2,
+      "components": "z"
+    },
+    "ejecta": {
+      "slot": 2,
+      "components": "w"
+    }
+  },
+  "textures": {
+    "_bench": {
+      "width": 768,
+      "height": 960,
+      "format": "rgba32f"
+    },
+    "_sea": {
+      "width": 640,
+      "height": 640,
+      "format": "rgba32f"
+    },
+    "_mist": {
+      "width": 512,
+      "height": 512,
+      "format": "rgba32f"
+    },
+    "_world": {
+      "width": {
+        "scale": 0.787
+      },
+      "height": {
+        "scale": 0.787
+      },
+      "format": "rgba16f"
+    },
+    "_sparks": {
+      "width": 640,
+      "height": 1,
+      "format": "rgba32f"
+    },
+    "_bins": {
+      "width": 256,
+      "height": 32,
+      "format": "rgba32f"
+    }
+  },
+  "passes": [
+    {
+      "name": "bench",
+      "program": "bench",
+      "inputs": {},
+      "outputs": {
+        "color": "_bench"
+      }
+    },
+    {
+      "name": "sea",
+      "program": "sea",
+      "inputs": {},
+      "outputs": {
+        "color": "_sea"
+      }
+    },
+    {
+      "name": "mist",
+      "program": "mist",
+      "inputs": {},
+      "outputs": {
+        "color": "_mist"
+      }
+    },
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {
+        "benchTex": "_bench",
+        "seaTex": "_sea",
+        "mistTex": "_mist"
+      },
+      "outputs": {
+        "color": "_world"
+      }
+    },
+    {
+      "name": "sparks",
+      "program": "sparks",
+      "inputs": {},
+      "outputs": {
+        "color": "_sparks"
+      }
+    },
+    {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "sparksTex": "_sparks"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": {
+        "worldTex": "_world",
+        "sparksTex": "_sparks",
+        "binsTex": "_bins"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
+    }
+  ]
+}
