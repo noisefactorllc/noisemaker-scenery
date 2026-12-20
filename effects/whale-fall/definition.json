@@ -1,0 +1,221 @@
+{
+  "name": "Whale Fall",
+  "func": "whaleFall",
+  "description": "Swim into the broken ribs of a whale. A silver shoal turns above crimson tube worms among the black smokers.",
+  "tags": [
+    "landscape",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "approach": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "approach"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "erosion": {
+      "type": "float",
+      "default": 0.866,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "erosion"
+    },
+    "vents": {
+      "type": "float",
+      "default": 0.714,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "vents"
+    },
+    "current": {
+      "type": "float",
+      "default": 0.591,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "current"
+    },
+    "plumes": {
+      "type": "float",
+      "default": 0.741,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "plumes"
+    },
+    "sunlight": {
+      "type": "float",
+      "default": 0.681,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sunlight"
+    },
+    "focus": {
+      "type": "float",
+      "default": 0.461,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "focus"
+    },
+    "snow": {
+      "type": "float",
+      "default": 0.761,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "snow"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet diveArc = osc(type: oscKind.sine, min: 0.113, max: 0.882, speed: 1, offset: 0.114)\nlet surge = osc(type: oscKind.sine, min: 0.061, max: 0.886, speed: 1, offset: 0.0)\nlet buoyancy = osc(type: oscKind.sine, min: 0.14, max: 0.76, speed: 2, offset: 0.132)\nlet sway = osc(type: oscKind.sine, min: 0.391, max: 0.871, speed: 2, offset: 0.317)\nlet lightShafts = osc(type: oscKind.sine, min: 0.491, max: 0.897, speed: 2, offset: 0.194)\nlet siltFocus = osc(type: oscKind.sine, min: 0.187, max: 0.83, speed: 1, offset: 0.18)\n\nwhaleFall(\n  travel: diveArc,\n  approach: surge,\n  altitude: buoyancy,\n  erosion: 0.866,\n  vents: 0.714,\n  current: sway,\n  plumes: 0.741,\n  sunlight: lightShafts,\n  focus: siltFocus,\n  snow: 0.761\n)\n  .subchain(name: \"optics\", id: \"whal\") {\n    .fxaa(strength: 0.58, sharpness: 1.04)\n    .bloom(threshold: 0.68, softKnee: 0.14, radius: 18, intensity: 0.15, taps: 15)\n    .grade(vibrance: 0.09, vignetteAmount: 0.21, vigHiProtect: 0.82)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "approach": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "erosion": {
+      "slot": 1,
+      "components": "z"
+    },
+    "vents": {
+      "slot": 1,
+      "components": "w"
+    },
+    "current": {
+      "slot": 2,
+      "components": "x"
+    },
+    "plumes": {
+      "slot": 2,
+      "components": "y"
+    },
+    "sunlight": {
+      "slot": 2,
+      "components": "z"
+    },
+    "focus": {
+      "slot": 2,
+      "components": "w"
+    },
+    "snow": {
+      "slot": 3,
+      "components": "x"
+    }
+  },
+  "textures": {
+    "_bed": {
+      "width": 768,
+      "height": 704,
+      "format": "rgba32f"
+    },
+    "_fauna": {
+      "width": 2,
+      "height": 576,
+      "format": "rgba32f"
+    },
+    "_tiles": {
+      "width": 576,
+      "height": 80,
+      "format": "rgba32f"
+    },
+    "_world": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "bed",
+      "program": "bed",
+      "inputs": {},
+      "outputs": {
+        "color": "_bed"
+      }
+    },
+    {
+      "name": "fauna",
+      "program": "fauna",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_fauna"
+      }
+    },
+    {
+      "name": "tiles",
+      "program": "tiles",
+      "inputs": {
+        "faunaTex": "_fauna"
+      },
+      "outputs": {
+        "color": "_tiles"
+      }
+    },
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {
+        "bedTex": "_bed",
+        "faunaTex": "_fauna",
+        "tilesTex": "_tiles"
+      },
+      "outputs": {
+        "color": "_world"
+      }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
+    }
+  ]
+}
