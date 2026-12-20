@@ -14,7 +14,8 @@ uniform float motes;
 uniform float focus;
 uniform float wind;
 uniform float runnel;
-uniform highp sampler2D worldTex;
+uniform highp sampler2D fernTex;
+uniform highp sampler2D lightTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -25,30 +26,20 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+}
+
+vec3 camera() {
+    return vec3(0.96*(travel-0.5),0.575+0.28*(altitude-0.5),1.7*(approach-0.5));
+}
+
+vec3 viewRay(vec2 uv) {
+    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
+    vec2 yz = turn(vec2(film.y,1.02),-(0.156+0.03*(altitude-0.5)));
+    vec2 xz = turn(vec2(film.x,yz.y),0.13*(travel-0.5));
+    return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
 vec3 expose(vec3 c) {
@@ -60,17 +51,6 @@ vec3 expose(vec3 c) {
     vec3 film = x*(x+vec3(0.046))/(x*(x+vec3(0.25))+vec3(0.32));
     vec3 colorGain = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
-}
-
-vec3 camera() {
-    return vec3(2.8*(travel-0.5),1.24+0.7*(altitude-0.5),8.0*(approach-0.5));
-}
-
-vec3 viewRay(vec2 uv) {
-    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    vec2 yz = turn(vec2(film.y,1.09),-(0.142));
-    vec2 xz = turn(vec2(film.x,yz.y),0.22*(travel-0.5));
-    return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
 // World-aligned sheets, each with its own wind phase and focus distance.
@@ -89,21 +69,46 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         vec2 delta = fract(flow)-vec2(0.5)-(shift-vec2(0.5))*0.65;
         delta += vec2(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
         float blur = 0.0024*abs(dist-6.0*focus-1.2);
-        float rad = (0.0027+0.004*id+blur+dist*0.00074)/span;
+        float rad = (0.0017+0.0023*id+0.38*blur+dist*0.00061)/span;
         float r = dot(delta,delta)/sq(rad);
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3(3.0,2.50588,0.87059)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += vec3(2.71,1.84,0.59)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*motes;
 }
 
+vec4 tap(ivec2 pixel, float d) {
+    vec4 fog = texelFetch(lightTex,pixel,0);
+    float w = 1.0/(1.0+sq((fog.a-d)*2.1));
+    return vec4(w*fog.rgb,w);
+}
+
+vec3 radianceAt(vec2 uv, float depth) {
+    vec2 size = vec2(textureSize(lightTex,0));
+    vec2 xy = clamp(uv*size-vec2(0.5),vec2(0.0),size-vec2(1.001));
+    ivec2 i = ivec2(floor(xy));
+    vec2 f = fract(xy);
+    float d = min(20.0,depth);
+    vec4 sum = mix(mix(tap(i,d),tap(i+ivec2(1,0),d),f.x),
+                   mix(tap(i+ivec2(0,1),d),tap(i+ivec2(1,1),d),f.x),f.y);
+    vec3 air = sum.rgb/max(0.002,sum.w);
+    float ambient = mix(1.0-exp(-0.055*d*veil),air.r,smoothstep(0.04,0.72,sum.a));
+    float scatter = air.g*smoothstep(0.02,0.62,sum.a);
+    return vec3(0.18,0.41,0.51)*ambient*smoothstep(0.5,9.2,d)+vec3(1.0,0.81,0.49)*scatter;
+}
+
 vec4 draw(vec2 uv) {
-    ivec2 pixel = ivec2(uv*vec2(textureSize(worldTex,0)));
-    vec4 sampleColor = texelFetch(worldTex,pixel,0);
-    vec3 radiance = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
-    float grain = (hashCell(vec2(pixel))-0.5)*0.007;
-    return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
+    ivec2 i = ivec2(uv*vec2(textureSize(fernTex,0)));
+    vec4 s = texelFetch(fernTex,i,0);
+    vec3 ray = viewRay(uv);
+    vec3 eye = camera();
+    float t = 6.28318530718*fract(time);
+    float jitter = hashCell(vec2(i));
+    vec3 light = s.rgb*exp(-0.037*min(s.a,23.0)*veil);
+    light += radianceAt(uv,s.a)+scatter(eye,ray,s.a,t);
+    light *= 1.09;
+    return vec4(clamp(expose(light)+vec3((jitter-0.5)*0.006),vec3(0.0),vec3(1.0)),1.0);
 }
 
 void main() { fragColor = draw(v_texCoord); }

@@ -1,0 +1,167 @@
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
+struct Uniforms {
+    resolution: vec2f,
+    time: f32,
+    travel: f32,
+    approach: f32,
+    altitude: f32,
+    veil: f32,
+    motes: f32,
+    focus: f32,
+    wind: f32,
+    runnel: f32,
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var worldTex: texture_2d<f32>;
+@group(0) @binding(2) var solarTex: texture_2d<f32>;
+@group(0) @binding(3) var frondsTex: texture_2d<f32>;
+@group(0) @binding(4) var bowerTex: texture_2d<f32>;
+@group(0) @binding(5) var visibilityTex: texture_2d<f32>;
+
+fn hashCell(p: vec2f) -> f32 {
+    var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
+}
+
+fn noise2(p: vec2f) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f = f*f*(vec2f(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+}
+
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
+fn sq(a: f32) -> f32 { return a*a; }
+fn turn(p: vec2f, a: f32) -> vec2f {
+    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+}
+
+fn camera() -> vec3f {
+    return vec3f(0.96*(uniforms.travel-0.5),0.575+0.28*(uniforms.altitude-0.5),1.7*(uniforms.approach-0.5));
+}
+
+fn viewRay(uv: vec2f) -> vec3f {
+    var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
+    var yz: vec2f = turn(vec2f(film.y,1.02),-(0.156+0.03*(uniforms.altitude-0.5)));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.13*(uniforms.travel-0.5));
+    return normalize(vec3f(xz.x,yz.x,xz.y));
+}
+
+fn sun() -> vec3f { return normalize(vec3f(0.613,0.554,1.0)); }
+
+fn shaft(p: vec3f) -> f32 {
+    var at: vec2f = (p.xy-p.z*sun().xy/sun().z)/0.045333333+vec2f(287.5,220.0);
+    var pos: vec2f = clamp(at,vec2f(0.0),vec2f(382.999,286.999));
+    var i: vec2i = vec2i(floor(pos));
+    var f: vec2f = fract(pos);
+    var a: vec2f = textureLoad(solarTex,i,0).rg;
+    var b: vec2f = textureLoad(solarTex,i+vec2i(1,0),0).rg;
+    var c: vec2f = textureLoad(solarTex,i+vec2i(0,1),0).rg;
+    var d: vec2f = textureLoad(solarTex,i+vec2i(1,1),0).rg;
+    var lit: vec4f = vec4f(a.y,b.y,c.y,d.y)*smoothstep(vec4f(-0.04),vec4f(0.11),vec4f(p.z+0.083)-vec4f(a.x,b.x,c.x,d.x));
+    var sunlit: f32 = mix(mix(lit.x,lit.y,f.x),mix(lit.z,lit.w,f.x),f.y);
+    return mix(sunlit,0.22,smoothstep(0.0,16.0,length(pos-at)));
+}
+
+// Solve the rib curvature in the local frond frame. Invert the oblique
+// leaflet pitch so the mask and venation track the very same pinna.
+fn pinnae(pos: vec2f, kind: f32, width: f32, t: f32) -> vec4f {
+    var s: f32 = pos.x;
+    var id: f32 = fract(kind);
+    var rise: f32 = (0.141+0.104*id)*sin(s*3.14159);
+    if (kind > 1.0) { rise = 0.054*sin(4.71*s); }
+    if (kind > 2.0) { rise = 0.017*sin(s*19.0+id*10.0+2.0*t); }
+    var y: f32 = pos.y-rise;
+    var side: f32 = sign(y);
+    var across: f32 = abs(y);
+    var aa: f32 = clamp(width,0.00035,0.009);
+    var midrib: f32 = 1.0-smoothstep(0.0011,0.0026+aa,across*(0.56+0.81*s));
+    var count: f32 = 32.0+floor(id*21.0);
+    var span: f32 = 0.091*pow(max(0.001,sin(3.14159*s)),0.57)*(1.09-0.56*s);
+    var k: f32 = 0.48;
+    if (kind > 1.0) { count = 12.0+floor(id*14.0); span *= 0.89; k = 0.56; }
+    if (kind > 2.0) { count = 47.0; span = 0.079*(1.1-s); k = 1.04; }
+    if (across > span*1.25+aa && midrib <= 0.0) { return vec4f(0.0); }
+    var u: f32 = (s-k*across-0.93*sq(across))*count+0.21*side+0.053*sin(s*94.0+id*47.0);
+    var seed: f32 = hashCell(vec2f(floor(u),floor(kind*317.0)+side));
+    var reach: f32 = across/max(0.001,span*(0.68+0.41*seed));
+    var rib: f32 = fract(u)-0.5;
+    var halfWidth: f32 = (0.329+0.081*seed)*sqrt(sat(4.0*reach*(1.0-reach)));
+    if (kind > 1.0 && kind < 2.0) { halfWidth *= 0.78; }
+    var fall: f32 = 1.0-smoothstep(0.71,1.02,reach);
+    var cut: f32 = max((abs(rib)-halfWidth)/count,(reach-1.0)*span);
+    var blade: f32 = (1.0-smoothstep(-aa,aa,cut))*step(0.046,s)*fall;
+    var vein: f32 = exp(-32.0*abs(rib))+0.44*sq(sin(46.0*reach+8.1*abs(rib)));
+    var coverage: f32 = max(midrib,blade)*smoothstep(0.0,0.066,1.0-s);
+    return vec4f(coverage,rib*side,seed,vein+midrib);
+}
+
+fn candidates(ray: vec3f) -> u32 {
+    if (ray.z <= 0.001) { return 4294967295u; }
+    var coord: vec2f = (ray.xy/ray.z)/vec2f(0.04,0.05)+vec2f(64.0,32.0);
+    if (coord.x < 0.0 || coord.y < 0.0 || coord.x >= 128.0 || coord.y >= 64.0) {
+        return 4294967295u;
+    }
+    var pair: vec2f = textureLoad(visibilityTex,vec2i(coord),0).zw;
+    return u32(pair.x) | (u32(pair.y) << 16u);
+}
+fn draw(uv: vec2f) -> vec4f {
+    var px: vec2i = vec2i(uv*vec2f(textureDimensions(worldTex,0)));
+    var hit: vec4f = textureLoad(worldTex,px,0);
+    var eye: vec3f = camera();
+    var ray: vec3f = viewRay(uv);
+    var t: f32 = 6.28318530718*fract(uniforms.time);
+    var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
+    var mask: u32 = candidates(ray);
+    for (var g: i32 = 0; g < 32; g++) {
+        if ((mask & (1u << u32(g))) == 0u) { continue; }
+        var lo: vec4f = textureLoad(bowerTex,vec2i(0,g),0);
+        var hi: vec4f = textureLoad(bowerTex,vec2i(1,g),0);
+        var a: vec3f = (lo.xyz-eye)*inv;
+        var b: vec3f = (hi.xyz-eye)*inv;
+        var nearD: vec3f = min(a,b);
+        var farD: vec3f = max(a,b);
+        var start: f32 = max(0.0,max(nearD.x,max(nearD.y,nearD.z)));
+        if (start >= hit.a || start > min(farD.x,min(farD.y,farD.z))) { continue; }
+        for (var i: i32 = i32(lo.w); i < i32(hi.w); i++) {
+            var root: vec4f = textureLoad(frondsTex,vec2i(0,i),0);
+            var normal: vec3f = textureLoad(frondsTex,vec2i(3,i),0).xyz;
+            var depth: f32 = dot(root.xyz-eye,normal)/(dot(ray,normal)+1e-8);
+            if (depth <= 0.16 || depth >= hit.a) { continue; }
+            var spine: vec4f = textureLoad(frondsTex,vec2i(1,i),0);
+            var across: vec4f = textureLoad(frondsTex,vec2i(2,i),0);
+            var point: vec3f = eye+ray*depth;
+            var rel: vec3f = point-root.xyz;
+            var scale: f32 = 2.0*spine.w;
+            var pos: vec2f = vec2f(dot(rel,spine.xyz),dot(rel,across.xyz))/scale+vec2f(0.5,0.0);
+            if (pos.x < 0.0 || pos.x > 1.0 || abs(pos.y) > 0.36) { continue; }
+            var leaf: vec4f = pinnae(pos,root.w,0.71*depth/(min(uniforms.resolution.y,uniforms.resolution.x*1.24)*scale),t);
+            if (leaf.x < 0.028) { continue; }
+            var n: vec3f = normalize(normal+across.xyz*leaf.y*1.8+spine.xyz*(pos.x-0.5));
+            var lit: f32 = shaft(point);
+            var glint: f32 = abs(dot(n,sun()));
+            var spec: f32 = pow(max(0.0,dot(reflect(ray,n),sun())),28.0);
+            var base: f32 = 0.15+0.61*leaf.z+0.18*leaf.w;
+            var blade: vec3f = mix(vec3f(0.014,0.042,0.006),vec3f(0.15,0.25,0.016),sq(base));
+            var opening: f32 = smoothstep(0.0,0.72,pos.x);
+            var mottling: f32 = noise2(pos*vec2f(187.0,91.0)+vec2f(root.w*31.0));
+            var green: vec3f = blade*(0.14+0.51*glint)*(0.43+0.57*opening);
+            green += vec3f(0.75,0.83,0.032)*lit*glint*base*opening;
+            green += vec3f(0.43,0.61,0.69)*spec*(0.36+1.12*lit);
+            green *= 0.54+0.64*mottling+0.23*leaf.w;
+            if (root.w > 2.0) { green *= vec3f(0.63,0.51,0.12); }
+            hit = vec4f(mix(hit.rgb,green,leaf.x),mix(hit.a,depth,smoothstep(0.0,0.77,leaf.x)));
+        }
+    }
+    return hit;
+}
+
+@fragment
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
+}

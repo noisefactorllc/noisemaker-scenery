@@ -1,7 +1,7 @@
 {
   "name": "Rainvault",
   "func": "rainvault",
-  "description": "Follow a shallow creek between redwood buttresses. Wind parts the canopy and the sun finds a path through the suspended mist.",
+  "description": "Wade upstream under the roots of giant redwoods. Sunbeams trace the gaps in the canopy and water pools around the gravel bars.",
   "tags": [
     "landscape",
     "procedural"
@@ -119,22 +119,37 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 510,
+      "height": 420,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 34,
+      "height": 35,
       "format": "rgba32f"
     },
     "_solar": {
-      "width": 512,
-      "height": 256,
+      "width": 384,
+      "height": 288,
       "format": "rgba32f"
     },
     "_land": {
-      "width": 640,
-      "height": 512,
+      "width": 512,
+      "height": 448,
+      "format": "rgba32f"
+    },
+    "_fronds": {
+      "width": 4,
+      "height": 288,
+      "format": "rgba32f"
+    },
+    "_bower": {
+      "width": 2,
+      "height": 32,
+      "format": "rgba32f"
+    },
+    "_visibility": {
+      "width": 128,
+      "height": 64,
       "format": "rgba32f"
     },
     "_world": {
@@ -143,6 +158,24 @@
       },
       "height": {
         "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_fern": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_light": {
+      "width": {
+        "scale": 0.41
+      },
+      "height": {
+        "scale": 0.41
       },
       "format": "rgba16f"
     }
@@ -186,23 +219,81 @@
       }
     },
     {
+      "name": "fronds",
+      "program": "fronds",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_fronds"
+      }
+    },
+    {
+      "name": "bower",
+      "program": "bower",
+      "inputs": {
+        "frondsTex": "_fronds"
+      },
+      "outputs": {
+        "color": "_bower"
+      }
+    },
+    {
+      "name": "visibility",
+      "program": "visibility",
+      "inputs": {
+        "boundsTex": "_bounds",
+        "bowerTex": "_bower"
+      },
+      "outputs": {
+        "color": "_visibility"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "visibilityTex": "_visibility"
       },
       "outputs": {
         "color": "_world"
       }
     },
     {
+      "name": "fern",
+      "program": "fern",
+      "inputs": {
+        "worldTex": "_world",
+        "solarTex": "_solar",
+        "frondsTex": "_fronds",
+        "bowerTex": "_bower",
+        "visibilityTex": "_visibility"
+      },
+      "outputs": {
+        "color": "_fern"
+      }
+    },
+    {
+      "name": "light",
+      "program": "light",
+      "inputs": {
+        "fernTex": "_fern",
+        "solarTex": "_solar"
+      },
+      "outputs": {
+        "color": "_light"
+      }
+    },
+    {
       "name": "finish",
       "program": "finish",
       "inputs": {
-        "worldTex": "_world"
+        "fernTex": "_fern",
+        "lightTex": "_light"
       },
       "outputs": {
         "color": "outputTex"

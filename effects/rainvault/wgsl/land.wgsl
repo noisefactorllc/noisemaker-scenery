@@ -42,29 +42,21 @@ fn fbm(q: vec2f) -> f32 {
     return v;
 }
 
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
-fn heightAt(p: vec2f, t: f32) -> f32 {
-    var slope: f32 = fbm(p*0.32);
-    var cut: f32 = abs(p.x-1.37*sin(0.31*p.y+0.4));
-    var bank: f32 = smoothstep(0.67,4.6,cut+0.67*(slope-0.5));
-    var field: f32 = fbm(p*1.07+vec2f(3.79));
-
-    var ripple: f32 = sin(1.4*p.x+3.1*p.y+2.8*slope);
-    return bank*(0.09+1.67*slope*slope+0.67*field)+field*0.21-0.17+0.057*ripple;
-
+// The creek crosses the fallen shelf before bending toward the clearing.
+fn course(z: f32) -> f32 {
+    return 0.125*z+0.043*z*z/(1.0+0.034*z)+0.39*sin(z*0.89-0.6)-0.54;
 }
 
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
-    var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
-    var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    var p: vec2f = (pixel-vec2f(207.0,32.0))*0.033;
+    var seam: f32 = fbm(p*1.4);
+    var gravel: f32 = fbm(p*13.1);
+    var x: f32 = abs(p.x-course(p.y));
+    var shore: f32 = x-0.88+(seam-0.5)*0.82+0.24*sin(p.y*1.8);
+    var bed: f32 = -0.119+0.021*p.y+0.12*(seam-0.5);
+    var h: f32 = min(0.032,bed)+smoothstep(-0.26,1.96,shore)*(0.18+0.54*seam);
+    h += (gravel-0.5)*(0.047+0.041*smoothstep(-0.16,0.64,shore));
+    return vec4f(h,gravel,seam,shore);
 }
 
 @fragment

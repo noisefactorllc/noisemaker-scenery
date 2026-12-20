@@ -14,7 +14,8 @@ struct Uniforms {
     runnel: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var worldTex: texture_2d<f32>;
+@group(0) @binding(1) var fernTex: texture_2d<f32>;
+@group(0) @binding(2) var lightTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -23,30 +24,20 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+}
+
+fn camera() -> vec3f {
+    return vec3f(0.96*(uniforms.travel-0.5),0.575+0.28*(uniforms.altitude-0.5),1.7*(uniforms.approach-0.5));
+}
+
+fn viewRay(uv: vec2f) -> vec3f {
+    var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
+    var yz: vec2f = turn(vec2f(film.y,1.02),-(0.156+0.03*(uniforms.altitude-0.5)));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.13*(uniforms.travel-0.5));
+    return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
 fn expose(c: vec3f) -> vec3f {
@@ -58,17 +49,6 @@ fn expose(c: vec3f) -> vec3f {
     var film: vec3f = x*(x+vec3f(0.046))/(x*(x+vec3f(0.25))+vec3f(0.32));
     var colorGain: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
-}
-
-fn camera() -> vec3f {
-    return vec3f(2.8*(uniforms.travel-0.5),1.24+0.7*(uniforms.altitude-0.5),8.0*(uniforms.approach-0.5));
-}
-
-fn viewRay(uv: vec2f) -> vec3f {
-    var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
-    var yz: vec2f = turn(vec2f(film.y,1.09),-(0.142));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.22*(uniforms.travel-0.5));
-    return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
 // World-aligned sheets, each with its own wind phase and focus distance.
@@ -87,21 +67,46 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var delta: vec2f = fract(flow)-vec2f(0.5)-(shift-vec2f(0.5))*0.65;
         delta += vec2f(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
         var blur: f32 = 0.0024*abs(dist-6.0*uniforms.focus-1.2);
-        var rad: f32 = (0.0027+0.004*id+blur+dist*0.00074)/span;
+        var rad: f32 = (0.0017+0.0023*id+0.38*blur+dist*0.00061)/span;
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3f(3.0,2.50588,0.87059)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += vec3f(2.71,1.84,0.59)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*uniforms.motes;
 }
 
+fn tap(pixel: vec2i, d: f32) -> vec4f {
+    var fog: vec4f = textureLoad(lightTex,pixel,0);
+    var w: f32 = 1.0/(1.0+sq((fog.a-d)*2.1));
+    return vec4f(w*fog.rgb,w);
+}
+
+fn radianceAt(uv: vec2f, depth: f32) -> vec3f {
+    var size: vec2f = vec2f(textureDimensions(lightTex,0));
+    var xy: vec2f = clamp(uv*size-vec2f(0.5),vec2f(0.0),size-vec2f(1.001));
+    var i: vec2i = vec2i(floor(xy));
+    var f: vec2f = fract(xy);
+    var d: f32 = min(20.0,depth);
+    var sum: vec4f = mix(mix(tap(i,d),tap(i+vec2i(1,0),d),f.x),
+                   mix(tap(i+vec2i(0,1),d),tap(i+vec2i(1,1),d),f.x),f.y);
+    var air: vec3f = sum.rgb/max(0.002,sum.w);
+    var ambient: f32 = mix(1.0-exp(-0.055*d*uniforms.veil),air.r,smoothstep(0.04,0.72,sum.a));
+    var scatter: f32 = air.g*smoothstep(0.02,0.62,sum.a);
+    return vec3f(0.18,0.41,0.51)*ambient*smoothstep(0.5,9.2,d)+vec3f(1.0,0.81,0.49)*scatter;
+}
+
 fn draw(uv: vec2f) -> vec4f {
-    var pixel: vec2i = vec2i(uv*vec2f(textureDimensions(worldTex,0)));
-    var sampleColor: vec4f = textureLoad(worldTex,pixel,0);
-    var radiance: vec3f = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(uniforms.time));
-    var grain: f32 = (hashCell(vec2f(pixel))-0.5)*0.007;
-    return vec4f(clamp(expose(radiance)+vec3f(grain),vec3f(0.0),vec3f(1.0)),1.0);
+    var i: vec2i = vec2i(uv*vec2f(textureDimensions(fernTex,0)));
+    var s: vec4f = textureLoad(fernTex,i,0);
+    var ray: vec3f = viewRay(uv);
+    var eye: vec3f = camera();
+    var t: f32 = 6.28318530718*fract(uniforms.time);
+    var jitter: f32 = hashCell(vec2f(i));
+    var light: vec3f = s.rgb*exp(-0.037*min(s.a,23.0)*uniforms.veil);
+    light += radianceAt(uv,s.a)+scatter(eye,ray,s.a,t);
+    light *= 1.09;
+    return vec4f(clamp(expose(light)+vec3f((jitter-0.5)*0.006),vec3f(0.0),vec3f(1.0)),1.0);
 }
 
 @fragment

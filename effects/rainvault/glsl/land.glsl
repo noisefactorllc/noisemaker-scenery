@@ -43,29 +43,21 @@ float fbm(vec2 q) {
     return v;
 }
 
-float sat(float a) { return clamp(a,0.0,1.0); }
-float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
-
-float heightAt(vec2 p, float t) {
-    float slope = fbm(p*0.32);
-    float cut = abs(p.x-1.37*sin(0.31*p.y+0.4));
-    float bank = smoothstep(0.67,4.6,cut+0.67*(slope-0.5));
-    float field = fbm(p*1.07+vec2(3.79));
-
-    float ripple = sin(1.4*p.x+3.1*p.y+2.8*slope);
-    return bank*(0.09+1.67*slope*slope+0.67*field)+field*0.21-0.17+0.057*ripple;
-
+// The creek crosses the fallen shelf before bending toward the clearing.
+float course(float z) {
+    return 0.125*z+0.043*z*z/(1.0+0.034*z)+0.39*sin(z*0.89-0.6)-0.54;
 }
 
 vec4 draw(vec2 pixel) {
-    // Share the elevation field between tracing, shading and contact tests.
-    vec2 p = (pixel-vec2(320.0,86.0))*0.084;
-    float t = fract(time)*6.28318530718;
-    float h = heightAt(p,t);
-    return vec4(h,0.0,0.0,1.0);
+    vec2 p = (pixel-vec2(207.0,32.0))*0.033;
+    float seam = fbm(p*1.4);
+    float gravel = fbm(p*13.1);
+    float x = abs(p.x-course(p.y));
+    float shore = x-0.88+(seam-0.5)*0.82+0.24*sin(p.y*1.8);
+    float bed = -0.119+0.021*p.y+0.12*(seam-0.5);
+    float h = min(0.032,bed)+smoothstep(-0.26,1.96,shore)*(0.18+0.54*seam);
+    h += (gravel-0.5)*(0.047+0.041*smoothstep(-0.16,0.64,shore));
+    return vec4(h,gravel,seam,shore);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

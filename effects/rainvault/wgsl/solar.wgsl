@@ -44,17 +44,14 @@ fn fbm(q: vec2f) -> f32 {
     return v;
 }
 
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-fn sun() -> vec3f { return normalize(vec3f(0.086,0.272,1.0)); }
+
+fn sun() -> vec3f { return normalize(vec3f(0.613,0.554,1.0)); }
 
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
     var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
-    for (var g: i32 = 0; g < 34; g++) {
+    for (var g: i32 = 0; g < 35; g++) {
         var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
         var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
         var t0g: vec3f = (lo.xyz-eye)*inv;
@@ -71,7 +68,6 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
             var o: vec3f = vec3f(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
             var d: vec3f = vec3f(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
             var extent: vec3f = vec3f(u.w,v.w,w.w);
-            var invLocal: vec3f = vec3f(1.0)/(d+vec3f(1e-8));
             var a: vec3f = o/extent;
             var b: vec3f = d/extent;
             var scale: f32 = 1.0/dot(b,b);
@@ -83,13 +79,6 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
             var nearT: f32 = mid-halfT;
             var farT: f32 = mid+halfT;
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
-
-                if (textureLoad(poseTex,vec2i(0,i),0).w > 1.5) {
-                    var leaf: vec3f = (o+d*nearT)/extent;
-                    var tuft: vec2f = (o+d*nearT).xz;
-                    var needles: f32 = noise2(12.0*tuft)+0.57*noise2(tuft*33.0);
-                    if (needles < 0.21+0.94*sq(dot(leaf.xz,leaf.xz))) { continue; }
-                }
                 best = vec3f(nearT,f32(i),farT-nearT);
             }
         }
@@ -97,12 +86,18 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     return best;
 }
 
-// Parallel solar rays through an orthographic slice shared by surfaces and mist.
+// Orthographic canopy extinction. A second channel admits pools of light
+// through high, wind-driven foliage even where there is no visible trunk.
 fn draw(pixel: vec2f) -> vec4f {
-    var axis: vec3f = sun()/sun().z;
-    var start: vec3f = vec3f((pixel-vec2f(256.0,128.0))*0.077,0.0)+axis*142.0;
-    var hit: vec3f = trace(start,-axis,150.0);
-    return vec4f(142.0-hit.x,hit.z,0.0,1.0);
+    var xy: vec2f = (pixel-vec2f(288.0,220.5))*0.045333333;
+    var dir: vec3f = sun()/sun().z;
+    var hit: vec3f = trace(vec3f(xy,0.0)+dir*36.0,-dir,40.0);
+    var t: f32 = 6.28318530718*fract(uniforms.time);
+    var q: vec2f = xy+0.16*uniforms.wind*vec2f(cos(t),sin(t*2.0));
+    var leaves: f32 = fbm(2.8*q)+0.24*noise2(q*23.0);
+    var gap: f32 = exp(-sq((q.x+2.67)*0.47)-sq((q.y+1.86)*0.46));
+    var light: f32 = smoothstep(0.57,0.77,leaves+0.23*gap);
+    return vec4f(36.0-hit.x,light,0.0,1.0);
 }
 
 @fragment

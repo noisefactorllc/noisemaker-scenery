@@ -45,17 +45,14 @@ float fbm(vec2 q) {
     return v;
 }
 
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
-vec3 sun() { return normalize(vec3(0.086,0.272,1.0)); }
+
+vec3 sun() { return normalize(vec3(0.613,0.554,1.0)); }
 
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
     vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 34; g++) {
+    for (int g = 0; g < 35; g++) {
         vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
         vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
         vec3 t0g = (lo.xyz-eye)*inv;
@@ -72,7 +69,6 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
             vec3 o = vec3(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
             vec3 d = vec3(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
             vec3 extent = vec3(u.w,v.w,w.w);
-            vec3 invLocal = vec3(1.0)/(d+vec3(1e-8));
             vec3 a = o/extent;
             vec3 b = d/extent;
             float scale = 1.0/dot(b,b);
@@ -84,13 +80,6 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
             float nearT = mid-halfT;
             float farT = mid+halfT;
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
-
-                if (texelFetch(poseTex,ivec2(0,i),0).w > 1.5) {
-                    vec3 leaf = (o+d*nearT)/extent;
-                    vec2 tuft = (o+d*nearT).xz;
-                    float needles = noise2(12.0*tuft)+0.57*noise2(tuft*33.0);
-                    if (needles < 0.21+0.94*sq(dot(leaf.xz,leaf.xz))) { continue; }
-                }
                 best = vec3(nearT,float(i),farT-nearT);
             }
         }
@@ -98,12 +87,18 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
     return best;
 }
 
-// Parallel solar rays through an orthographic slice shared by surfaces and mist.
+// Orthographic canopy extinction. A second channel admits pools of light
+// through high, wind-driven foliage even where there is no visible trunk.
 vec4 draw(vec2 pixel) {
-    vec3 axis = sun()/sun().z;
-    vec3 start = vec3((pixel-vec2(256.0,128.0))*0.077,0.0)+axis*142.0;
-    vec3 hit = trace(start,-axis,150.0);
-    return vec4(142.0-hit.x,hit.z,0.0,1.0);
+    vec2 xy = (pixel-vec2(288.0,220.5))*0.045333333;
+    vec3 dir = sun()/sun().z;
+    vec3 hit = trace(vec3(xy,0.0)+dir*36.0,-dir,40.0);
+    float t = 6.28318530718*fract(time);
+    vec2 q = xy+0.16*wind*vec2(cos(t),sin(t*2.0));
+    float leaves = fbm(2.8*q)+0.24*noise2(q*23.0);
+    float gap = exp(-sq((q.x+2.67)*0.47)-sq((q.y+1.86)*0.46));
+    float light = smoothstep(0.57,0.77,leaves+0.23*gap);
+    return vec4(36.0-hit.x,light,0.0,1.0);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }
