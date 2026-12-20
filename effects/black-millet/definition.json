@@ -117,43 +117,85 @@
     }
   },
   "textures": {
+    "_field": {
+      "width": 129,
+      "height": 17,
+      "format": "rgba16f"
+    },
     "_pose": {
-      "width": 4,
-      "height": 399,
+      "width": 3,
+      "height": 960,
+      "format": "rgba32f"
+    },
+    "_grains": {
+      "width": 144,
+      "height": 240,
       "format": "rgba32f"
     },
     "_bounds": {
-      "width": 2,
-      "height": 21,
+      "width": 1,
+      "height": 960,
       "format": "rgba32f"
     },
-    "_solar": {
-      "width": 512,
-      "height": 256,
+    "_tiles": {
+      "width": 960,
+      "height": 80,
       "format": "rgba32f"
     },
     "_land": {
       "width": 640,
-      "height": 512,
+      "height": 720,
+      "format": "rgba16f"
+    },
+    "_lobes": {
+      "width": 32,
+      "height": 2,
       "format": "rgba32f"
+    },
+    "_solar": {
+      "width": {
+        "scale": 0.429
+      },
+      "height": {
+        "scale": 0.429
+      },
+      "format": "rgba16f"
     },
     "_world": {
       "width": {
-        "scale": 1.0
+        "scale": 0.851
       },
       "height": {
-        "scale": 1.0
+        "scale": 0.851
       },
       "format": "rgba16f"
     }
   },
   "passes": [
     {
+      "name": "field",
+      "program": "field",
+      "inputs": {},
+      "outputs": {
+        "color": "_field"
+      }
+    },
+    {
       "name": "pose",
       "program": "pose",
       "inputs": {},
       "outputs": {
         "color": "_pose"
+      }
+    },
+    {
+      "name": "grains",
+      "program": "grains",
+      "inputs": {
+        "poseTex": "_pose"
+      },
+      "outputs": {
+        "color": "_grains"
       }
     },
     {
@@ -167,14 +209,13 @@
       }
     },
     {
-      "name": "solar",
-      "program": "solar",
+      "name": "tiles",
+      "program": "tiles",
       "inputs": {
-        "poseTex": "_pose",
         "boundsTex": "_bounds"
       },
       "outputs": {
-        "color": "_solar"
+        "color": "_tiles"
       }
     },
     {
@@ -186,11 +227,31 @@
       }
     },
     {
+      "name": "lobes",
+      "program": "lobes",
+      "inputs": {},
+      "outputs": {
+        "color": "_lobes"
+      }
+    },
+    {
+      "name": "solar",
+      "program": "solar",
+      "inputs": {
+        "fieldTex": "_field",
+        "lobesTex": "_lobes"
+      },
+      "outputs": {
+        "color": "_solar"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds",
+        "tilesTex": "_tiles",
+        "grainsTex": "_grains",
         "solarTex": "_solar",
         "landTex": "_land"
       },

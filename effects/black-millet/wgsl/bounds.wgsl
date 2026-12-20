@@ -16,23 +16,30 @@ struct Uniforms {
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var poseTex: texture_2d<f32>;
 
-// Cull each moving cluster as a unit. Include the full tilt of every member.
+fn sq(a: f32) -> f32 { return a*a; }
+
+fn camera() -> vec3f {
+    var phase: f32 = 6.28318530718*fract(uniforms.time);
+    return vec3f(0.823*(uniforms.travel-0.5)+0.127*sin(phase),0.933+0.274*uniforms.altitude+0.21*sq(uniforms.approach),1.071*(uniforms.approach-0.5));
+}
+
+// Project the control hull into ray slope coordinates. All stems lean
+// into the wind independently, so bounds follow their live endpoints.
 fn draw(pixel: vec2f) -> vec4f {
-    var first: i32 = i32(pixel.y)*19;
-    var lo: vec3f = vec3f(10000.0);
-    var hi: vec3f = vec3f(-10000.0);
-    for (var j: i32 = 0; j < 19; j++) {
-        var i: i32 = first+j;
-        var p: vec3f = textureLoad(poseTex,vec2i(0,i),0).xyz;
-        var u: vec4f = textureLoad(poseTex,vec2i(1,i),0);
-        var v: vec4f = textureLoad(poseTex,vec2i(2,i),0);
-        var w: vec4f = textureLoad(poseTex,vec2i(3,i),0);
-        var r: vec3f = abs(u.xyz)*u.w+abs(v.xyz)*v.w+abs(w.xyz)*w.w;
-        lo = min(lo,p-r);
-        hi = max(hi,p+r);
-    }
-    if (pixel.x < 1.0) { return vec4f(lo-vec3f(0.002),f32(first)); }
-    return vec4f(hi+vec3f(0.002),f32(first+19));
+    var i: i32 = i32(pixel.y);
+    var eye: vec3f = camera();
+    var a: vec4f = textureLoad(poseTex,vec2i(0,i),0);
+    var b: vec3f = textureLoad(poseTex,vec2i(1,i),0).xyz-eye;
+    var c: vec3f = textureLoad(poseTex,vec2i(2,i),0).xyz-eye;
+    var p: vec3f = a.xyz-eye;
+    var z: f32 = min(p.z,min(b.z,c.z));
+    if (z<0.11) { return vec4f(-100.0,-100.0,100.0,100.0); }
+    var l: vec2f = min(min(p.xy/p.z,b.xy/b.z),c.xy/c.z);
+    var h: vec2f = max(max(p.xy/p.z,b.xy/b.z),c.xy/c.z);
+    var pad: f32 = a.w;
+    if (i%4==1) { pad *= 3.37; }
+    var extra: vec2f = vec2f(0.0035)+(vec2f(1.0)+max(abs(h),abs(l)))*(pad/max(0.11,z-pad));
+    return vec4f(l-extra,h+extra);
 }
 
 @fragment

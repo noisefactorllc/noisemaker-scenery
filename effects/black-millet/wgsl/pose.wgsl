@@ -22,69 +22,78 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+fn tau() -> f32 { return 6.28318530718*fract(uniforms.time); }
+fn heave(p: vec2f) -> f32 {
+    return 0.071*sin(0.64*p.x+0.43*p.y)+0.19*smoothstep(1.67,7.32,p.y)*(0.31+sin(p.x*0.81+0.13*p.y));
+}
+fn arch(a: vec3f, b: vec3f, c: vec3f, u: f32) -> vec3f {
+    return mix(mix(a,b,u),mix(b,c,u),u);
 }
 
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
-// Store the local frame and the surface key once per solid.
+// Quadratic arcs share an attachment point on the live culm. Controls
+// move with a traveling gust. Heads lag the stem and droop under load.
 fn draw(pixel: vec2f) -> vec4f {
-    var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/19.0);
-    var j: f32 = floor(pixel.y)-g*19.0;
-    var seed: f32 = hashCell(vec2f(g,17.0));
-    var a: f32 = hashCell(vec2f(g,j));
-    var b: f32 = hashCell(vec2f(g,j+23.0));
-    var c: f32 = hashCell(vec2f(g,j+45.0));
-    var side: f32 = 1.0-4.0*fract(g*0.5);
-    var key: f32 = a;
-
-    var z: f32 = 1.21+g*0.45+seed*0.49;
-    var x: f32 = side*(0.34+hashCell(vec2f(g,31.2))*z*0.49);
-    var lean: f32 = 0.33+uniforms.wind*0.52*sin(t*2.0+0.51*z+seed);
-    var h: f32 = 0.71+1.01*seed;
-    var u: f32 = min(j,6.0)/6.0;
-    var yaw: f32 = a*2.71;
-    var center: vec3f = vec3f(x+h*lean*sq(u),h*(u-0.04),z+0.11*sq(u));
-    var direction: vec3f = vec3f(2.0*lean*u,1.0,0.12);
-    var extent: vec3f = vec3f(0.017,0.21*h,0.011);
-    if (j > 6.0) {
-        var k: f32 = (j-6.0)/12.0;
-        var theta: f32 = 2.39996*j;
-        var r: f32 = 0.061-0.041*k;
-        center += h*vec3f(k*lean*0.73,k*(0.37-0.29*k),k*0.14)+vec3f(cos(theta),0.0,sin(theta))*r;
-        direction = vec3f(lean*0.73,0.37-0.58*k,0.14);
-        extent = vec3f(r,0.073*h,r);
-        key = 1.0+b;
+    var row: f32 = floor(pixel.y);
+    var i: f32 = floor(row*0.25);
+    var organ: i32 = i32(row)%4;
+    var t: f32 = tau();
+    var alpha: f32 = hashCell(vec2f(i,23.0));
+    var seed: f32 = hashCell(vec2f(i,68.0));
+    var id: f32 = hashCell(vec2f(i,97.0));
+    var spin: f32 = hashCell(vec2f(i,37.0));
+    var rank: f32 = floor(i/16.0);
+    var z: f32 = 1.1+0.271*(rank+alpha)+0.024*rank*rank;
+    var x: f32 = ((i-16.0*rank+seed)/16.0-0.5)*(2.17*z+0.59)-0.426;
+    var height: f32 = 0.643+0.43*id+0.176*spin;
+    if (i<16.0) { height *= 0.589; }
+    if (i==4.0) { x = -1.923; height = 1.53; z = 1.214; }
+    if (i==7.0) { x = -1.001; height = 1.012; z = 0.759; }
+    if (i==20.0) { x = -1.99; height = 1.473; z = 2.14; }
+    if (i==5.0) { x = -1.389; height = 1.104; z = 0.89; }
+    if (i==6.0) { x = -1.583; height = 1.132; z = 0.981; }
+    if (i==3.0) { x = -1.859; height = 1.256; z = 1.19; }
+    if (i==1.0) { x = -2.128; height = 1.658; z = 1.232; }
+    if (i==19.0) { x = -2.36; height = 1.732; z = 1.919; }
+    if (i==10.0) { x = -0.721; height = 1.055; z = 1.016; }
+    if (i==9.0) { x = 0.191; height = 1.11; z = 1.736; }
+    if (i==25.0) { x = 0.041; height = 1.37; z = 2.41; }
+    if (i==43.0) { x = 0.263; height = 1.139; z = 2.344; }
+    var v: f32 = 2.0*t-1.43*x+0.791*z;
+    var gust: f32 = uniforms.wind*(0.287+0.211*sin(v)+0.043*sin(3.0*t+z+11.0*seed));
+    var lean: f32 = 0.121+0.283*spin+gust;
+    if (i<21.0) { lean += 0.11; }
+    var thick: f32 = 0.0061+0.0049*seed;
+    if (i<=7.0) { thick *= 1.46; }
+    var root: vec3f = vec3f(x,heave(vec2f(x,z))-0.127,z);
+    var elbow: vec3f = root+height*vec3f(0.043+0.209*lean,0.787,0.131*(seed-0.5));
+    var joint: vec3f = root+height*vec3f(lean,1.02-0.193*gust,0.303*(spin-0.5));
+    var a: vec3f = root;
+    var b: vec3f = elbow;
+    var c: vec3f = joint;
+    if (organ==1) {
+        var under: f32 = 0.13+0.079*id+0.092*gust;
+        var bow: f32 = 0.104+0.096*alpha;
+        var span: f32 = 0.261+0.194*seed;
+        if (i<=7.0) { span += 0.171; }
+        a = joint;
+        b = a+height*vec3f(0.39*span,bow,0.118*(spin-0.5));
+        c = a+height*vec3f(span,bow-under+0.047*uniforms.wind*sin(v-0.7),0.234*(alpha-0.5));
+        thick = height*(0.016+0.012*id);
+        if (i<=7.0) { thick *= 1.43; }
     }
-    var axis: vec3f = normalize(direction);
-    var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
-    var front: vec3f = cross(right,axis);
-    if (pixel.x < 1.0) { return vec4f(center,key); }
-    if (pixel.x < 2.0) { return vec4f(right,extent.x); }
-    if (pixel.x < 3.0) { return vec4f(axis,extent.y); }
-    return vec4f(front,extent.z);
+    if (organ>=2) {
+        var dir: f32 = 1.0;
+        if (organ==3) { dir = -1.0; }
+        var h: f32 = 0.18+0.36*hashCell(vec2f(i,f32(organ)));
+        var side: f32 = 0.56*(alpha-0.5);
+        a = arch(root,elbow,joint,h);
+        b = a+height*vec3f(dir*0.233+0.109*gust,0.343+0.191*id,side*0.51);
+        c = a+height*vec3f(dir*(0.474+0.148*seed)+0.22*gust,0.043+0.137*spin+0.089*sin(v+dir),side);
+        thick = height*(0.009+0.014*alpha);
+    }
+    if (pixel.x<1.0) { return vec4f(a,thick); }
+    if (pixel.x<2.0) { return vec4f(b,seed); }
+    return vec4f(c,spin);
 }
 
 @fragment

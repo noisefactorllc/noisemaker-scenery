@@ -43,22 +43,23 @@ float fbm(vec2 q) {
     return v;
 }
 
-float sat(float a) { return clamp(a,0.0,1.0); }
-float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+float bell(float x) { return exp(-x*x); }
+
+float heave(vec2 p) {
+    return 0.071*sin(0.64*p.x+0.43*p.y)+0.19*smoothstep(1.67,7.32,p.y)*(0.31+sin(p.x*0.81+0.13*p.y));
 }
 
-float heightAt(vec2 p, float t) {
-    return 0.24*fbm(p*0.61);
-}
-
+// A charred bed of cracked clinker and wind-combed ash. Store height
+// separately from the amount of heat in the cracks.
 vec4 draw(vec2 pixel) {
-    // Share the elevation field between tracing, shading and contact tests.
-    vec2 p = (pixel-vec2(320.0,86.0))*0.084;
-    float t = fract(time)*6.28318530718;
-    float h = heightAt(p,t);
-    return vec4(h,0.0,0.0,1.0);
+    vec2 p = (pixel-vec2(320.0,83.0))/58.0;
+    float clast = fbm(p*5.1);
+    float grit = noise2(p*67.0);
+    vec2 q = p*5.11+vec2(1.73*clast);
+    float plate = abs(noise2(q)-0.471);
+    float seam = bell(plate*53.0)*smoothstep(0.61,0.86,noise2(p*7.73));
+    float rise = 0.076*clast+0.023*grit+0.117*plate;
+    return vec4(heave(p)+rise-0.061,clast,grit,seam);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

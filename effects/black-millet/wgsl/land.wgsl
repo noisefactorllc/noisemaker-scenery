@@ -42,22 +42,23 @@ fn fbm(q: vec2f) -> f32 {
     return v;
 }
 
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+
+fn heave(p: vec2f) -> f32 {
+    return 0.071*sin(0.64*p.x+0.43*p.y)+0.19*smoothstep(1.67,7.32,p.y)*(0.31+sin(p.x*0.81+0.13*p.y));
 }
 
-fn heightAt(p: vec2f, t: f32) -> f32 {
-    return 0.24*fbm(p*0.61);
-}
-
+// A charred bed of cracked clinker and wind-combed ash. Store height
+// separately from the amount of heat in the cracks.
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
-    var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
-    var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    var p: vec2f = (pixel-vec2f(320.0,83.0))/58.0;
+    var clast: f32 = fbm(p*5.1);
+    var grit: f32 = noise2(p*67.0);
+    var q: vec2f = p*5.11+vec2f(1.73*clast);
+    var plate: f32 = abs(noise2(q)-0.471);
+    var seam: f32 = bell(plate*53.0)*smoothstep(0.61,0.86,noise2(p*7.73));
+    var rise: f32 = 0.076*clast+0.023*grit+0.117*plate;
+    return vec4f(heave(p)+rise-0.061,clast,grit,seam);
 }
 
 @fragment
