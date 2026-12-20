@@ -57,6 +57,7 @@ vec4 draw(vec2 pixel) {
         float h = 0.541+0.142*float(k);
         vec3 p = vec3(rd.x*h/(y+0.042)+1.071*cos(t),h,rd.z*h/(y+0.042)+0.47*sin(t));
         float d = vapour(p);
+        if (d<=0.0) { continue; }
         float vis = exp(-2.31*vapour(p+sun*1.61)-0.87*d);
         float opacity = 1.0-exp(-d*stepSize*0.479);
         vec3 fill = vec3(0.053,0.087,0.143)*(0.71+vis);

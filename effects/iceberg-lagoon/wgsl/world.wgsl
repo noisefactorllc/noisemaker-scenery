@@ -222,16 +222,18 @@ fn basalt(p: vec3f, ray: vec3f) -> vec3f {
     var rock: vec4f = bed(p.xz);
     var dx: f32 = bed(p.xz+e).x-bed(p.xz-e).x;
     var dz: f32 = bed(p.xz+e.yx).x-bed(p.xz-e.yx).x;
-    var wet: f32 = 1.0-smoothstep(0.019,0.174,p.y);
+    var wet: f32 = 1.0-smoothstep(0.029,0.131,p.y+0.031*(rock.w-0.5));
     var grit: f32 = noise2Z(p.zx*109.0,2616.0);
     var n: vec3f = normalize(vec3f(-dx,0.026,-dz)+0.003*vec3f(grit-0.5,0.0,rock.a-0.5));
     var spot: f32 = pow(sat(dot(n,normalize(sunDir()-ray))),73.0+119.0*wet);
     var rim: f32 = 1.0-sat(dot(-ray,n));
-    var sheen: f32 = (0.039+0.37*pow(rim,3.71))*(0.231+0.287*wet);
-    var spec: vec3f = skyLight(reflect(ray,n))*sheen+vec3f(0.106,0.091,0.079)*spot;
-    var occlusion: f32 = (0.551+0.449*n.y)*(0.561+rock.z*0.47);
+    var sheen: f32 = (0.039+0.37*pow(rim,3.71))*(0.253+0.551*wet);
+    var spec: vec3f = skyLight(reflect(ray,n))*sheen+vec3f(0.189,0.121,0.089)*spot;
+    var occlusion: f32 = (0.551+0.449*n.y)*(0.414+rock.z*0.69);
     var sand: vec3f = vec3f(0.021,0.025,0.035)*(0.447+1.217*rock.y+0.35*grit);
-    return occlusion*(sand+spec)*(0.39+grit);
+    var silt: f32 = 1.0-smoothstep(0.021,0.049,p.y+0.006*(grit-0.5));
+    var film: vec3f = skyLight(reflect(ray,normalize(vec3f((rock.a-0.5)*0.07,1.0,0.039+0.13*(grit-0.5)))));
+    return occlusion*(sand+spec+film*silt*0.119)*(0.37+1.129*grit);
 }
 
 fn iceSurface(p: vec3f, ray: vec3f, hit: vec4f, clear: bool) -> vec3f {
@@ -270,17 +272,41 @@ fn iceSurface(p: vec3f, ray: vec3f, hit: vec4f, clear: bool) -> vec3f {
     var factor: f32 = 0.018+0.891*pow(grazing,4.6);
     var sky: vec3f = skyLight(r);
     if (clear) {
-        var through: vec3f = refract(ray,n,0.763);
-        var base: vec3f = p+through*hit.w;
-        var below: vec3f = basalt(base,through);
-        var prism: vec3f = skyLight(reflect(through,normalize(v+0.51*u)));
+        // Follow the refracted ray to the first exit plane of the same
+        // convex chip. At a grazing exit part of the sky reflects inside.
+        var facet: vec3f = n;
+        if (dot(ray,n)>-0.011) { facet = axis; }
+        var through: vec3f = refract(ray,facet,0.763);
+        var chord: f32 = 2.0*center.w;
+        var rear: vec3f = -axis;
+        for (var j: i32 = 1; j<13; j++) {
+            var plane: vec4f = slab(i,j);
+            var cosExit: f32 = dot(through,plane.xyz);
+            var path: f32 = (plane.w-sign(cosExit)*dot(local,plane.xyz))/max(0.00001,abs(cosExit));
+            if (path<chord && abs(cosExit)>0.00001) {
+                chord = max(0.0,path);
+                rear = sign(cosExit)*plane.xyz;
+            }
+        }
+        var exitPoint: vec3f = p+chord*through;
+        var ct: f32 = sat(dot(rear,through));
+        var bent: vec3f = refract(through,-rear,1.31);
+        var bounce: vec3f = reflect(through,rear);
+        var total: f32 = 1.0-smoothstep(0.611,0.687,ct);
+        var behind: vec3f = normalize(mix(bent,through,total)+through*0.0001);
+        var ground: vec3f = exitPoint+behind*clamp((exitPoint.y-bed(exitPoint.xz).x)/max(-behind.y,0.075),0.0,0.341);
+        var below: vec3f = mix(basalt(ground,behind),skyLight(behind),smoothstep(-0.11,0.09,behind.y));
+        var absorb: vec3f = exp(-chord*vec3f(3.571,1.519,0.811));
+        below = below*absorb+vec3f(0.037,0.096,0.129)*(vec3f(1.0)-absorb);
+        var prism: vec3f = skyLight(bounce);
+        below += prism*(0.057+0.331*total)*smoothstep(-0.33,0.46,bounce.y);
         var bubbles: f32 = smoothstep(0.56,0.907,0.911*grit.y+0.211*frost.x);
         var fleck: f32 = smoothstep(0.17,0.961,bubbles+cracks);
         var band: f32 = pow(sat(0.49+0.51*dot(n,sunDir())),3.671);
         var fault: f32 = 1.0-smoothstep(0.011,0.032,abs(0.33*q.x+q.y+0.19*(grit.y-0.39)-0.219));
         var rim: f32 = sat(grazing+0.731*abs(n.x));
-        var core: vec3f = below+prism*(0.053+0.167*band)+vec3f(0.153,0.217,0.311)*(fleck+rim*0.219+fault*0.33);
-        core += vec3f(1.031,0.593,0.279)*band*(0.319*fleck+0.037);
+        var core: vec3f = below+prism*(0.032+0.109*band)+vec3f(0.153,0.217,0.311)*(fleck+rim*0.219+fault*0.33);
+        core += vec3f(1.031,0.593,0.279)*band*(0.417*fleck+0.069);
         return mix(core,sky,factor)+1.411*glint;
     }
     var az: f32 = hashCell(vec2f(floor(hit.y/5.0),0.57));
@@ -298,8 +324,15 @@ fn iceSurface(p: vec3f, ray: vec3f, hit: vec4f, clear: bool) -> vec3f {
     col += vec3f(0.004,0.026,0.031)*uniforms.glacierBlue*(1.0-rim);
     col = mix(col,vec3f(0.019,0.023,0.036),ash);
     col += (sky*((1.0-roughness)*0.211*factor)+glint*0.413)*(1.0-0.881*ash);
+    // Sparse buried ash laminae and brighter wind-abraded planes.
+    var vein: f32 = 0.39*q.y+0.221*q.x+0.671*q.z+0.047*flutes.x+0.016*(grit.y-0.51);
+    var seam: f32 = 1.0-smoothstep(0.002,0.016,abs(vein-0.147*az));
+    var melt: f32 = 1.0-smoothstep(0.041,0.241,p.y+0.081*(frost.x-0.5));
+    col *= 1.0-0.46*seam*smoothstep(0.31,0.69,frost.x);
+    col += vec3f(0.061,0.093,0.121)*melt*uniforms.glacierBlue*sat(n.y+0.56);
+    col += vec3f(0.219,0.232,0.256)*frostCover*sat((n.y-0.34)*1.51)*smoothstep(0.32,0.63,grit.y);
     var waterline: f32 = smoothstep(-0.03,0.187,p.y);
-    return col*(0.341+0.659*waterline);
+    return col*(0.298+0.702*waterline);
 }
 
 fn camera() -> vec3f {
@@ -310,6 +343,36 @@ fn glacialIce(eye: vec3f, ray: vec3f, hit: vec4f) -> vec3f {
     var p: vec3f = eye+ray*hit.x;
     var shade: vec3f = iceSurface(p,ray,hit,false);
     return mix(shade,vec3f(0.103,0.134,0.181),0.63*smoothstep(12.0,51.0,hit.x));
+}
+// Sheltered swash eases into still water beyond the shallow shelf.
+// Store slope and displacement in the same evaluation.
+fn swash(p: vec2f, t: f32) -> vec3f {
+    var f: f32 = sat((p.y-3.3)/2.61);
+    var fade: f32 = 1.0-f*f*(3.0-2.0*f);
+    var df: f32 = -6.0*f*(1.0-f)/2.61;
+    var scale: f32 = 0.006+0.013*uniforms.ripples;
+    var a: f32 = dot(p,vec2f(0.785398163,4.01))+2.0*t;
+    var b: f32 = dot(p,vec2f(-1.832595715,6.39))+3.0*t+1.08;
+    var c: f32 = dot(p,vec2f(2.879793266,9.91))+5.0*t+2.17;
+    var h: f32 = 0.59*sin(a)+0.267*sin(b)+0.143*sin(c);
+    var grad: vec2f = 0.59*cos(a)*vec2f(0.785398163,4.01)
+        +0.267*cos(b)*vec2f(-1.832595715,6.39)
+        +0.143*cos(c)*vec2f(2.879793266,9.91);
+    return vec3f(fade*grad+vec2f(0.0,h*df),fade*h)*scale;
+}
+
+// Start at the still surface. Along the near bank refine the first
+// crossing, staying inside the largest possible trough and crest.
+fn waterHit(eye: vec3f, ray: vec3f, still: f32, t: f32) -> f32 {
+    if (ray.y>=-0.01 || eye.z+ray.z*still>6.17) { return still; }
+    var a: f32 = max(0.0,still-0.026/(-ray.y));
+    var b: f32 = still+0.026/(-ray.y);
+    for (var i: i32 = 0; i<7; i++) {
+        var m: f32 = 0.5*(a+b);
+        var p: vec3f = eye+ray*m;
+        if (p.y>swash(p.xz,t).z) { a = m; } else { b = m; }
+    }
+    return 0.5*(a+b);
 }
 
 fn silver(p: vec2f) -> vec4f {
@@ -349,6 +412,10 @@ fn water(p: vec3f, ray: vec3f, d: f32) -> vec3f {
     var c: f32 = sin(p.z*31.0+9.42477796*p.x-5.0*t+1.71*a);
     var amount: f32 = (0.008+0.049*uniforms.ripples)/(1.0+0.019*d)*(1.0-0.83*smoothstep(15.0,41.0,d));
     var n: vec3f = normalize(vec3f(amount*(0.431*a-0.15*b),1.0,amount*(0.086*c+0.61*b+0.821*a)));
+    if (p.z<5.91) {
+        var slope: vec2f = swash(p.xz,t).xy;
+        n = normalize(n-vec3f(slope.x,0.0,slope.y)*0.48);
+    }
     var direction: vec3f = reflect(ray,n);
     var bounce: vec3f = normalize(vec3f(direction.x,max(0.001,direction.y),direction.z));
     var origin: vec2f = mirrorUV(ray);
@@ -360,17 +427,31 @@ fn water(p: vec3f, ray: vec3f, d: f32) -> vec3f {
     view += (silver(uvHit-blur).rgb+silver(uvHit+blur).rgb)*0.23;
     view += (silver(uvHit-2.41*blur).rgb+silver(uvHit+2.41*blur).rgb)*0.085;
     view = mix(base.rgb,view,smoothstep(0.013,0.181,anchor));
-    var capillary: f32 = 0.991+0.483*a+0.319*b+0.03*c;
+    // Nearby transparent ice has too much parallax for the distant
+    // reflection buffer. Follow the actual outgoing ray at the wave.
+    if (p.z<4.1 && direction.y>0.0 && direction.z>0.01) {
+        var chip: vec4f = traceIce(p,bounce,3.0,true);
+        if (chip.y>=0.0 && chip.x>0.0001) {
+            var edge: f32 = smoothstep(0.001,0.018,chip.w)*(1.0-smoothstep(1.71,2.99,chip.x));
+            var reflected: vec3f = iceSurface(p+bounce*chip.x,bounce,chip,true);
+            view = mix(view,reflected,0.781*edge);
+        }
+    }
+    var capillary: f32 = 0.991+0.621*a+0.357*b+0.132*c;
     var weight: f32 = 0.291+0.441*pow(1.0-sat(dot(n,-ray)),3.71);
     capillary = mix(capillary,1.0,smoothstep(11.0,43.0,d));
     var result: vec3f = mix(vec3f(0.013,0.026,0.053),view,weight*capillary);
-    var depth: f32 = (p.z-shore(p.x))*0.091;
+    var depth: f32 = p.y+(p.z-shore(p.x))*0.091;
     if (depth<0.147) {
-        var line: f32 = 0.017+0.007*sin(2.35619449*p.x-3.0*t)+0.006*b;
-        var froth: f32 = bell((depth-line)*127.0);
+        var shelf: vec4f = bed(p.xz);
+        var edge: f32 = p.y-shelf.x;
+        var trans: f32 = (1.0-smoothstep(0.0,0.071,edge))*(1.0-smoothstep(0.073,0.146,depth));
+        result = mix(result,view*0.31+vec3f(0.021,0.027,0.032)*(0.23+shelf.y+0.53*shelf.z),trans);
+        var line: f32 = 0.007+0.004*sin(2.35619449*p.x-3.0*t)+0.003*b;
+        var froth: f32 = bell((edge-line+0.007*a)*114.0);
         var foam: f32 = noise2Z(uv*46.0,1104.0);
-        result *= (0.231+0.769*smoothstep(0.0,0.12,depth))*contact(p);
-        result += vec3f(0.111,0.119,0.117)*froth*foam*foam;
+        result *= (0.56+0.44*smoothstep(0.0,0.12,depth))*contact(p);
+        result += vec3f(0.139,0.149,0.152)*froth*foam*foam*(0.39+0.61*shelf.a);
     }
     return result;
 }
@@ -384,7 +465,7 @@ fn draw(uv: vec2f) -> vec4f {
 
     var ray: vec3f = normalize(vec3f(xz.x,yz.x,xz.y));
     var eye: vec3f = camera();
-    var waterT: f32 = min(104.0,eye.y/max(0.0001,-ray.y));
+    var waterT: f32 = waterHit(eye,ray,min(104.0,eye.y/max(0.0001,-ray.y)),t);
     var groundT: f32 = 110.0;
     if (ray.y< -0.063) {
         groundT = beach(eye,ray,waterT);

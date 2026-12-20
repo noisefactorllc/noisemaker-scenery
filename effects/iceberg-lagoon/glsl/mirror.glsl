@@ -193,16 +193,18 @@ vec3 basalt(vec3 p, vec3 ray) {
     vec4 rock = bed(p.xz);
     float dx = bed(p.xz+e).x-bed(p.xz-e).x;
     float dz = bed(p.xz+e.yx).x-bed(p.xz-e.yx).x;
-    float wet = 1.0-smoothstep(0.019,0.174,p.y);
+    float wet = 1.0-smoothstep(0.029,0.131,p.y+0.031*(rock.w-0.5));
     float grit = noise2Z(p.zx*109.0,2616.0);
     vec3 n = normalize(vec3(-dx,0.026,-dz)+0.003*vec3(grit-0.5,0.0,rock.a-0.5));
     float spot = pow(sat(dot(n,normalize(sunDir()-ray))),73.0+119.0*wet);
     float rim = 1.0-sat(dot(-ray,n));
-    float sheen = (0.039+0.37*pow(rim,3.71))*(0.231+0.287*wet);
-    vec3 spec = skyLight(reflect(ray,n))*sheen+vec3(0.106,0.091,0.079)*spot;
-    float occlusion = (0.551+0.449*n.y)*(0.561+rock.z*0.47);
+    float sheen = (0.039+0.37*pow(rim,3.71))*(0.253+0.551*wet);
+    vec3 spec = skyLight(reflect(ray,n))*sheen+vec3(0.189,0.121,0.089)*spot;
+    float occlusion = (0.551+0.449*n.y)*(0.414+rock.z*0.69);
     vec3 sand = vec3(0.021,0.025,0.035)*(0.447+1.217*rock.y+0.35*grit);
-    return occlusion*(sand+spec)*(0.39+grit);
+    float silt = 1.0-smoothstep(0.021,0.049,p.y+0.006*(grit-0.5));
+    vec3 film = skyLight(reflect(ray,normalize(vec3((rock.a-0.5)*0.07,1.0,0.039+0.13*(grit-0.5)))));
+    return occlusion*(sand+spec+film*silt*0.119)*(0.37+1.129*grit);
 }
 
 vec3 iceSurface(vec3 p, vec3 ray, vec4 hit, bool clear) {
@@ -241,17 +243,41 @@ vec3 iceSurface(vec3 p, vec3 ray, vec4 hit, bool clear) {
     float factor = 0.018+0.891*pow(grazing,4.6);
     vec3 sky = skyLight(r);
     if (clear) {
-        vec3 through = refract(ray,n,0.763);
-        vec3 base = p+through*hit.w;
-        vec3 below = basalt(base,through);
-        vec3 prism = skyLight(reflect(through,normalize(v+0.51*u)));
+        // Follow the refracted ray to the first exit plane of the same
+        // convex chip. At a grazing exit part of the sky reflects inside.
+        vec3 facet = n;
+        if (dot(ray,n)>-0.011) { facet = axis; }
+        vec3 through = refract(ray,facet,0.763);
+        float chord = 2.0*center.w;
+        vec3 rear = -axis;
+        for (int j = 1; j<13; j++) {
+            vec4 plane = slab(i,j);
+            float cosExit = dot(through,plane.xyz);
+            float path = (plane.w-sign(cosExit)*dot(local,plane.xyz))/max(0.00001,abs(cosExit));
+            if (path<chord && abs(cosExit)>0.00001) {
+                chord = max(0.0,path);
+                rear = sign(cosExit)*plane.xyz;
+            }
+        }
+        vec3 exitPoint = p+chord*through;
+        float ct = sat(dot(rear,through));
+        vec3 bent = refract(through,-rear,1.31);
+        vec3 bounce = reflect(through,rear);
+        float total = 1.0-smoothstep(0.611,0.687,ct);
+        vec3 behind = normalize(mix(bent,through,total)+through*0.0001);
+        vec3 ground = exitPoint+behind*clamp((exitPoint.y-bed(exitPoint.xz).x)/max(-behind.y,0.075),0.0,0.341);
+        vec3 below = mix(basalt(ground,behind),skyLight(behind),smoothstep(-0.11,0.09,behind.y));
+        vec3 absorb = exp(-chord*vec3(3.571,1.519,0.811));
+        below = below*absorb+vec3(0.037,0.096,0.129)*(vec3(1.0)-absorb);
+        vec3 prism = skyLight(bounce);
+        below += prism*(0.057+0.331*total)*smoothstep(-0.33,0.46,bounce.y);
         float bubbles = smoothstep(0.56,0.907,0.911*grit.y+0.211*frost.x);
         float fleck = smoothstep(0.17,0.961,bubbles+cracks);
         float band = pow(sat(0.49+0.51*dot(n,sunDir())),3.671);
         float fault = 1.0-smoothstep(0.011,0.032,abs(0.33*q.x+q.y+0.19*(grit.y-0.39)-0.219));
         float rim = sat(grazing+0.731*abs(n.x));
-        vec3 core = below+prism*(0.053+0.167*band)+vec3(0.153,0.217,0.311)*(fleck+rim*0.219+fault*0.33);
-        core += vec3(1.031,0.593,0.279)*band*(0.319*fleck+0.037);
+        vec3 core = below+prism*(0.032+0.109*band)+vec3(0.153,0.217,0.311)*(fleck+rim*0.219+fault*0.33);
+        core += vec3(1.031,0.593,0.279)*band*(0.417*fleck+0.069);
         return mix(core,sky,factor)+1.411*glint;
     }
     float az = hashCell(vec2(floor(hit.y/5.0),0.57));
@@ -269,8 +295,15 @@ vec3 iceSurface(vec3 p, vec3 ray, vec4 hit, bool clear) {
     col += vec3(0.004,0.026,0.031)*glacierBlue*(1.0-rim);
     col = mix(col,vec3(0.019,0.023,0.036),ash);
     col += (sky*((1.0-roughness)*0.211*factor)+glint*0.413)*(1.0-0.881*ash);
+    // Sparse buried ash laminae and brighter wind-abraded planes.
+    float vein = 0.39*q.y+0.221*q.x+0.671*q.z+0.047*flutes.x+0.016*(grit.y-0.51);
+    float seam = 1.0-smoothstep(0.002,0.016,abs(vein-0.147*az));
+    float melt = 1.0-smoothstep(0.041,0.241,p.y+0.081*(frost.x-0.5));
+    col *= 1.0-0.46*seam*smoothstep(0.31,0.69,frost.x);
+    col += vec3(0.061,0.093,0.121)*melt*glacierBlue*sat(n.y+0.56);
+    col += vec3(0.219,0.232,0.256)*frostCover*sat((n.y-0.34)*1.51)*smoothstep(0.32,0.63,grit.y);
     float waterline = smoothstep(-0.03,0.187,p.y);
-    return col*(0.341+0.659*waterline);
+    return col*(0.298+0.702*waterline);
 }
 
 vec3 camera() {
@@ -293,10 +326,6 @@ vec4 draw(vec2 pixel) {
     vec3 eye = camera()*vec3(1.0,-1.0,1.0);
     float d = -eye.y/y;
     vec3 start = eye+ray*d;
-    if (d<21.0 && start.z<4.1) {
-        vec4 gem = traceIce(start,ray,3.0,true);
-        if (gem.y>=0.0) { return vec4(iceSurface(start+ray*gem.x,ray,gem,true),gem.x+d); }
-    }
     if (d<73.0 && y<0.73) {
         vec4 ice = traceIce(start,ray,81.0,false);
         if (ice.y>=0.0) {

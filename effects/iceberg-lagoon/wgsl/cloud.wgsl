@@ -56,6 +56,7 @@ fn draw(pixel: vec2f) -> vec4f {
         var h: f32 = 0.541+0.142*f32(k);
         var p: vec3f = vec3f(rd.x*h/(y+0.042)+1.071*cos(t),h,rd.z*h/(y+0.042)+0.47*sin(t));
         var d: f32 = vapour(p);
+        if (d<=0.0) { continue; }
         var vis: f32 = exp(-2.31*vapour(p+sun*1.61)-0.87*d);
         var opacity: f32 = 1.0-exp(-d*stepSize*0.479);
         var fill: vec3f = vec3f(0.053,0.087,0.143)*(0.71+vis);
