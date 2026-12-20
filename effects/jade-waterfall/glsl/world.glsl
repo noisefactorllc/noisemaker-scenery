@@ -33,6 +33,12 @@ float hash21(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
 float noise2(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
@@ -114,32 +120,41 @@ vec3 evalJungleSky(vec3 rd, vec3 sunDir, float t) {
     float az = atan(rd.x, max(rd.z, 0.001));
     float sunDot = sat(dot(rd, sunDir));
 
-    // Bright golden-chartreuse jungle canopy break centered slightly left-of-center overhead
-    vec3 skyWarm = vec3(0.86, 0.84, 0.64) * sb;
-    vec3 skyPale = vec3(0.46, 0.64, 0.62);
+    // Warm sunlit jungle canopy break without blowing out the far gorge into flat white
+    vec3 skyWarm = vec3(0.62, 0.68, 0.48) * sb;
+    vec3 skyPale = vec3(0.36, 0.56, 0.56);
     vec3 sky = mix(skyWarm, skyPale, smoothstep(0.10, 0.62, up));
-    sky += vec3(0.82, 0.76, 0.46) * pow(max(1e-4, sunDot), 10.0) * 0.42 * sb;
+    sky += vec3(0.74, 0.68, 0.38) * pow(max(1e-4, sunDot), 10.0) * 0.36 * sb;
 
-    // Distant steep mossy gorge headwall rising at the far end of the emerald lagoon
-    float cliffLine = 0.28 + 0.18 * smoothstep(0.08, 0.52, abs(az + 0.04)) + 0.04 * fbm4(vec2(az * 14.0, 2.3));
+    // Distant steep mossy karst amphitheater with clearly readable dark wet ledges and tiered cascades
+    float cliffLine = 0.31 + 0.17 * smoothstep(0.08, 0.52, abs(az + 0.04)) + 0.04 * fbm4(vec2(az * 14.0, 2.3));
     if (rd.y < cliffLine) {
         float aaC = 1.0 - smoothstep(cliffLine - 0.004, cliffLine, rd.y);
-        float cTex = fbm4(vec2(az * 24.0, rd.y * 28.0));
-        float strata = 0.5 + 0.5 * sin(rd.y * 74.0 + cTex * 4.5);
-        vec3 rockDark = vec3(0.032, 0.052, 0.036);
-        vec3 mossMid = vec3(0.095, 0.19, 0.055);
-        vec3 cliffCol = mix(rockDark, mossMid, sat(cTex * 0.62 + strata * 0.38));
+        float cTex = fbm4(vec2(az * 26.0, rd.y * 30.0));
+        float stepShelf = 0.5 + 0.5 * sin(rd.y * 54.0 + cTex * 3.4 + smoothstep(0.02, 0.22, az) * 2.4);
+        float ledgeDark = smoothstep(0.18, 0.72, stepShelf);
+        vec3 rockDark = vec3(0.020, 0.030, 0.022);
+        vec3 rockWarm = vec3(0.115, 0.102, 0.074);
+        vec3 mossMid = vec3(0.058, 0.145, 0.034);
+        vec3 cliffCol = mix(rockDark, mix(rockWarm, mossMid, smoothstep(0.34, 0.76, cTex)), sat(cTex * 0.45 + ledgeDark * 0.55));
 
-        // Distant twin bridal-veil waterfalls cascading down the headwall into sunlit mist
-        float wf1 = exp(-sq((az + 0.03) * 30.0)) * smoothstep(0.0, 0.03, rd.y) * (1.0 - smoothstep(0.22, 0.27, rd.y));
-        float wf2 = exp(-sq((az - 0.14) * 26.0)) * smoothstep(0.0, 0.03, rd.y) * (1.0 - smoothstep(0.27, 0.33, rd.y));
-        float flowTex = fbm4(vec2(az * 72.0, rd.y * 28.0 + 0.42 * sin(t) + 0.28 * cos(2.0 * t)));
-        float wfMask = sat((wf1 + wf2 * 0.92) * (0.45 + 0.55 * flowTex) * (0.35 + 0.85 * casAmt));
-        vec3 wfCol = mix(vec3(0.56, 0.68, 0.68), vec3(0.92, 0.92, 0.86), sat(flowTex * 0.6 + sb * 0.4));
-        cliffCol = mix(cliffCol, wfCol, wfMask * 0.92);
+        // Crisp multi-tier cascades framed by dark karst steps: upper central cataract -> lower pool spill + tiered RHS veil
+        float flowTex = fbm4(vec2(az * 84.0, rd.y * 34.0 + 0.45 * sin(t) + 0.26 * cos(2.0 * t)));
+        float wfMainHi = exp(-sq((az + 0.045) * 38.0)) * smoothstep(0.10, 0.14, rd.y) * (1.0 - smoothstep(0.25, 0.30, rd.y));
+        float wfMainLo = exp(-sq((az + 0.022) * 30.0)) * smoothstep(0.0, 0.025, rd.y) * (1.0 - smoothstep(0.072, 0.102, rd.y));
+        float wfRightHi = exp(-sq((az - 0.150) * 34.0)) * smoothstep(0.16, 0.20, rd.y) * (1.0 - smoothstep(0.29, 0.34, rd.y));
+        float wfRightFan = exp(-sq((az - 0.120 + rd.y * 0.14) * (20.0 + rd.y * 46.0))) * smoothstep(0.0, 0.025, rd.y) * (1.0 - smoothstep(0.145, 0.185, rd.y));
+        float ledgeBreak = 0.48 + 0.52 * ledgeDark;
+        float wfRaw = wfMainHi * 0.92 + wfMainLo * 0.88 + wfRightHi * 0.86 + wfRightFan * 0.84 * ledgeBreak;
+        float wfMask = sat(wfRaw * (0.42 + 0.58 * flowTex) * (0.35 + 0.78 * casAmt));
+        vec3 wfCol = mix(vec3(0.36, 0.48, 0.48), vec3(0.76, 0.80, 0.76), sat(flowTex * 0.56 + sb * 0.36));
+        cliffCol = mix(cliffCol, wfCol, wfMask * 0.90);
 
-        float gorgeMist = exp(-sq(max(0.0, rd.y) * 14.0)) * (0.45 + 0.55 * sat(mist));
-        cliffCol = mix(cliffCol, vec3(0.58, 0.66, 0.56) * sb, sat(gorgeMist * 0.64));
+        // Soft warm backlit plunge mist confined tightly near the pool waterline (preserves crisp rock contrast above)
+        float splashBase = exp(-sq(max(0.0, rd.y - 0.012) * 20.0)) * exp(-sq((az - 0.05) * 5.2));
+        float gorgeMist = (exp(-sq(max(0.0, rd.y) * 22.0)) * 0.32 + splashBase * 0.62) * (0.35 + 0.65 * sat(mist));
+        vec3 mistCol = mix(vec3(0.32, 0.46, 0.42), vec3(0.68, 0.66, 0.52), sat(splashBase * 0.70 + sb * 0.30));
+        cliffCol = mix(cliffCol, mistCol * sb, sat(gorgeMist * 0.48));
         sky = mix(sky, cliffCol, aaC);
     }
 
@@ -196,58 +211,56 @@ vec2 mapGorge(vec3 p, float zScroll) {
         }
     }
 
-    // Steep tiered limestone gorge walls with stepped mossy rock shelves & projecting waterfall spout ledges
-    float wallW = 2.68 + 0.36 * smoothstep(0.0, 3.8, p.y) + 0.32 * sin(pzLin * (3.0 * TAU / PERIOD_Z) + (dx > 0.0 ? 0.8 : -0.4));
+    // Steep fractured karst limestone gorge walls with horizontal stepped ledges & projecting waterfall spouts
+    float wallW = 3.22 + 0.52 * smoothstep(0.0, 4.0, p.y) + 0.28 * sin(pzLin * (3.0 * TAU / PERIOD_Z) + (dx > 0.0 ? 0.8 : -0.4));
     float fallSide = (wrapMod(floor(pzLin / BAY_Z), 2.0) < 0.5) ? 1.0 : -1.0;
     float spoutMatch = (dx * fallSide > 0.0) ? 1.0 : 0.0;
-    float spoutLip = spoutMatch * exp(-sq((bz - 0.12) * 1.35)) * exp(-sq((p.y - 3.72) * 2.1)) * 0.56;
+    float spoutLip = spoutMatch * exp(-sq((bz - 0.12) * 1.35)) * exp(-sq((p.y - 3.72) * 2.1)) * 0.58;
     float wallGap = wallW - spoutLip - ax;
-    float dCliff = (wallGap - 0.55) * 0.74;
+    float dCliff = (wallGap - 0.55) * 0.76;
     if (wallGap < 1.35) {
-        float strata = sin(p.y * 3.8 + 0.35 * sin(pzLin * (TAU / 8.0))) * 0.22;
-        float ySt = (p.y + 0.4) * 1.25; float tierStep = (floor(ySt) + smoothstep(0.14, 0.86, fract(ySt)) - 0.5) * 0.28;
-        float crag = (fbm3Z(vec2((ax - p.y * 0.45) * 0.82, pzLin * 0.75), 18.0) - 0.5) * 0.68;
-        dCliff = (wallGap + strata * 0.48 + tierStep * 0.28 + crag) * 0.74;
+        float ySt = (p.y + 0.3) * 1.35;
+        float tierStep = (floor(ySt) + smoothstep(0.18, 0.82, fract(ySt)) - 0.5) * 0.42;
+        float strata = sin(p.y * 5.2 + 0.35 * sin(pzLin * (TAU / 8.0))) * 0.16;
+        float angCut = (1.0 - abs(noise2Z(vec2(p.y * 0.9 + ax * 1.4, pzLin * 1.0), 24.0) * 2.0 - 1.0) - 0.5) * 0.48;
+        float blockCrag = (fbm3Z(vec2((ax - p.y * 0.30) * 0.85, pzLin * 0.75), 18.0) - 0.48) * 0.44;
+        dCliff = (wallGap + tierStep * 0.46 + strata + angCut + blockCrag) * 0.74;
     }
     if (dCliff < best.x) { best = vec2(dCliff, 1.0); }
 
-    // Cliff-anchored overhanging tropical rainforest canopy & sculpted mid-wall hanging fern sprays
-    float dRimBound = max((wallW - 0.95) - ax, 3.55 - p.y);
-    if (dRimBound < 0.60) {
-        float crownLobe = (fbm3Z(vec2((ax - p.y * 0.55) * 1.85, pzLin * 1.5), 36.0) - 0.46) * 0.88;
-        float leafFrond = (1.0 - abs(noise2Z(vec2(ax * 6.5 + p.y * 5.2, pzLin * 6.0), 144.0) * 2.0 - 1.0) - 0.5) * 0.34;
-        float rimOverhang = smoothstep(3.60, 5.20, p.y) * (0.58 + 0.42 * sin(pzLin * (4.0 * TAU / PERIOD_Z) + (dx > 0.0 ? 1.1 : -0.7)));
-        float dCanopy = (((wallW + 0.18 - rimOverhang * 1.12) - ax) + crownLobe + leafFrond) * 0.58;
-        dCanopy = max(dCanopy, (3.72 - p.y) + crownLobe * 0.62);
+    // Asymmetric ragged rainforest tree-crown clusters with skyline bite-outs and dangling lianas
+    float sideSign = (dx >= 0.0) ? 1.0 : -1.0;
+    float crownPhase = pzLin * (TAU / 4.0) + sideSign * 1.45;
+    float asymBite = max(0.0, sin(pzLin * (TAU / 6.0) + sideSign * 2.1) - 0.10) * 0.78
+                   + max(0.0, cos(pzLin * (TAU / 3.0) - sideSign * 0.9) - 0.22) * 0.44;
+    float crownSwayX = 0.68 * sin(crownPhase) + 0.38 * cos(pzLin * (TAU / 2.4) - sideSign * 0.8);
+    float crownSwayY = 0.58 * cos(crownPhase * 0.5 + sideSign * 0.9) + 0.34 * sin(pzLin * (TAU / 3.0));
+    float cxCrown = wallW + 0.38 + sideSign * 0.22 + crownSwayX * 0.55 + asymBite * 0.62;
+    float cyCrown = 4.65 - sideSign * 0.30 + crownSwayY * 0.52 + asymBite * 0.45;
+    vec2 cDelta = vec2(max(0.0, cxCrown - ax), max(0.0, cyCrown - p.y) * 0.80);
+    float cRad = 1.62 + 0.46 * sin(pzLin * (TAU / 4.0) - sideSign * 0.7) + 0.26 * cos(pzLin * (TAU / 2.0) + p.y * 0.85) - asymBite * 0.42;
+    float dCanBound = length(cDelta) - cRad;
+    if (dCanBound < 0.76) {
+        float crownCarve = max(0.0, fbm3Z(vec2((ax - p.y * 0.45) * 1.95, pzLin * 1.5), 36.0) - 0.30) * 0.86;
+        float frondCarve = max(0.0, (1.0 - abs(noise2Z(vec2(ax * 6.2 + p.y * 5.0, pzLin * 6.0), 144.0) * 2.0 - 1.0)) - 0.38) * 0.36;
+        float dCanopy = (dCanBound + crownCarve + frondCarve) * 0.68;
         if (dCanopy < best.x) { best = vec2(dCanopy, 3.0); }
-    } else if (dRimBound < best.x) {
-        best = vec2(dRimBound, 3.0);
     }
-
-    // Protruding 3D cliff-rooted overhanging fern frond sprays cascading delicately off wet limestone ledges
-    float dFernBand = max((wallW - 0.58) - ax, max(1.00 - p.y, p.y - 3.65));
-    if (dFernBand < 0.22) {
-        float fStep = 2.4;
-        float fIdx = floor(pzLin / fStep);
-        float fMod = wrapMod(fIdx, 10.0);
-        float fz = wrapMod(pzLin, fStep) - 0.5 * fStep;
-        float fSide = (dx >= 0.0) ? 1.0 : -1.0;
-        float fh1 = hash21(vec2(fMod * 9.3 + fSide * 4.7, 13.1));
-        float fh2 = hash21(vec2(fMod * 15.7 - fSide * 6.1, 21.7));
-        float fy0 = 1.35 + 1.95 * fh1;
-        float fz0 = (fh2 - 0.5) * 0.95;
-        float fx0 = wallW + 0.32;
-        float outDist = max(0.0, fx0 - ax);
-        float span = 0.72 + 0.28 * fh2;
-        float archY = fy0 + 0.16 * outDist - 0.42 * sq(outDist);
-        float bladeY = p.y - archY;
-        float bladeZ = fz - fz0;
-        float wTaper = (0.30 + 0.14 * fh1) * (1.0 - smoothstep(0.35 * span, span, outDist));
-        float notch = 0.036 * sin(outDist * 26.0 + fh1 * 6.0) * cos(bladeZ * 18.0);
-        float dLeaf = max(abs(bladeY) - (0.056 + 0.025 * (1.0 - sat(outDist / span))), abs(bladeZ) - wTaper) + notch;
-        dLeaf = max(dLeaf, max(ax - (fx0 + 0.12), (fx0 - span) - ax));
-        float dFern = dLeaf * 0.76;
-        if (dFern < best.x) { best = vec2(dFern, 3.0); }
+    // Dangling slender liana vines hanging asymmetrically from the overhanging rainforest boughs
+    if (p.y > 1.75 && p.y < 5.15 && abs(ax - (wallW - 0.58)) < 0.82) {
+        float vStep = 2.0;
+        float vIdx = floor(pzLin / vStep);
+        float vMod = wrapMod(vIdx, 12.0);
+        float vh = hash21(vec2(vMod * 7.3 + sideSign * 4.1, 13.7));
+        if (vh > 0.36) {
+            float vz = wrapMod(pzLin, vStep) - 0.5 * vStep;
+            float vineZ = (vh - 0.5) * 1.1 + 0.08 * sin(p.y * 1.7 + vMod * 2.1);
+            float vineX = wallW - 0.42 - 0.58 * fract(vh * 5.3) + 0.10 * cos(p.y * 1.4 - vMod * 1.7);
+            float vineBot = 2.05 + 1.35 * fract(vh * 8.9);
+            float dVine = length(vec2(ax - vineX, vz - vineZ)) - (0.024 + 0.010 * sin(p.y * 5.5 + vMod));
+            dVine = max(dVine, vineBot - p.y);
+            if (dVine < best.x) { best = vec2(dVine, 3.0); }
+        }
     }
     return best;
 }
@@ -278,17 +291,17 @@ vec3 shadeGorgeRock(vec3 p, vec3 nIn, float matId, vec3 ray, float zScroll, vec3
     float ledgeBump = cos(yWarp * 2.45 + 0.95 * sin(yWarp * 0.85)) * 0.24;
     vec3 n = normalize(nIn + vec3((fine - 0.5) * 0.40 + (micro - 0.5) * 0.20, (tex - 0.5) * 0.24 + ledgeBump, (fine - 0.5) * 0.40));
 
-    vec3 limeDark = vec3(0.036, 0.044, 0.038);
-    vec3 limeWarm = vec3(0.22, 0.20, 0.155);
+    vec3 limeDark = vec3(0.038, 0.036, 0.030);
+    vec3 limeWarm = vec3(0.28, 0.24, 0.175);
     vec3 limestone = mix(limeDark, limeWarm, sat(tex * 0.46 + fine * 0.34 + micro * 0.20));
     limestone *= blockAO;
-    limestone = mix(limestone, limestone * 0.50, wetBand);
+    limestone = mix(limestone, limestone * 0.48, wetBand);
 
-    // Rich dark-velvet emerald moss pillows hugging karst ledges
-    float mossUp = smoothstep(0.18, 0.72, n.y + (tex - 0.45) * 0.44 + (1.0 - bedJoint) * 0.22);
-    float mossHeight = smoothstep(0.08, 0.40, p.y);
-    float mossMask = sat(mossUp * mossHeight * (0.38 + 0.62 * fine) * sat(moss) * 1.25);
-    vec3 mossCol = mix(vec3(0.016, 0.064, 0.012), vec3(0.14, 0.25, 0.032), sat(fine * 0.54 + micro * 0.46)) * mAmt;
+    // Velvety dark-emerald moss pillows hugging horizontal karst shelf tops while exposing warm limestone faces
+    float mossUp = smoothstep(0.34, 0.78, n.y + (tex - 0.48) * 0.36 + (1.0 - bedJoint) * 0.20);
+    float mossHeight = smoothstep(0.10, 0.42, p.y);
+    float mossMask = sat(mossUp * mossHeight * (0.38 + 0.62 * fine) * sat(moss) * 1.15);
+    vec3 mossCol = mix(vec3(0.014, 0.056, 0.010), vec3(0.12, 0.22, 0.028), sat(fine * 0.54 + micro * 0.46)) * mAmt;
 
     // Structured arching pinnate crevice fern sprays with serrated leaflet silhouette & dark recessed underside
     float fCellZ = wrapMod(pzLin, 1.5) - 0.75;
@@ -310,9 +323,12 @@ vec3 shadeGorgeRock(vec3 p, vec3 nIn, float matId, vec3 ray, float zScroll, vec3
         float leafPocket = smoothstep(0.24, 0.76, leafA * 0.56 + leafB * 0.44);
         vec3 frondVoid = vec3(0.006, 0.020, 0.006);
         vec3 frondMid = vec3(0.042, 0.115, 0.018);
-        vec3 frondTip = vec3(0.22, 0.36, 0.048) * sb;
+        vec3 frondTip = vec3(0.24, 0.38, 0.052) * sb;
+        vec3 goldFleckCol = vec3(0.76, 0.68, 0.16) * sb;
         albedo = mix(frondVoid, frondMid, leafPocket);
-        albedo = mix(albedo, frondTip, smoothstep(0.64, 0.90, leafA * 0.42 + leafB * 0.58) * (0.40 + 0.60 * sat(nIn.y * 0.5 + 0.5))) * mAmt;
+        albedo = mix(albedo, frondTip, smoothstep(0.60, 0.88, leafA * 0.42 + leafB * 0.58) * (0.40 + 0.60 * sat(nIn.y * 0.5 + 0.5))) * mAmt;
+        float goldFleck = smoothstep(0.76, 0.94, leafB) * smoothstep(0.42, 0.82, leafA);
+        albedo = mix(albedo, goldFleckCol, goldFleck * 0.58);
         n = normalize(nIn + vec3((leafB - 0.5) * 0.62, (leafA - 0.5) * 0.48, (leafB - 0.5) * 0.58));
         blockAO = mix(0.28, 1.0, leafPocket);
     } else if (matId < 1.5) {
@@ -320,9 +336,16 @@ vec3 shadeGorgeRock(vec3 p, vec3 nIn, float matId, vec3 ray, float zScroll, vec3
         n = normalize(n + vec3((fernBlade - 0.35) * 0.32, (fernFrond - 0.5) * 0.28, (fLeaf - 0.5) * 0.28) * fernZone);
         blockAO *= (1.0 - fernZone * 0.22 * (1.0 - fernBlade));
     } else {
-        // Matte granular basalt river boulders with quartz mineral flecks
-        float fleck = smoothstep(0.83, 0.96, noise2Z(vec2(p.x * 28.0 + p.y * 19.0, pzLin * 26.0), 624.0));
-        albedo = mix(albedo, vec3(0.46, 0.47, 0.42), fleck * 0.52 * (1.0 - mossMask * 0.7));
+        // Gritty fractured dark basalt river slabs with recessed mineral clefts and crystalline flecks
+        float bCleftA = 1.0 - abs(noise2Z(vec2(p.x * 7.5 + p.y * 9.0, pzLin * 7.5), 180.0) * 2.0 - 1.0);
+        float bCleftB = 1.0 - abs(noise2Z(vec2(p.x * 16.0 - p.y * 14.0, pzLin * 16.0), 384.0) * 2.0 - 1.0);
+        float cleftAO = smoothstep(0.08, 0.44, bCleftA) * mix(0.62, 1.0, smoothstep(0.10, 0.48, bCleftB));
+        float grit = noise2Z(vec2(p.x * 38.0 + p.y * 28.0, pzLin * 36.0), 864.0);
+        float fleck = smoothstep(0.78, 0.94, grit);
+        albedo = mix(albedo * 0.56, albedo * 1.12, sat(cleftAO * 0.72 + grit * 0.28));
+        albedo = mix(albedo, vec3(0.52, 0.50, 0.42), fleck * 0.62 * (1.0 - mossMask * 0.7));
+        n = normalize(n + vec3((bCleftA - 0.5) * 0.44 + (grit - 0.5) * 0.28, (bCleftB - 0.5) * 0.36, (bCleftA - 0.5) * 0.40));
+        blockAO *= mix(0.42, 1.05, cleftAO);
     }
 
     float dap = fbm3Z(vec2((ax - p.y * 0.45) * 1.4, pzLin * 1.25), 30.0);
@@ -338,7 +361,54 @@ vec3 shadeGorgeRock(vec3 p, vec3 nIn, float matId, vec3 ray, float zScroll, vec3
     return albedo * (amb + sunLit) + vec3(0.32, 0.48, 0.08) * frondSSS + vec3(0.84, 0.92, 0.86) * (wetSpec + wetRim);
 }
 
-// Luminous emerald-jade waterfall plunge pool with mirrored dark canyon walls & concentric splash ripples
+// Rounded Voronoi submerged river cobbles and gravel visible through clear foreground jade water
+vec3 shadeSubmergedRiverbed(vec2 xz, float wDepth, float t, float sb) {
+    vec2 g = xz * 3.0;
+    vec2 ip = floor(g);
+    vec2 fp = fract(g);
+    float d1 = 8.0;
+    float d2 = 8.0;
+    vec2 bestId = vec2(0.0);
+    vec2 bestVec = vec2(0.0);
+    for (int jy = -1; jy <= 1; jy++) {
+        for (int jx = -1; jx <= 1; jx++) {
+            vec2 off = vec2(float(jx), float(jy));
+            vec2 cell = vec2(ip.x + off.x, wrapMod(ip.y + off.y, 72.0));
+            vec2 r = off + 0.14 + 0.72 * hash22(cell) - fp;
+            float dd = dot(r, r);
+            if (dd < d1) {
+                d2 = d1; d1 = dd; bestId = cell; bestVec = r;
+            } else if (dd < d2) {
+                d2 = dd;
+            }
+        }
+    }
+    float hTone = hash21(bestId + vec2(17.0, 29.0));
+    float hWarm = hash21(bestId + vec2(43.0, 11.0));
+    float stoneRad = 0.38 + 0.22 * hash21(bestId + vec2(5.0, 61.0));
+    float pebTex = noise2Z(vec2(xz.x * 12.0, xz.y * 12.0), 288.0);
+    float rDist = length(bestVec) + (pebTex - 0.5) * 0.07;
+    float rGap = sqrt(d2) - sqrt(d1);
+    float cobMask = (1.0 - smoothstep(stoneRad - 0.05, stoneRad + 0.03, rDist)) * smoothstep(0.015, 0.072, rGap);
+    float domeH = sqrt(max(0.05, 1.0 - sat(sq(rDist / max(0.10, stoneRad)))));
+    vec3 cobN = normalize(vec3(-bestVec.x / max(0.10, stoneRad), domeH * 1.15, -bestVec.y / max(0.10, stoneRad)));
+    float lit = 0.36 + 0.68 * sat(dot(cobN, normalize(vec3(-0.34, 0.80, 0.48))));
+
+    vec3 siltCol = mix(vec3(0.016, 0.034, 0.024), vec3(0.052, 0.074, 0.048), pebTex);
+    vec3 stoneDark = vec3(0.028, 0.044, 0.034);
+    vec3 stoneWarm = vec3(0.155, 0.142, 0.095);
+    vec3 stonePale = vec3(0.21, 0.22, 0.17);
+    vec3 stoneCol = mix(stoneDark, stoneWarm, hTone);
+    stoneCol = mix(stoneCol, stonePale, smoothstep(0.68, 0.94, hWarm) * 0.65) * (0.72 + 0.34 * pebTex) * lit;
+    vec3 bed = mix(siltCol, stoneCol, cobMask * 0.92);
+
+    float cA = noise2Z(vec2(xz.x * 4.5 + 0.22 * sin(t), xz.y * 4.5), 108.0);
+    float cB = noise2Z(vec2(xz.x * 8.2 - 0.18 * cos(t), xz.y * 8.0), 192.0);
+    float caust = 0.84 + 0.58 * pow(max(1e-4, 1.0 - abs(cA - cB)), 3.2) * sb;
+    return bed * (0.58 + 0.52 * sb) * caust * exp(-wDepth * 0.55);
+}
+
+// Luminous emerald-jade waterfall plunge pool with clear foreground cobbles, mirrored dark canyon walls & splash ripples
 vec3 shadeJadeWater(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
     float pzLin = p.z + zScroll;
     float emAmt = sat(emerald);
@@ -355,7 +425,7 @@ vec3 shadeJadeWater(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
     float h1W = hash21(vec2(bModW * 11.7, 7.3));
     float sideW = (wrapMod(bIdxW, 2.0) < 0.5) ? 1.0 : -1.0;
     float wzPlunge = (bIdxW + 0.52) * BAY_Z;
-    float fxPlunge = gorgeCenterX(wzPlunge) + sideW * (2.05 + 0.30 * h1W);
+    float fxPlunge = gorgeCenterX(wzPlunge) + sideW * (2.30 + 0.28 * h1W);
     vec2 toPlunge = vec2(p.x - fxPlunge, pzLin - wzPlunge);
     float dPlunge = length(toPlunge);
     float plungeWave = (sin(dPlunge * 15.0 - t * 4.0) + 0.35 * sin(dPlunge * 30.0 - t * 8.0)) * exp(-dPlunge * 0.68) * casAmt;
@@ -366,21 +436,28 @@ vec3 shadeJadeWater(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
     float rFineA = noise2Z(vec2(p.x * 6.2 + 0.22 * sin(t), pzLin * 6.5), 156.0) - 0.5;
     float rFineB = noise2Z(vec2(p.x * 16.5 - 0.18 * cos(t), pzLin * 16.0), 384.0) - 0.5;
     vec3 wn = normalize(vec3(
-        (rFlow * 0.28 + rFineA * 0.62 + rFineB * 0.52) * 0.118 + pDir.x * plungeWave * 0.148 + boulderWave * 0.082,
+        (rFlow * 0.28 + rFineA * 0.62 + rFineB * 0.52) * 0.112 + pDir.x * plungeWave * 0.142 + boulderWave * 0.082,
         1.0,
-        (rFlow * 0.35 - rFineA * 0.55 + rFineB * 0.54) * 0.118 + pDir.y * plungeWave * 0.148 + boulderWave * 0.082
+        (rFlow * 0.35 - rFineA * 0.55 + rFineB * 0.54) * 0.112 + pDir.y * plungeWave * 0.142 + boulderWave * 0.082
     ));
 
-    // Rich glassy emerald-jade plunge pool with clear dark canyon reflections
-    float peb = noise2Z(vec2(p.x * 8.5, pzLin * 8.0), 192.0);
-    vec3 bedCol = mix(vec3(0.022, 0.044, 0.030), vec3(0.095, 0.125, 0.078), peb) * (0.45 + 0.55 * sb);
-    vec3 shallowJade = mix(vec3(0.018, 0.19, 0.14), vec3(0.036, 0.34, 0.24), emAmt);
-    vec3 deepJade = mix(vec3(0.005, 0.058, 0.062), vec3(0.012, 0.145, 0.135), emAmt);
-    float absorb = 1.0 - exp(-wDepth * (5.2 + 4.2 * emAmt));
-    vec3 waterBody = mix(bedCol, mix(shallowJade, deepJade, smoothstep(0.12, 0.46, wDepth)), sat(absorb));
+    // Clear shallow foreground river cobbles transitioning into jewel-emerald turquoise plunge lagoon
+    vec2 refrBed = vec2(p.x, pzLin) + wn.xz * (0.28 + 0.45 * wDepth);
+    vec3 bedCol;
+    if (p.z < 10.5) {
+        bedCol = shadeSubmergedRiverbed(refrBed, wDepth, t, sb);
+    } else {
+        float peb = noise2Z(vec2(p.x * 8.5, pzLin * 8.0), 192.0);
+        bedCol = mix(vec3(0.022, 0.044, 0.030), vec3(0.095, 0.125, 0.078), peb) * (0.45 + 0.55 * sb);
+    }
+    vec3 shallowJade = mix(vec3(0.016, 0.19, 0.14), vec3(0.040, 0.36, 0.27), emAmt);
+    vec3 deepJade = mix(vec3(0.005, 0.072, 0.076), vec3(0.016, 0.175, 0.160), emAmt);
+    float shallowClear = 1.0 - smoothstep(1.8, 10.2, p.z);
+    float absorb = 1.0 - exp(-wDepth * mix(3.8 + 3.2 * emAmt, 0.92 + 0.72 * emAmt, shallowClear));
+    vec3 waterBody = mix(bedCol * 1.38, mix(shallowJade, deepJade, smoothstep(0.14, 0.48, wDepth)), sat(absorb));
 
-    float sunGlowPool = exp(-sq((p.x - gorgeCenterX(pzLin) - 0.15) * 0.62)) * sb;
-    waterBody += vec3(0.026, 0.15, 0.11) * sunGlowPool * emAmt * 0.42;
+    float sunGlowPool = exp(-sq((p.x - gorgeCenterX(pzLin) - 0.22) * 0.56)) * smoothstep(4.2, 12.0, p.z) * sb;
+    waterBody += vec3(0.038, 0.22, 0.165) * sunGlowPool * emAmt * 0.52;
 
     // Continuous transmittance-weighted reflection integration against mirrored canyon walls (eliminates probe argmax discontinuities)
     vec3 reflDir = reflect(ray, wn);
@@ -396,7 +473,7 @@ vec3 shadeJadeWater(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
         vec3 rp = p + reflDir * rt;
         float rPz = rp.z + zScroll;
         float rAx = abs(rp.x - gorgeCenterX(rPz));
-        float rWallW = 2.68 + 0.36 * smoothstep(0.0, 3.8, rp.y);
+        float rWallW = 3.22 + 0.52 * smoothstep(0.0, 4.0, rp.y);
         float gap = rWallW - rAx;
         float hFade = 1.0 - smoothstep(2.9, 4.4, rp.y);
         float cov = (1.0 - smoothstep(-0.35, 1.05, gap)) * hFade;
@@ -424,12 +501,12 @@ vec3 shadeJadeWater(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
     col += vec3(1.02, 0.96, 0.74) * glint;
 
     // Delicate lacy splash foam rings specifically around waterfall plunges and boulder contacts
-    float foamLace = smoothstep(0.38, 0.82, (rFineA + 0.5) * 0.45 + (rFineB + 0.5) * 0.55);
-    float plungeFoam = exp(-sq(dPlunge * 1.45)) * foamLace * casAmt;
-    float edgeFoam = (1.0 - smoothstep(0.01, 0.24, rockProx)) * foamLace;
-    float ringCrest = smoothstep(0.68, 0.95, plungeWave) * exp(-dPlunge * 0.72) * 0.40;
-    float foamMask = sat(max(max(plungeFoam * 0.85, edgeFoam * 0.72), ringCrest));
-    col = mix(col, vec3(0.78, 0.88, 0.86), foamMask * 0.76);
+    float foamLace = smoothstep(0.46, 0.86, (rFineA + 0.5) * 0.45 + (rFineB + 0.5) * 0.55);
+    float plungeFoam = exp(-sq(dPlunge * 1.65)) * foamLace * casAmt;
+    float edgeFoam = (1.0 - smoothstep(0.01, 0.16, rockProx)) * foamLace;
+    float ringCrest = smoothstep(0.72, 0.96, plungeWave) * exp(-dPlunge * 0.82) * 0.34;
+    float foamMask = sat(max(max(plungeFoam * 0.68, edgeFoam * 0.54), ringCrest));
+    col = mix(col, vec3(0.74, 0.84, 0.82), foamMask * 0.52);
     return col;
 }
 
@@ -458,8 +535,8 @@ vec3 compositeWaterfalls(vec3 eye, vec3 ray, vec3 bgCol, float depth, float zScr
             vec3 wp = eye + ray * wt;
             if (wp.y < -0.15 || wp.y > 4.2) { continue; }
             float cx = gorgeCenterX(wz + zScroll);
-            float fallX = cx + side * (2.05 + 0.30 * h1);
-            float fallW = 0.28 + 0.16 * h1 + (1.0 - sat(wp.y / 3.8)) * 0.26;
+            float fallX = cx + side * (2.68 + 0.24 * h1);
+            float fallW = 0.17 + 0.11 * h1 + (1.0 - sat(wp.y / 3.8)) * 0.18;
             float lx = (wp.x - fallX) / fallW;
             if (abs(lx) > 2.4) { continue; }
 
@@ -484,9 +561,9 @@ vec3 compositeWaterfalls(vec3 eye, vec3 ray, vec3 bgCol, float depth, float zScr
 
             float rangeFade = smoothstep(1.8, 4.2, wt) * (1.0 - smoothstep(22.0, 31.0, wt));
             float depthFade = smoothstep(-0.4, 0.4, depth - wt);
-            float aVeil = sat((veil * 0.90 + splash) * rangeFade * depthFade);
+            float aVeil = sat((veil * 0.66 + splash * 0.72) * rangeFade * depthFade);
             if (aVeil > 0.015) {
-                vec3 veilCol = mix(vec3(0.46, 0.60, 0.60), vec3(0.94, 0.95, 0.90), sat(filaments * 0.65 + sb * 0.35));
+                vec3 veilCol = mix(vec3(0.42, 0.54, 0.54), vec3(0.84, 0.86, 0.82), sat(filaments * 0.62 + sb * 0.32));
                 accCol += veilCol * aVeil * trans;
                 trans *= (1.0 - aVeil);
             }
@@ -495,25 +572,31 @@ vec3 compositeWaterfalls(vec3 eye, vec3 ray, vec3 bgCol, float depth, float zScr
 
     vec3 outCol = bgCol * trans + accCol;
 
-    // Diagonal golden morning jungle sunbeams slanting down-right from upper-left canopy break
+    // Smoothly station-feathered diagonal morning jungle sunbeams streaming from upper-left canopy break
     if (sb > 0.02) {
         vec3 beamAcc = vec3(0.0);
-        float sStep = 6.0;
-        float k0 = floor((eye.z + zScroll) / sStep);
-        for (int k = 0; k < 4; k++) {
+        float sStep = 4.8;
+        float uOrig = (eye.z + zScroll) / sStep;
+        float k0 = floor(uOrig);
+        float kFrac = fract(uOrig);
+        for (int k = 1; k <= 5; k++) {
             float idx = k0 + float(k);
-            float bMod = wrapMod(idx, 4.0);
-            float sz = (idx + 0.45) * sStep - zScroll;
+            float bMod = wrapMod(idx, 5.0);
+            float sz = idx * sStep - zScroll;
             float st = (sz - eye.z) / ray.z;
             if (st <= 2.2 || st >= depth || st > 28.0) { continue; }
             vec3 sp = eye + ray * st;
-            if (sp.y < 0.0 || sp.y > 4.8) { continue; }
+            if (sp.y < 0.0 || sp.y > 4.9) { continue; }
+            float stationFade = (k == 1) ? (1.0 - kFrac) : ((k == 5) ? kFrac : 1.0);
             float cx = gorgeCenterX(sz + zScroll);
-            float beamX = cx - 0.85 + (4.5 - sp.y) * 0.55 + 0.35 * sin(bMod * 2.2);
-            float env = exp(-sq((sp.x - beamX) * 0.95)) * smoothstep(0.0, 0.85, sp.y) * (1.0 - smoothstep(3.4, 4.7, sp.y));
-            float rays = 0.45 + 0.55 * sin((sp.x - beamX) * 5.2 + 0.25 * sin(t + bMod * 1.5));
-            float rangeFade = smoothstep(2.4, 6.0, st) * (1.0 - smoothstep(18.0, 27.0, st));
-            beamAcc += vec3(1.02, 0.92, 0.56) * env * rays * rangeFade * 0.14;
+            float beamX = cx - 0.95 + (4.6 - sp.y) * 0.56 + 0.28 * sin(bMod * 1.9);
+            float dxB = sp.x - beamX;
+            float env = exp(-sq(dxB * 0.78)) * smoothstep(0.0, 0.75, sp.y) * (1.0 - smoothstep(3.6, 4.85, sp.y));
+            float rayA = smoothstep(0.18, 0.88, 0.5 + 0.5 * sin(dxB * 5.8 + 0.22 * sin(t + bMod * 1.4)));
+            float rayB = smoothstep(0.28, 0.92, 0.5 + 0.5 * sin(dxB * 11.4 - 0.18 * cos(t - bMod * 1.1) + 1.3));
+            float rays = 0.24 + 0.56 * rayA + 0.42 * rayB;
+            float rangeFade = smoothstep(2.4, 6.2, st) * (1.0 - smoothstep(18.5, 27.5, st)) * stationFade;
+            beamAcc += vec3(1.04, 0.95, 0.62) * env * rays * rangeFade * 0.155;
         }
         outCol += beamAcc * sb;
     }
@@ -535,13 +618,12 @@ void main() {
     vec3 fwd = normalize(lookAt - eye);
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
     vec3 up = cross(fwd, right);
-    vec3 ray = normalize(fwd * 0.80 + right * uv.x + up * uv.y);
+    vec3 ray = normalize(fwd * 0.86 + right * uv.x + up * uv.y);
 
     vec3 sunDir = normalize(vec3(-0.34, 0.72, 0.60));
 
-    float maxDist = 42.0;
-    vec3 skyCol = evalJungleSky(ray, sunDir, t);
-    vec3 col = skyCol;
+    float maxDist = 40.0;
+    vec3 col = vec3(0.0);
     float bestT = maxDist;
 
     float waterT = maxDist;
@@ -554,19 +636,19 @@ void main() {
     bool hitRock = false;
     vec3 hp = eye;
     float matId = 1.0;
-    float rockMax = min(maxDist - 1.0, 38.0);
-    for (int i = 0; i < 50; i++) {
+    float rockMax = 36.0;
+    for (int i = 0; i < 40; i++) {
         if (tm >= rockMax) { break; }
         vec3 p = eye + ray * tm;
         if (p.y > 6.2 && ray.y > 0.0) { break; }
         vec2 m = mapGorge(p, zScroll);
-        float eps = 0.012 + 0.0012 * tm;
+        float eps = 0.012 + 0.0014 * tm;
         if (m.x < eps) {
             float lo = prevT;
             float hi = tm;
             for (int b = 0; b < 2; b++) {
                 float mid = 0.5 * (lo + hi);
-                if (mapGorge(eye + ray * mid, zScroll).x < 0.012 + 0.0012 * mid) { hi = mid; } else { lo = mid; }
+                if (mapGorge(eye + ray * mid, zScroll).x < 0.012 + 0.0014 * mid) { hi = mid; } else { lo = mid; }
             }
             hp = eye + ray * hi;
             matId = mapGorge(hp, zScroll).y;
@@ -575,13 +657,16 @@ void main() {
             break;
         }
         prevT = tm;
-        tm += max(0.028 + 0.010 * tm, m.x * 0.78);
+        tm += max(0.036 + 0.015 * tm, m.x * 0.82);
     }
 
-    if (waterT < bestT && waterT < maxDist - 1.0) {
+    bool hitSurface = false;
+    if (waterT < bestT && waterT < maxDist - 0.5) {
         bestT = waterT;
+        hitSurface = true;
         col = shadeJadeWater(eye + ray * waterT, ray, zScroll, t, sunDir);
     } else if (hitRock) {
+        hitSurface = true;
         float e = 0.020;
         float d0 = mapGorge(hp, zScroll).x;
         vec3 n = normalize(vec3(
@@ -590,15 +675,20 @@ void main() {
             mapGorge(hp + vec3(0.0, 0.0, e), zScroll).x - d0
         ) + vec3(1e-6));
         col = shadeGorgeRock(hp, n, matId, ray, zScroll, sunDir);
+    } else {
+        col = evalJungleSky(ray, sunDir, t);
     }
 
-    if (bestT < maxDist - 1.2) {
+    if (hitSurface) {
         float mistAmt = sat(mist);
         float fog = 1.0 - exp(-max(0.0, bestT - 6.5) * (0.020 + 0.028 * mistAmt));
-        float farFade = smoothstep(24.0, 38.0, bestT);
+        float farFade = smoothstep(22.0, 34.0, bestT);
         vec3 gorgeMist = mix(vec3(0.16, 0.24, 0.20), vec3(0.54, 0.62, 0.50), sat(sunbeams * 0.65 + 0.25));
-        col = mix(col, gorgeMist, sat(fog * 0.58));
-        col = mix(col, skyCol, farFade);
+        col = mix(col, gorgeMist, sat(fog * 0.56));
+        if (farFade > 0.005) {
+            vec3 skyCol = evalJungleSky(ray, sunDir, t);
+            col = mix(col, skyCol, farFade);
+        }
     }
 
     col = compositeWaterfalls(eye, ray, col, bestT, zScroll, t, sunDir);

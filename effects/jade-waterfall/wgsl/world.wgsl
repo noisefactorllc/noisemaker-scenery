@@ -32,6 +32,12 @@ fn hash21(p : vec2f) -> f32 {
     return fract((p3.x + p3.y) * p3.z);
 }
 
+fn hash22(p : vec2f) -> vec2f {
+    var p3 = fract(vec3f(p.x, p.y, p.x) * vec3f(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, vec3f(p3.y, p3.z, p3.x) + vec3f(33.33));
+    return fract((vec2f(p3.x, p3.x) + vec2f(p3.y, p3.z)) * vec2f(p3.z, p3.y));
+}
+
 fn noise2(p : vec2f) -> f32 {
     let i = floor(p);
     let f = fract(p);
@@ -111,29 +117,37 @@ fn evalJungleSky(rd : vec3f, sunDir : vec3f, t : f32) -> vec3f {
     let az = atan2(rd.x, max(rd.z, 0.001));
     let sunDot = sat(dot(rd, sunDir));
 
-    let skyWarm = vec3f(0.86, 0.84, 0.64) * sb;
-    let skyPale = vec3f(0.46, 0.64, 0.62);
+    let skyWarm = vec3f(0.62, 0.68, 0.48) * sb;
+    let skyPale = vec3f(0.36, 0.56, 0.56);
     var sky = mix(skyWarm, skyPale, smoothstep(0.10, 0.62, up));
-    sky += vec3f(0.82, 0.76, 0.46) * pow(max(1e-4, sunDot), 10.0) * 0.42 * sb;
+    sky += vec3f(0.74, 0.68, 0.38) * pow(max(1e-4, sunDot), 10.0) * 0.36 * sb;
 
-    let cliffLine = 0.28 + 0.18 * smoothstep(0.08, 0.52, abs(az + 0.04)) + 0.04 * fbm4(vec2f(az * 14.0, 2.3));
+    let cliffLine = 0.31 + 0.17 * smoothstep(0.08, 0.52, abs(az + 0.04)) + 0.04 * fbm4(vec2f(az * 14.0, 2.3));
     if (rd.y < cliffLine) {
         let aaC = 1.0 - smoothstep(cliffLine - 0.004, cliffLine, rd.y);
-        let cTex = fbm4(vec2f(az * 24.0, rd.y * 28.0));
-        let strata = 0.5 + 0.5 * sin(rd.y * 74.0 + cTex * 4.5);
-        let rockDark = vec3f(0.032, 0.052, 0.036);
-        let mossMid = vec3f(0.095, 0.19, 0.055);
-        var cliffCol = mix(rockDark, mossMid, sat(cTex * 0.62 + strata * 0.38));
+        let cTex = fbm4(vec2f(az * 26.0, rd.y * 30.0));
+        let stepShelf = 0.5 + 0.5 * sin(rd.y * 54.0 + cTex * 3.4 + smoothstep(0.02, 0.22, az) * 2.4);
+        let ledgeDark = smoothstep(0.18, 0.72, stepShelf);
+        let rockDark = vec3f(0.020, 0.030, 0.022);
+        let rockWarm = vec3f(0.115, 0.102, 0.074);
+        let mossMid = vec3f(0.058, 0.145, 0.034);
+        var cliffCol = mix(rockDark, mix(rockWarm, mossMid, smoothstep(0.34, 0.76, cTex)), sat(cTex * 0.45 + ledgeDark * 0.55));
 
-        let wf1 = exp(-sq((az + 0.03) * 30.0)) * smoothstep(0.0, 0.03, rd.y) * (1.0 - smoothstep(0.22, 0.27, rd.y));
-        let wf2 = exp(-sq((az - 0.14) * 26.0)) * smoothstep(0.0, 0.03, rd.y) * (1.0 - smoothstep(0.27, 0.33, rd.y));
-        let flowTex = fbm4(vec2f(az * 72.0, rd.y * 28.0 + 0.42 * sin(t) + 0.28 * cos(2.0 * t)));
-        let wfMask = sat((wf1 + wf2 * 0.92) * (0.45 + 0.55 * flowTex) * (0.35 + 0.85 * casAmt));
-        let wfCol = mix(vec3f(0.56, 0.68, 0.68), vec3f(0.92, 0.92, 0.86), sat(flowTex * 0.6 + sb * 0.4));
-        cliffCol = mix(cliffCol, wfCol, wfMask * 0.92);
+        let flowTex = fbm4(vec2f(az * 84.0, rd.y * 34.0 + 0.45 * sin(t) + 0.26 * cos(2.0 * t)));
+        let wfMainHi = exp(-sq((az + 0.045) * 38.0)) * smoothstep(0.10, 0.14, rd.y) * (1.0 - smoothstep(0.25, 0.30, rd.y));
+        let wfMainLo = exp(-sq((az + 0.022) * 30.0)) * smoothstep(0.0, 0.025, rd.y) * (1.0 - smoothstep(0.072, 0.102, rd.y));
+        let wfRightHi = exp(-sq((az - 0.150) * 34.0)) * smoothstep(0.16, 0.20, rd.y) * (1.0 - smoothstep(0.29, 0.34, rd.y));
+        let wfRightFan = exp(-sq((az - 0.120 + rd.y * 0.14) * (20.0 + rd.y * 46.0))) * smoothstep(0.0, 0.025, rd.y) * (1.0 - smoothstep(0.145, 0.185, rd.y));
+        let ledgeBreak = 0.48 + 0.52 * ledgeDark;
+        let wfRaw = wfMainHi * 0.92 + wfMainLo * 0.88 + wfRightHi * 0.86 + wfRightFan * 0.84 * ledgeBreak;
+        let wfMask = sat(wfRaw * (0.42 + 0.58 * flowTex) * (0.35 + 0.78 * casAmt));
+        let wfCol = mix(vec3f(0.36, 0.48, 0.48), vec3f(0.76, 0.80, 0.76), sat(flowTex * 0.56 + sb * 0.36));
+        cliffCol = mix(cliffCol, wfCol, wfMask * 0.90);
 
-        let gorgeMist = exp(-sq(max(0.0, rd.y) * 14.0)) * (0.45 + 0.55 * sat(uniforms.mist));
-        cliffCol = mix(cliffCol, vec3f(0.58, 0.66, 0.56) * sb, sat(gorgeMist * 0.64));
+        let splashBase = exp(-sq(max(0.0, rd.y - 0.012) * 20.0)) * exp(-sq((az - 0.05) * 5.2));
+        let gorgeMist = (exp(-sq(max(0.0, rd.y) * 22.0)) * 0.32 + splashBase * 0.62) * (0.35 + 0.65 * sat(uniforms.mist));
+        let mistCol = mix(vec3f(0.32, 0.46, 0.42), vec3f(0.68, 0.66, 0.52), sat(splashBase * 0.70 + sb * 0.30));
+        cliffCol = mix(cliffCol, mistCol * sb, sat(gorgeMist * 0.48));
         sky = mix(sky, cliffCol, aaC);
     }
 
@@ -186,55 +200,53 @@ fn mapGorge(p : vec3f, zScroll : f32) -> vec2f {
         }
     }
 
-    let wallW = 2.68 + 0.36 * smoothstep(0.0, 3.8, p.y) + 0.32 * sin(pzLin * (3.0 * TAU / PERIOD_Z) + select(-0.4, 0.8, dx > 0.0));
+    let wallW = 3.22 + 0.52 * smoothstep(0.0, 4.0, p.y) + 0.28 * sin(pzLin * (3.0 * TAU / PERIOD_Z) + select(-0.4, 0.8, dx > 0.0));
     let fallSide = select(-1.0, 1.0, wrapMod(floor(pzLin / BAY_Z), 2.0) < 0.5);
     let spoutMatch = select(0.0, 1.0, dx * fallSide > 0.0);
-    let spoutLip = spoutMatch * exp(-sq((bz - 0.12) * 1.35)) * exp(-sq((p.y - 3.72) * 2.1)) * 0.56;
+    let spoutLip = spoutMatch * exp(-sq((bz - 0.12) * 1.35)) * exp(-sq((p.y - 3.72) * 2.1)) * 0.58;
     let wallGap = wallW - spoutLip - ax;
-    var dCliff = (wallGap - 0.55) * 0.74;
+    var dCliff = (wallGap - 0.55) * 0.76;
     if (wallGap < 1.35) {
-        let strata = sin(p.y * 3.8 + 0.35 * sin(pzLin * (TAU / 8.0))) * 0.22;
-        let ySt = (p.y + 0.4) * 1.25; let tierStep = (floor(ySt) + smoothstep(0.14, 0.86, fract(ySt)) - 0.5) * 0.28;
-        let crag = (fbm3Z(vec2f((ax - p.y * 0.45) * 0.82, pzLin * 0.75), 18.0) - 0.5) * 0.68;
-        dCliff = (wallGap + strata * 0.48 + tierStep * 0.28 + crag) * 0.74;
+        let ySt = (p.y + 0.3) * 1.35;
+        let tierStep = (floor(ySt) + smoothstep(0.18, 0.82, fract(ySt)) - 0.5) * 0.42;
+        let strata = sin(p.y * 5.2 + 0.35 * sin(pzLin * (TAU / 8.0))) * 0.16;
+        let angCut = (1.0 - abs(noise2Z(vec2f(p.y * 0.9 + ax * 1.4, pzLin * 1.0), 24.0) * 2.0 - 1.0) - 0.5) * 0.48;
+        let blockCrag = (fbm3Z(vec2f((ax - p.y * 0.30) * 0.85, pzLin * 0.75), 18.0) - 0.48) * 0.44;
+        dCliff = (wallGap + tierStep * 0.46 + strata + angCut + blockCrag) * 0.74;
     }
     if (dCliff < best.x) { best = vec2f(dCliff, 1.0); }
 
-    let dRimBound = max((wallW - 0.95) - ax, 3.55 - p.y);
-    if (dRimBound < 0.60) {
-        let crownLobe = (fbm3Z(vec2f((ax - p.y * 0.55) * 1.85, pzLin * 1.5), 36.0) - 0.46) * 0.88;
-        let leafFrond = (1.0 - abs(noise2Z(vec2f(ax * 6.5 + p.y * 5.2, pzLin * 6.0), 144.0) * 2.0 - 1.0) - 0.5) * 0.34;
-        let rimOverhang = smoothstep(3.60, 5.20, p.y) * (0.58 + 0.42 * sin(pzLin * (4.0 * TAU / PERIOD_Z) + select(-0.7, 1.1, dx > 0.0)));
-        var dCanopy = (((wallW + 0.18 - rimOverhang * 1.12) - ax) + crownLobe + leafFrond) * 0.58;
-        dCanopy = max(dCanopy, (3.72 - p.y) + crownLobe * 0.62);
+    let sideSign = select(-1.0, 1.0, dx >= 0.0);
+    let crownPhase = pzLin * (TAU / 4.0) + sideSign * 1.45;
+    let asymBite = max(0.0, sin(pzLin * (TAU / 6.0) + sideSign * 2.1) - 0.10) * 0.78
+                 + max(0.0, cos(pzLin * (TAU / 3.0) - sideSign * 0.9) - 0.22) * 0.44;
+    let crownSwayX = 0.68 * sin(crownPhase) + 0.38 * cos(pzLin * (TAU / 2.4) - sideSign * 0.8);
+    let crownSwayY = 0.58 * cos(crownPhase * 0.5 + sideSign * 0.9) + 0.34 * sin(pzLin * (TAU / 3.0));
+    let cxCrown = wallW + 0.38 + sideSign * 0.22 + crownSwayX * 0.55 + asymBite * 0.62;
+    let cyCrown = 4.65 - sideSign * 0.30 + crownSwayY * 0.52 + asymBite * 0.45;
+    let cDelta = vec2f(max(0.0, cxCrown - ax), max(0.0, cyCrown - p.y) * 0.80);
+    let cRad = 1.62 + 0.46 * sin(pzLin * (TAU / 4.0) - sideSign * 0.7) + 0.26 * cos(pzLin * (TAU / 2.0) + p.y * 0.85) - asymBite * 0.42;
+    let dCanBound = length(cDelta) - cRad;
+    if (dCanBound < 0.76) {
+        let crownCarve = max(0.0, fbm3Z(vec2f((ax - p.y * 0.45) * 1.95, pzLin * 1.5), 36.0) - 0.30) * 0.86;
+        let frondCarve = max(0.0, (1.0 - abs(noise2Z(vec2f(ax * 6.2 + p.y * 5.0, pzLin * 6.0), 144.0) * 2.0 - 1.0)) - 0.38) * 0.36;
+        let dCanopy = (dCanBound + crownCarve + frondCarve) * 0.68;
         if (dCanopy < best.x) { best = vec2f(dCanopy, 3.0); }
-    } else if (dRimBound < best.x) {
-        best = vec2f(dRimBound, 3.0);
     }
-
-    let dFernBand = max((wallW - 0.58) - ax, max(1.00 - p.y, p.y - 3.65));
-    if (dFernBand < 0.22) {
-        let fStep = 2.4;
-        let fIdx = floor(pzLin / fStep);
-        let fMod = wrapMod(fIdx, 10.0);
-        let fz = wrapMod(pzLin, fStep) - 0.5 * fStep;
-        let fSide = select(-1.0, 1.0, dx >= 0.0);
-        let fh1 = hash21(vec2f(fMod * 9.3 + fSide * 4.7, 13.1));
-        let fh2 = hash21(vec2f(fMod * 15.7 - fSide * 6.1, 21.7));
-        let fy0 = 1.35 + 1.95 * fh1;
-        let fz0 = (fh2 - 0.5) * 0.95;
-        let fx0 = wallW + 0.32;
-        let outDist = max(0.0, fx0 - ax);
-        let span = 0.72 + 0.28 * fh2;
-        let archY = fy0 + 0.16 * outDist - 0.42 * sq(outDist);
-        let bladeY = p.y - archY;
-        let bladeZ = fz - fz0;
-        let wTaper = (0.30 + 0.14 * fh1) * (1.0 - smoothstep(0.35 * span, span, outDist));
-        let notch = 0.036 * sin(outDist * 26.0 + fh1 * 6.0) * cos(bladeZ * 18.0);
-        var dLeaf = max(abs(bladeY) - (0.056 + 0.025 * (1.0 - sat(outDist / span))), abs(bladeZ) - wTaper) + notch;
-        dLeaf = max(dLeaf, max(ax - (fx0 + 0.12), (fx0 - span) - ax));
-        let dFern = dLeaf * 0.76;
-        if (dFern < best.x) { best = vec2f(dFern, 3.0); }
+    if (p.y > 1.75 && p.y < 5.15 && abs(ax - (wallW - 0.58)) < 0.82) {
+        let vStep = 2.0;
+        let vIdx = floor(pzLin / vStep);
+        let vMod = wrapMod(vIdx, 12.0);
+        let vh = hash21(vec2f(vMod * 7.3 + sideSign * 4.1, 13.7));
+        if (vh > 0.36) {
+            let vz = wrapMod(pzLin, vStep) - 0.5 * vStep;
+            let vineZ = (vh - 0.5) * 1.1 + 0.08 * sin(p.y * 1.7 + vMod * 2.1);
+            let vineX = wallW - 0.42 - 0.58 * fract(vh * 5.3) + 0.10 * cos(p.y * 1.4 - vMod * 1.7);
+            let vineBot = 2.05 + 1.35 * fract(vh * 8.9);
+            var dVine = length(vec2f(ax - vineX, vz - vineZ)) - (0.024 + 0.010 * sin(p.y * 5.5 + vMod));
+            dVine = max(dVine, vineBot - p.y);
+            if (dVine < best.x) { best = vec2f(dVine, 3.0); }
+        }
     }
     return best;
 }
@@ -264,16 +276,16 @@ fn shadeGorgeRock(p : vec3f, nIn : vec3f, matId : f32, ray : vec3f, zScroll : f3
     let ledgeBump = cos(yWarp * 2.45 + 0.95 * sin(yWarp * 0.85)) * 0.24;
     var n = normalize(nIn + vec3f((fine - 0.5) * 0.40 + (micro - 0.5) * 0.20, (tex - 0.5) * 0.24 + ledgeBump, (fine - 0.5) * 0.40));
 
-    let limeDark = vec3f(0.036, 0.044, 0.038);
-    let limeWarm = vec3f(0.22, 0.20, 0.155);
+    let limeDark = vec3f(0.038, 0.036, 0.030);
+    let limeWarm = vec3f(0.28, 0.24, 0.175);
     var limestone = mix(limeDark, limeWarm, sat(tex * 0.46 + fine * 0.34 + micro * 0.20));
     limestone *= blockAO;
-    limestone = mix(limestone, limestone * 0.50, wetBand);
+    limestone = mix(limestone, limestone * 0.48, wetBand);
 
-    let mossUp = smoothstep(0.18, 0.72, n.y + (tex - 0.45) * 0.44 + (1.0 - bedJoint) * 0.22);
-    let mossHeight = smoothstep(0.08, 0.40, p.y);
-    let mossMask = sat(mossUp * mossHeight * (0.38 + 0.62 * fine) * mVal * 1.25);
-    let mossCol = mix(vec3f(0.016, 0.064, 0.012), vec3f(0.14, 0.25, 0.032), sat(fine * 0.54 + micro * 0.46)) * mAmt;
+    let mossUp = smoothstep(0.34, 0.78, n.y + (tex - 0.48) * 0.36 + (1.0 - bedJoint) * 0.20);
+    let mossHeight = smoothstep(0.10, 0.42, p.y);
+    let mossMask = sat(mossUp * mossHeight * (0.38 + 0.62 * fine) * mVal * 1.15);
+    let mossCol = mix(vec3f(0.014, 0.056, 0.010), vec3f(0.12, 0.22, 0.028), sat(fine * 0.54 + micro * 0.46)) * mAmt;
 
     let fCellZ = wrapMod(pzLin, 1.5) - 0.75;
     let fStemY = fract(p.y * 0.85 + 0.35 * sin(pzLin * (TAU / 6.0))) - 0.5;
@@ -293,9 +305,12 @@ fn shadeGorgeRock(p : vec3f, nIn : vec3f, matId : f32, ray : vec3f, zScroll : f3
         let leafPocket = smoothstep(0.24, 0.76, leafA * 0.56 + leafB * 0.44);
         let frondVoid = vec3f(0.006, 0.020, 0.006);
         let frondMid = vec3f(0.042, 0.115, 0.018);
-        let frondTip = vec3f(0.22, 0.36, 0.048) * sb;
+        let frondTip = vec3f(0.24, 0.38, 0.052) * sb;
+        let goldFleckCol = vec3f(0.76, 0.68, 0.16) * sb;
         albedo = mix(frondVoid, frondMid, leafPocket);
-        albedo = mix(albedo, frondTip, smoothstep(0.64, 0.90, leafA * 0.42 + leafB * 0.58) * (0.40 + 0.60 * sat(nIn.y * 0.5 + 0.5))) * mAmt;
+        albedo = mix(albedo, frondTip, smoothstep(0.60, 0.88, leafA * 0.42 + leafB * 0.58) * (0.40 + 0.60 * sat(nIn.y * 0.5 + 0.5))) * mAmt;
+        let goldFleck = smoothstep(0.76, 0.94, leafB) * smoothstep(0.42, 0.82, leafA);
+        albedo = mix(albedo, goldFleckCol, goldFleck * 0.58);
         n = normalize(nIn + vec3f((leafB - 0.5) * 0.62, (leafA - 0.5) * 0.48, (leafB - 0.5) * 0.58));
         blockAO = mix(0.28, 1.0, leafPocket);
     } else if (matId < 1.5) {
@@ -303,8 +318,15 @@ fn shadeGorgeRock(p : vec3f, nIn : vec3f, matId : f32, ray : vec3f, zScroll : f3
         n = normalize(n + vec3f((fernBlade - 0.35) * 0.32, (fernFrond - 0.5) * 0.28, (fLeaf - 0.5) * 0.28) * fernZone);
         blockAO *= (1.0 - fernZone * 0.22 * (1.0 - fernBlade));
     } else {
-        let fleck = smoothstep(0.83, 0.96, noise2Z(vec2f(p.x * 28.0 + p.y * 19.0, pzLin * 26.0), 624.0));
-        albedo = mix(albedo, vec3f(0.46, 0.47, 0.42), fleck * 0.52 * (1.0 - mossMask * 0.7));
+        let bCleftA = 1.0 - abs(noise2Z(vec2f(p.x * 7.5 + p.y * 9.0, pzLin * 7.5), 180.0) * 2.0 - 1.0);
+        let bCleftB = 1.0 - abs(noise2Z(vec2f(p.x * 16.0 - p.y * 14.0, pzLin * 16.0), 384.0) * 2.0 - 1.0);
+        let cleftAO = smoothstep(0.08, 0.44, bCleftA) * mix(0.62, 1.0, smoothstep(0.10, 0.48, bCleftB));
+        let grit = noise2Z(vec2f(p.x * 38.0 + p.y * 28.0, pzLin * 36.0), 864.0);
+        let fleck = smoothstep(0.78, 0.94, grit);
+        albedo = mix(albedo * 0.56, albedo * 1.12, sat(cleftAO * 0.72 + grit * 0.28));
+        albedo = mix(albedo, vec3f(0.52, 0.50, 0.42), fleck * 0.62 * (1.0 - mossMask * 0.7));
+        n = normalize(n + vec3f((bCleftA - 0.5) * 0.44 + (grit - 0.5) * 0.28, (bCleftB - 0.5) * 0.36, (bCleftA - 0.5) * 0.40));
+        blockAO *= mix(0.42, 1.05, cleftAO);
     }
 
     let dap = fbm3Z(vec2f((ax - p.y * 0.45) * 1.4, pzLin * 1.25), 30.0);
@@ -318,6 +340,52 @@ fn shadeGorgeRock(p : vec3f, nIn : vec3f, matId : f32, ray : vec3f, zScroll : f3
     let amb = mix(vec3f(0.056, 0.092, 0.078), vec3f(0.19, 0.26, 0.18), sat(n.y * 0.5 + 0.5)) * mix(0.55, 1.0, blockAO);
     let sunLit = vec3f(1.38, 1.24, 0.80) * ndl * (0.26 + 0.74 * sunPatch) * sb * mix(0.50, 1.0, blockAO);
     return albedo * (amb + sunLit) + vec3f(0.32, 0.48, 0.08) * frondSSS + vec3f(0.84, 0.92, 0.86) * (wetSpec + wetRim);
+}
+
+fn shadeSubmergedRiverbed(xz : vec2f, wDepth : f32, t : f32, sb : f32) -> vec3f {
+    let g = xz * 3.0;
+    let ip = floor(g);
+    let fp = fract(g);
+    var d1 = 8.0;
+    var d2 = 8.0;
+    var bestId = vec2f(0.0);
+    var bestVec = vec2f(0.0);
+    for (var jy : i32 = -1; jy <= 1; jy = jy + 1) {
+        for (var jx : i32 = -1; jx <= 1; jx = jx + 1) {
+            let off = vec2f(f32(jx), f32(jy));
+            let cell = vec2f(ip.x + off.x, wrapMod(ip.y + off.y, 72.0));
+            let r = off + 0.14 + 0.72 * hash22(cell) - fp;
+            let dd = dot(r, r);
+            if (dd < d1) {
+                d2 = d1; d1 = dd; bestId = cell; bestVec = r;
+            } else if (dd < d2) {
+                d2 = dd;
+            }
+        }
+    }
+    let hTone = hash21(bestId + vec2f(17.0, 29.0));
+    let hWarm = hash21(bestId + vec2f(43.0, 11.0));
+    let stoneRad = 0.38 + 0.22 * hash21(bestId + vec2f(5.0, 61.0));
+    let pebTex = noise2Z(vec2f(xz.x * 12.0, xz.y * 12.0), 288.0);
+    let rDist = length(bestVec) + (pebTex - 0.5) * 0.07;
+    let rGap = sqrt(d2) - sqrt(d1);
+    let cobMask = (1.0 - smoothstep(stoneRad - 0.05, stoneRad + 0.03, rDist)) * smoothstep(0.015, 0.072, rGap);
+    let domeH = sqrt(max(0.05, 1.0 - sat(sq(rDist / max(0.10, stoneRad)))));
+    let cobN = normalize(vec3f(-bestVec.x / max(0.10, stoneRad), domeH * 1.15, -bestVec.y / max(0.10, stoneRad)));
+    let lit = 0.36 + 0.68 * sat(dot(cobN, normalize(vec3f(-0.34, 0.80, 0.48))));
+
+    let siltCol = mix(vec3f(0.016, 0.034, 0.024), vec3f(0.052, 0.074, 0.048), pebTex);
+    let stoneDark = vec3f(0.028, 0.044, 0.034);
+    let stoneWarm = vec3f(0.155, 0.142, 0.095);
+    let stonePale = vec3f(0.21, 0.22, 0.17);
+    var stoneCol = mix(stoneDark, stoneWarm, hTone);
+    stoneCol = mix(stoneCol, stonePale, smoothstep(0.68, 0.94, hWarm) * 0.65) * (0.72 + 0.34 * pebTex) * lit;
+    let bed = mix(siltCol, stoneCol, cobMask * 0.92);
+
+    let cA = noise2Z(vec2f(xz.x * 4.5 + 0.22 * sin(t), xz.y * 4.5), 108.0);
+    let cB = noise2Z(vec2f(xz.x * 8.2 - 0.18 * cos(t), xz.y * 8.0), 192.0);
+    let caust = 0.84 + 0.58 * pow(max(1e-4, 1.0 - abs(cA - cB)), 3.2) * sb;
+    return bed * (0.58 + 0.52 * sb) * caust * exp(-wDepth * 0.55);
 }
 
 fn shadeJadeWater(p : vec3f, ray : vec3f, zScroll : f32, t : f32, sunDir : vec3f) -> vec3f {
@@ -335,7 +403,7 @@ fn shadeJadeWater(p : vec3f, ray : vec3f, zScroll : f32, t : f32, sunDir : vec3f
     let h1W = hash21(vec2f(bModW * 11.7, 7.3));
     let sideW = select(-1.0, 1.0, wrapMod(bIdxW, 2.0) < 0.5);
     let wzPlunge = (bIdxW + 0.52) * BAY_Z;
-    let fxPlunge = gorgeCenterX(wzPlunge) + sideW * (2.05 + 0.30 * h1W);
+    let fxPlunge = gorgeCenterX(wzPlunge) + sideW * (2.30 + 0.28 * h1W);
     let toPlunge = vec2f(p.x - fxPlunge, pzLin - wzPlunge);
     let dPlunge = length(toPlunge);
     let plungeWave = (sin(dPlunge * 15.0 - t * 4.0) + 0.35 * sin(dPlunge * 30.0 - t * 8.0)) * exp(-dPlunge * 0.68) * casAmt;
@@ -346,20 +414,27 @@ fn shadeJadeWater(p : vec3f, ray : vec3f, zScroll : f32, t : f32, sunDir : vec3f
     let rFineA = noise2Z(vec2f(p.x * 6.2 + 0.22 * sin(t), pzLin * 6.5), 156.0) - 0.5;
     let rFineB = noise2Z(vec2f(p.x * 16.5 - 0.18 * cos(t), pzLin * 16.0), 384.0) - 0.5;
     let wn = normalize(vec3f(
-        (rFlow * 0.28 + rFineA * 0.62 + rFineB * 0.52) * 0.118 + pDir.x * plungeWave * 0.148 + boulderWave * 0.082,
+        (rFlow * 0.28 + rFineA * 0.62 + rFineB * 0.52) * 0.112 + pDir.x * plungeWave * 0.142 + boulderWave * 0.082,
         1.0,
-        (rFlow * 0.35 - rFineA * 0.55 + rFineB * 0.54) * 0.118 + pDir.y * plungeWave * 0.148 + boulderWave * 0.082
+        (rFlow * 0.35 - rFineA * 0.55 + rFineB * 0.54) * 0.112 + pDir.y * plungeWave * 0.142 + boulderWave * 0.082
     ));
 
-    let peb = noise2Z(vec2f(p.x * 8.5, pzLin * 8.0), 192.0);
-    let bedCol = mix(vec3f(0.022, 0.044, 0.030), vec3f(0.095, 0.125, 0.078), peb) * (0.45 + 0.55 * sb);
-    let shallowJade = mix(vec3f(0.018, 0.19, 0.14), vec3f(0.036, 0.34, 0.24), emAmt);
-    let deepJade = mix(vec3f(0.005, 0.058, 0.062), vec3f(0.012, 0.145, 0.135), emAmt);
-    let absorb = 1.0 - exp(-wDepth * (5.2 + 4.2 * emAmt));
-    var waterBody = mix(bedCol, mix(shallowJade, deepJade, smoothstep(0.12, 0.46, wDepth)), sat(absorb));
+    let refrBed = vec2f(p.x, pzLin) + wn.xz * (0.28 + 0.45 * wDepth);
+    var bedCol = vec3f(0.0);
+    if (p.z < 10.5) {
+        bedCol = shadeSubmergedRiverbed(refrBed, wDepth, t, sb);
+    } else {
+        let peb = noise2Z(vec2f(p.x * 8.5, pzLin * 8.0), 192.0);
+        bedCol = mix(vec3f(0.022, 0.044, 0.030), vec3f(0.095, 0.125, 0.078), peb) * (0.45 + 0.55 * sb);
+    }
+    let shallowJade = mix(vec3f(0.016, 0.19, 0.14), vec3f(0.040, 0.36, 0.27), emAmt);
+    let deepJade = mix(vec3f(0.005, 0.072, 0.076), vec3f(0.016, 0.175, 0.160), emAmt);
+    let shallowClear = 1.0 - smoothstep(1.8, 10.2, p.z);
+    let absorb = 1.0 - exp(-wDepth * mix(3.8 + 3.2 * emAmt, 0.92 + 0.72 * emAmt, shallowClear));
+    var waterBody = mix(bedCol * 1.38, mix(shallowJade, deepJade, smoothstep(0.14, 0.48, wDepth)), sat(absorb));
 
-    let sunGlowPool = exp(-sq((p.x - gorgeCenterX(pzLin) - 0.15) * 0.62)) * sb;
-    waterBody += vec3f(0.026, 0.15, 0.11) * sunGlowPool * emAmt * 0.42;
+    let sunGlowPool = exp(-sq((p.x - gorgeCenterX(pzLin) - 0.22) * 0.56)) * smoothstep(4.2, 12.0, p.z) * sb;
+    waterBody += vec3f(0.038, 0.22, 0.165) * sunGlowPool * emAmt * 0.52;
 
     var reflDir = reflect(ray, wn);
     reflDir.y = max(0.02, reflDir.y);
@@ -374,7 +449,7 @@ fn shadeJadeWater(p : vec3f, ray : vec3f, zScroll : f32, t : f32, sunDir : vec3f
         let rp = p + reflDir * rt;
         let rPz = rp.z + zScroll;
         let rAx = abs(rp.x - gorgeCenterX(rPz));
-        let rWallW = 2.68 + 0.36 * smoothstep(0.0, 3.8, rp.y);
+        let rWallW = 3.22 + 0.52 * smoothstep(0.0, 4.0, rp.y);
         let gap = rWallW - rAx;
         let hFade = 1.0 - smoothstep(2.9, 4.4, rp.y);
         let cov = (1.0 - smoothstep(-0.35, 1.05, gap)) * hFade;
@@ -401,12 +476,12 @@ fn shadeJadeWater(p : vec3f, ray : vec3f, zScroll : f32, t : f32, sunDir : vec3f
     let glint = pow(max(1e-4, sat(dot(wn, hVec))), 72.0) * 0.92 * sb;
     col += vec3f(1.02, 0.96, 0.74) * glint;
 
-    let foamLace = smoothstep(0.38, 0.82, (rFineA + 0.5) * 0.45 + (rFineB + 0.5) * 0.55);
-    let plungeFoam = exp(-sq(dPlunge * 1.45)) * foamLace * casAmt;
-    let edgeFoam = (1.0 - smoothstep(0.01, 0.24, rockProx)) * foamLace;
-    let ringCrest = smoothstep(0.68, 0.95, plungeWave) * exp(-dPlunge * 0.72) * 0.40;
-    let foamMask = sat(max(max(plungeFoam * 0.85, edgeFoam * 0.72), ringCrest));
-    col = mix(col, vec3f(0.78, 0.88, 0.86), foamMask * 0.76);
+    let foamLace = smoothstep(0.46, 0.86, (rFineA + 0.5) * 0.45 + (rFineB + 0.5) * 0.55);
+    let plungeFoam = exp(-sq(dPlunge * 1.65)) * foamLace * casAmt;
+    let edgeFoam = (1.0 - smoothstep(0.01, 0.16, rockProx)) * foamLace;
+    let ringCrest = smoothstep(0.72, 0.96, plungeWave) * exp(-dPlunge * 0.82) * 0.34;
+    let foamMask = sat(max(max(plungeFoam * 0.68, edgeFoam * 0.54), ringCrest));
+    col = mix(col, vec3f(0.74, 0.84, 0.82), foamMask * 0.52);
     return col;
 }
 
@@ -433,8 +508,8 @@ fn compositeWaterfalls(eye : vec3f, ray : vec3f, bgCol : vec3f, depth : f32, zSc
             let wp = eye + ray * wt;
             if (wp.y < -0.15 || wp.y > 4.2) { continue; }
             let cx = gorgeCenterX(wz + zScroll);
-            let fallX = cx + side * (2.05 + 0.30 * h1);
-            let fallW = 0.28 + 0.16 * h1 + (1.0 - sat(wp.y / 3.8)) * 0.26;
+            let fallX = cx + side * (2.68 + 0.24 * h1);
+            let fallW = 0.17 + 0.11 * h1 + (1.0 - sat(wp.y / 3.8)) * 0.18;
             let lx = (wp.x - fallX) / fallW;
             if (abs(lx) > 2.4) { continue; }
 
@@ -457,9 +532,9 @@ fn compositeWaterfalls(eye : vec3f, ray : vec3f, bgCol : vec3f, depth : f32, zSc
 
             let rangeFade = smoothstep(1.8, 4.2, wt) * (1.0 - smoothstep(22.0, 31.0, wt));
             let depthFade = smoothstep(-0.4, 0.4, depth - wt);
-            let aVeil = sat((veil * 0.90 + splash) * rangeFade * depthFade);
+            let aVeil = sat((veil * 0.66 + splash * 0.72) * rangeFade * depthFade);
             if (aVeil > 0.015) {
-                let veilCol = mix(vec3f(0.46, 0.60, 0.60), vec3f(0.94, 0.95, 0.90), sat(filaments * 0.65 + sb * 0.35));
+                let veilCol = mix(vec3f(0.42, 0.54, 0.54), vec3f(0.84, 0.86, 0.82), sat(filaments * 0.62 + sb * 0.32));
                 accCol += veilCol * aVeil * trans;
                 trans *= (1.0 - aVeil);
             }
@@ -470,22 +545,29 @@ fn compositeWaterfalls(eye : vec3f, ray : vec3f, bgCol : vec3f, depth : f32, zSc
 
     if (sb > 0.02) {
         var beamAcc = vec3f(0.0);
-        let sStep = 6.0;
-        let k0 = floor((eye.z + zScroll) / sStep);
-        for (var k : i32 = 0; k < 4; k = k + 1) {
+        let sStep = 4.8;
+        let uOrig = (eye.z + zScroll) / sStep;
+        let k0 = floor(uOrig);
+        let kFrac = fract(uOrig);
+        for (var k : i32 = 1; k <= 5; k = k + 1) {
             let idx = k0 + f32(k);
-            let bMod = wrapMod(idx, 4.0);
-            let sz = (idx + 0.45) * sStep - zScroll;
+            let bMod = wrapMod(idx, 5.0);
+            let sz = idx * sStep - zScroll;
             let st = (sz - eye.z) / ray.z;
             if (st <= 2.2 || st >= depth || st > 28.0) { continue; }
             let sp = eye + ray * st;
-            if (sp.y < 0.0 || sp.y > 4.8) { continue; }
+            if (sp.y < 0.0 || sp.y > 4.9) { continue; }
+            var stationFade = 1.0;
+            if (k == 1) { stationFade = 1.0 - kFrac; } else if (k == 5) { stationFade = kFrac; }
             let cx = gorgeCenterX(sz + zScroll);
-            let beamX = cx - 0.85 + (4.5 - sp.y) * 0.55 + 0.35 * sin(bMod * 2.2);
-            let env = exp(-sq((sp.x - beamX) * 0.95)) * smoothstep(0.0, 0.85, sp.y) * (1.0 - smoothstep(3.4, 4.7, sp.y));
-            let rays = 0.45 + 0.55 * sin((sp.x - beamX) * 5.2 + 0.25 * sin(t + bMod * 1.5));
-            let rangeFade = smoothstep(2.4, 6.0, st) * (1.0 - smoothstep(18.0, 27.0, st));
-            beamAcc += vec3f(1.02, 0.92, 0.56) * env * rays * rangeFade * 0.14;
+            let beamX = cx - 0.95 + (4.6 - sp.y) * 0.56 + 0.28 * sin(bMod * 1.9);
+            let dxB = sp.x - beamX;
+            let env = exp(-sq(dxB * 0.78)) * smoothstep(0.0, 0.75, sp.y) * (1.0 - smoothstep(3.6, 4.85, sp.y));
+            let rayA = smoothstep(0.18, 0.88, 0.5 + 0.5 * sin(dxB * 5.8 + 0.22 * sin(t + bMod * 1.4)));
+            let rayB = smoothstep(0.28, 0.92, 0.5 + 0.5 * sin(dxB * 11.4 - 0.18 * cos(t - bMod * 1.1) + 1.3));
+            let rays = 0.24 + 0.56 * rayA + 0.42 * rayB;
+            let rangeFade = smoothstep(2.4, 6.2, st) * (1.0 - smoothstep(18.5, 27.5, st)) * stationFade;
+            beamAcc += vec3f(1.04, 0.95, 0.62) * env * rays * rangeFade * 0.155;
         }
         outCol += beamAcc * sb;
     }
@@ -508,13 +590,12 @@ fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
     let fwd = normalize(lookAt - eye);
     let right = normalize(cross(vec3f(0.0, 1.0, 0.0), fwd));
     let up = cross(fwd, right);
-    let ray = normalize(fwd * 0.80 + right * uv.x + up * uv.y);
+    let ray = normalize(fwd * 0.86 + right * uv.x + up * uv.y);
 
     let sunDir = normalize(vec3f(-0.34, 0.72, 0.60));
 
-    let maxDist = 42.0;
-    let skyCol = evalJungleSky(ray, sunDir, t);
-    var col = skyCol;
+    let maxDist = 40.0;
+    var col = vec3f(0.0);
     var bestT = maxDist;
 
     var waterT = maxDist;
@@ -527,19 +608,19 @@ fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
     var hitRock = false;
     var hp = eye;
     var matId = 1.0;
-    let rockMax = min(maxDist - 1.0, 38.0);
-    for (var i : i32 = 0; i < 50; i = i + 1) {
+    let rockMax = 36.0;
+    for (var i : i32 = 0; i < 40; i = i + 1) {
         if (tm >= rockMax) { break; }
         let p = eye + ray * tm;
         if (p.y > 6.2 && ray.y > 0.0) { break; }
         let m = mapGorge(p, zScroll);
-        let eps = 0.012 + 0.0012 * tm;
+        let eps = 0.012 + 0.0014 * tm;
         if (m.x < eps) {
             var lo = prevT;
             var hi = tm;
             for (var b : i32 = 0; b < 2; b = b + 1) {
                 let mid = 0.5 * (lo + hi);
-                if (mapGorge(eye + ray * mid, zScroll).x < 0.012 + 0.0012 * mid) { hi = mid; } else { lo = mid; }
+                if (mapGorge(eye + ray * mid, zScroll).x < 0.012 + 0.0014 * mid) { hi = mid; } else { lo = mid; }
             }
             hp = eye + ray * hi;
             matId = mapGorge(hp, zScroll).y;
@@ -548,13 +629,16 @@ fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
             break;
         }
         prevT = tm;
-        tm += max(0.028 + 0.010 * tm, m.x * 0.78);
+        tm += max(0.036 + 0.015 * tm, m.x * 0.82);
     }
 
-    if (waterT < bestT && waterT < maxDist - 1.0) {
+    var hitSurface = false;
+    if (waterT < bestT && waterT < maxDist - 0.5) {
         bestT = waterT;
+        hitSurface = true;
         col = shadeJadeWater(eye + ray * waterT, ray, zScroll, t, sunDir);
     } else if (hitRock) {
+        hitSurface = true;
         let e = 0.020;
         let d0 = mapGorge(hp, zScroll).x;
         let n = normalize(vec3f(
@@ -563,15 +647,20 @@ fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
             mapGorge(hp + vec3f(0.0, 0.0, e), zScroll).x - d0
         ) + vec3f(1e-6));
         col = shadeGorgeRock(hp, n, matId, ray, zScroll, sunDir);
+    } else {
+        col = evalJungleSky(ray, sunDir, t);
     }
 
-    if (bestT < maxDist - 1.2) {
+    if (hitSurface) {
         let mistAmt = sat(uniforms.mist);
         let fog = 1.0 - exp(-max(0.0, bestT - 6.5) * (0.020 + 0.028 * mistAmt));
-        let farFade = smoothstep(24.0, 38.0, bestT);
+        let farFade = smoothstep(22.0, 34.0, bestT);
         let gorgeMist = mix(vec3f(0.16, 0.24, 0.20), vec3f(0.54, 0.62, 0.50), sat(uniforms.sunbeams * 0.65 + 0.25));
-        col = mix(col, gorgeMist, sat(fog * 0.58));
-        col = mix(col, skyCol, farFade);
+        col = mix(col, gorgeMist, sat(fog * 0.56));
+        if (farFade > 0.005) {
+            let skyCol = evalJungleSky(ray, sunDir, t);
+            col = mix(col, skyCol, farFade);
+        }
     }
 
     col = compositeWaterfalls(eye, ray, col, bestT, zScroll, t, sunDir);

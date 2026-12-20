@@ -78,26 +78,64 @@
   },
   "defaultProgram": "search user, filter, render\n\nlet gorgeGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet streamSway = osc(type: oscKind.sine, min: 0.36, max: 0.64, speed: 1, offset: 0.19)\nlet cascadeFlow = osc(type: oscKind.sine, min: 0.60, max: 0.84, speed: 2, offset: 0.31)\nlet canopyShaft = osc(type: oscKind.sine, min: 0.54, max: 0.78, speed: 1, offset: 0.54)\n\njadeWaterfall(\n  travel: gorgeGlide,\n  drift: streamSway,\n  cascades: cascadeFlow,\n  emerald: 0.68,\n  sunbeams: canopyShaft,\n  moss: 0.7,\n  mist: 0.55,\n  warmth: 0.55\n)\n  .subchain(name: \"optics\", id: \"jdwf\") {\n    .fxaa(strength: 0.52, sharpness: 1.04)\n    .bloom(threshold: 0.74, softKnee: 0.16, radius: 16, intensity: 0.14, taps: 13)\n    .grade(vibrance: 0.08, vignetteAmount: 0.18, vigHiProtect: 0.85)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
-    "resolution": { "slot": 0, "components": "xy" },
-    "time": { "slot": 0, "components": "z" },
-    "travel": { "slot": 0, "components": "w" },
-    "drift": { "slot": 1, "components": "x" },
-    "cascades": { "slot": 1, "components": "y" },
-    "emerald": { "slot": 1, "components": "z" },
-    "sunbeams": { "slot": 1, "components": "w" },
-    "moss": { "slot": 2, "components": "x" },
-    "mist": { "slot": 2, "components": "y" },
-    "warmth": { "slot": 2, "components": "z" }
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "drift": {
+      "slot": 1,
+      "components": "x"
+    },
+    "cascades": {
+      "slot": 1,
+      "components": "y"
+    },
+    "emerald": {
+      "slot": 1,
+      "components": "z"
+    },
+    "sunbeams": {
+      "slot": 1,
+      "components": "w"
+    },
+    "moss": {
+      "slot": 2,
+      "components": "x"
+    },
+    "mist": {
+      "slot": 2,
+      "components": "y"
+    },
+    "warmth": {
+      "slot": 2,
+      "components": "z"
+    }
   },
   "textures": {
     "_world": {
-      "width": { "scale": 0.74 },
-      "height": { "scale": 0.74 },
+      "width": {
+        "scale": 0.64
+      },
+      "height": {
+        "scale": 0.64
+      },
       "format": "rgba16f"
     },
     "_glow": {
-      "width": { "scale": 0.375 },
-      "height": { "scale": 0.375 },
+      "width": {
+        "scale": 0.375
+      },
+      "height": {
+        "scale": 0.375
+      },
       "format": "rgba16f"
     }
   },
@@ -106,19 +144,30 @@
       "name": "world",
       "program": "world",
       "inputs": {},
-      "outputs": { "color": "_world" }
+      "outputs": {
+        "color": "_world"
+      }
     },
     {
       "name": "glow",
       "program": "glow",
-      "inputs": { "worldTex": "_world" },
-      "outputs": { "color": "_glow" }
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
     },
     {
       "name": "finish",
       "program": "finish",
-      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
-      "outputs": { "color": "outputTex" }
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
     }
   ]
 }
