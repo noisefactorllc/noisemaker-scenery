@@ -1,7 +1,7 @@
 {
   "name": "Last Relay",
   "func": "lastRelay",
-  "description": "Dry lightning behind a field of broken microwave dishes. Each receiver tilts toward the storm in a different phase.",
+  "description": "Stand in a flooded highland moor beneath derelict skeletal radio dishes. Exposed curved ribs tilt toward an olive lightning storm reflected in the puddles below.",
   "tags": [
     "landscape",
     "procedural"
@@ -66,14 +66,14 @@
     },
     "ion": {
       "type": "float",
-      "default": 0.64,
+      "default": 0.68,
       "min": 0,
       "max": 1,
       "step": 0.001,
       "uniform": "ion"
     }
   },
-  "defaultProgram": "search user, filter, render\n\nlet cameraDrift = osc(type: oscKind.sine, min: 0.05, max: 0.95, speed: 1, offset: 0.0)\nlet cameraDolly = osc(type: oscKind.sine, min: 0.08, max: 0.92, speed: 1, offset: 0.75)\nlet cameraLift = osc(type: oscKind.sine, min: 0.25, max: 0.75, speed: 2, offset: 0.17)\nlet mistTide = osc(type: oscKind.sine, min: 0.31, max: 0.75, speed: 2, offset: 0.15)\nlet dishScan = osc(type: oscKind.sine, min: 0.23, max: 0.81, speed: 2, offset: 0.34)\nlet cloudVoltage = osc(type: oscKind.sine, min: 0.31, max: 0.97, speed: 3, offset: 0.13)\n\nlastRelay(\n  travel: cameraDrift,\n  approach: cameraDolly,\n  altitude: cameraLift,\n  veil: mistTide,\n  motes: 0.55,\n  focus: 0.53,\n  scan: dishScan,\n  ion: cloudVoltage\n)\n  .subchain(name: \"optics\", id: \"laay\") {\n    .fxaa(strength: 0.58, sharpness: 1.04)\n    .bloom(threshold: 0.68, softKnee: 0.14, radius: 18, intensity: 0.15, taps: 15)\n    .grade(vibrance: 0.09, vignetteAmount: 0.21, vigHiProtect: 0.82)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "defaultProgram": "search user, filter, render\n\nlet cameraDrift = osc(type: oscKind.sine, min: 0.06, max: 0.94, speed: 1, offset: 0.0)\nlet cameraDolly = osc(type: oscKind.sine, min: 0.08, max: 0.92, speed: 1, offset: 0.75)\nlet cameraLift = osc(type: oscKind.sine, min: 0.24, max: 0.76, speed: 2, offset: 0.17)\nlet mistTide = osc(type: oscKind.sine, min: 0.30, max: 0.72, speed: 2, offset: 0.15)\nlet dishScan = osc(type: oscKind.sine, min: 0.22, max: 0.82, speed: 2, offset: 0.34)\nlet stormCharge = osc(type: oscKind.sine, min: 0.42, max: 0.98, speed: 3, offset: 0.12)\n\nlastRelay(\n  travel: cameraDrift,\n  approach: cameraDolly,\n  altitude: cameraLift,\n  veil: mistTide,\n  motes: 0.55,\n  focus: 0.53,\n  scan: dishScan,\n  ion: stormCharge\n)\n  .subchain(name: \"optics\", id: \"laay\") {\n    .fxaa(strength: 0.52, sharpness: 1.04)\n    .bloom(threshold: 0.72, softKnee: 0.16, radius: 18, intensity: 0.16, taps: 15)\n    .grade(vibrance: 0.08, vignetteAmount: 0.20, vigHiProtect: 0.84)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
     "resolution": {
       "slot": 0,
@@ -117,25 +117,20 @@
     }
   },
   "textures": {
-    "_pose": {
-      "width": 4,
-      "height": 252,
-      "format": "rgba32f"
-    },
-    "_bounds": {
-      "width": 2,
-      "height": 12,
-      "format": "rgba32f"
-    },
-    "_solar": {
-      "width": 512,
-      "height": 256,
-      "format": "rgba32f"
-    },
     "_land": {
-      "width": 640,
+      "width": 512,
       "height": 512,
       "format": "rgba32f"
+    },
+    "_pose": {
+      "width": 4,
+      "height": 24,
+      "format": "rgba32f"
+    },
+    "_sky": {
+      "width": 512,
+      "height": 256,
+      "format": "rgba16f"
     },
     "_world": {
       "width": {
@@ -145,38 +140,18 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_glow": {
+      "width": {
+        "scale": 0.25
+      },
+      "height": {
+        "scale": 0.25
+      },
+      "format": "rgba16f"
     }
   },
   "passes": [
-    {
-      "name": "pose",
-      "program": "pose",
-      "inputs": {},
-      "outputs": {
-        "color": "_pose"
-      }
-    },
-    {
-      "name": "bounds",
-      "program": "bounds",
-      "inputs": {
-        "poseTex": "_pose"
-      },
-      "outputs": {
-        "color": "_bounds"
-      }
-    },
-    {
-      "name": "solar",
-      "program": "solar",
-      "inputs": {
-        "poseTex": "_pose",
-        "boundsTex": "_bounds"
-      },
-      "outputs": {
-        "color": "_solar"
-      }
-    },
     {
       "name": "land",
       "program": "land",
@@ -186,23 +161,51 @@
       }
     },
     {
+      "name": "pose",
+      "program": "pose",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_pose"
+      }
+    },
+    {
+      "name": "sky",
+      "program": "sky",
+      "inputs": {},
+      "outputs": {
+        "color": "_sky"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
+        "landTex": "_land",
         "poseTex": "_pose",
-        "boundsTex": "_bounds",
-        "solarTex": "_solar",
-        "landTex": "_land"
+        "skyTex": "_sky"
       },
       "outputs": {
         "color": "_world"
       }
     },
     {
+      "name": "glow",
+      "program": "glow",
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
+    },
+    {
       "name": "finish",
       "program": "finish",
       "inputs": {
-        "worldTex": "_world"
+        "worldTex": "_world",
+        "glowTex": "_glow"
       },
       "outputs": {
         "color": "outputTex"
