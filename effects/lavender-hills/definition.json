@@ -1,0 +1,123 @@
+{
+  "name": "Lavender Hills",
+  "func": "lavenderHills",
+  "description": "Glide over rolling golden-hour Provence hills striped with curving violet lavender rows, terracotta-roofed honey-stone farmhouses, dark cypresses, and apricot sunset ridges.",
+  "tags": [
+    "landscape",
+    "countryside",
+    "sunset",
+    "procedural"
+  ],
+  "starter": true,
+  "globals": {
+    "travel": {
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "travel"
+    },
+    "drift": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "drift"
+    },
+    "altitude": {
+      "type": "float",
+      "default": 0.48,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "altitude"
+    },
+    "lavender": {
+      "type": "float",
+      "default": 0.72,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "lavender"
+    },
+    "sunlight": {
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "sunlight"
+    },
+    "breeze": {
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "breeze"
+    },
+    "haze": {
+      "type": "float",
+      "default": 0.52,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "haze"
+    },
+    "warmth": {
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "uniform": "warmth"
+    }
+  },
+  "defaultProgram": "search user, filter, render\n\nlet fieldGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet ridgeSway = osc(type: oscKind.sine, min: 0.36, max: 0.64, speed: 1, offset: 0.16)\nlet summerBreeze = osc(type: oscKind.sine, min: 0.42, max: 0.68, speed: 2, offset: 0.31)\nlet sunsetGold = osc(type: oscKind.sine, min: 0.58, max: 0.78, speed: 1, offset: 0.54)\n\nlavenderHills(\n  travel: fieldGlide,\n  drift: ridgeSway,\n  altitude: 0.48,\n  lavender: 0.72,\n  sunlight: sunsetGold,\n  breeze: summerBreeze,\n  haze: 0.52,\n  warmth: 0.60\n)\n  .subchain(name: \"optics\", id: \"lvhl\") {\n    .fxaa(strength: 0.52, sharpness: 1.04)\n    .bloom(threshold: 0.78, softKnee: 0.16, radius: 16, intensity: 0.11, taps: 13)\n    .grade(vibrance: 0.09, vignetteAmount: 0.16, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
+  "uniformLayout": {
+    "resolution": { "slot": 0, "components": "xy" },
+    "time": { "slot": 0, "components": "z" },
+    "travel": { "slot": 0, "components": "w" },
+    "drift": { "slot": 1, "components": "x" },
+    "altitude": { "slot": 1, "components": "y" },
+    "lavender": { "slot": 1, "components": "z" },
+    "sunlight": { "slot": 1, "components": "w" },
+    "breeze": { "slot": 2, "components": "x" },
+    "haze": { "slot": 2, "components": "y" },
+    "warmth": { "slot": 2, "components": "z" }
+  },
+  "textures": {
+    "_world": {
+      "width": { "scale": 0.85 },
+      "height": { "scale": 0.85 },
+      "format": "rgba16f"
+    },
+    "_glow": {
+      "width": { "scale": 0.375 },
+      "height": { "scale": 0.375 },
+      "format": "rgba16f"
+    }
+  },
+  "passes": [
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {},
+      "outputs": { "color": "_world" }
+    },
+    {
+      "name": "glow",
+      "program": "glow",
+      "inputs": { "worldTex": "_world" },
+      "outputs": { "color": "_glow" }
+    },
+    {
+      "name": "finish",
+      "program": "finish",
+      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
+      "outputs": { "color": "outputTex" }
+    }
+  ]
+}
