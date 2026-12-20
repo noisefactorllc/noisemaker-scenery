@@ -23,70 +23,38 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
+float tau() { return 6.28318530718*fract(time); }
+float driftX(float z) {
+    return 0.312*z-1.328*sin(z*0.267)-0.43+0.251*sin(0.743*z);
 }
 
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
-float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
-
-// Store the local frame and the surface key once per solid.
+// Each crown anchors a spiral of roots behind the ceiling, flares
+// outward and trails into an individual gravity-drawn pendant.
 vec4 draw(vec2 pixel) {
-    float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/20.0);
-    float j = floor(pixel.y)-g*20.0;
-    float seed = hashCell(vec2(g,17.0));
-    float a = hashCell(vec2(g,j));
-    float b = hashCell(vec2(g,j+23.0));
-    float c = hashCell(vec2(g,j+45.0));
-    float side = 1.0-4.0*fract(g*0.5);
-    float key = a;
-
-    // Tufts pass the observer and regrow beyond the blue extinction length.
-    float z = 36.0*fract((g+0.27*seed)/14.0-fract(time))-3.0;
-    float phase = z*0.1745329252+t;
-    float x = side*(1.8+1.41*seed)+0.76*sin(2.0*phase);
-    float angle = floor(j*0.25)*2.39+g;
-    float u = fract(j*0.25);
-
-    float size = 1.31+1.61*hashCell(vec2(g,floor(j*0.25)));
-    float yaw = 0.0;
-    // Neighbouring sections share the end of the same bending curve.
-    float bend = angle+t*2.0+3.61*u;
-    float radius = (0.012+0.022*seed)*(1.0-smoothstep(26.0,33.0,z));
-    float dx = curl*0.46*sin(bend);
-    float dz = curl*0.31*cos(bend);
-    vec3 start = vec3(x+0.81*cos(angle)+dx,5.86-u*(size+1.11),z+0.86*sin(angle)+dz);
-    vec3 direction = vec3(curl*0.46*sin(bend+0.9025)-dx,-0.25*(size+1.11),curl*0.31*cos(bend+0.9025)-dz);
-    vec3 center = start+0.5*direction;
-    vec3 extent = vec3(max(0.002,radius),length(direction)*0.58,max(0.002,radius));
-    key = u;
-    vec3 axis = normalize(direction);
-    vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));
-    vec3 front = cross(right,axis);
-    if (pixel.x < 1.0) { return vec4(center,key); }
-    if (pixel.x < 2.0) { return vec4(right,extent.x); }
-    if (pixel.x < 3.0) { return vec4(axis,extent.y); }
-    return vec4(front,extent.z);
+    float row = floor(pixel.y);
+    float groupId = floor(row/48.0);
+    float k = row-groupId*48.0;
+    float t = tau();
+    float rnd = hashCell(vec2(row,89.0));
+    float key = hashCell(vec2(row,59.0));
+    float r = sqrt((k+0.35)/48.0);
+    float u = floor(pixel.x)/16.0;
+    float angle = 2.3999632*k+1.41*groupId+0.32*rnd;
+    float z = 5.312+max(groupId-2.0,0.0)*3.42;
+    float x = driftX(z)+1.73*cos(groupId*2.73);
+    if (groupId<0.5) { x = -1.843; z = 4.39; }
+    if (groupId==1.0) { x = -1.104; z = 5.96; }
+    if (groupId==2.0) { x = -3.211; z = 6.88; }
+    float spread = 0.427+1.007*sin(1.853*u);
+    float sway = 0.43+0.841*curl;
+    float roll = 3.236*u-t+0.86*groupId;
+    float az = angle+0.42*cos(3.6*u+0.31*groupId)+0.19*sin(roll);
+    float height = 0.43+1.331*rnd+1.079*r+0.092*sin(roll*2.0);
+    float y = mix(6.11,height,u);
+    x += (0.481*r*spread*cos(az)+sway*(0.65*sin(roll)+0.374*sin(9.3*u+2.0*t+groupId)))*smoothstep(0.0,0.48,u);
+    x += 0.081*sin(11.14*u+1.47*angle+t)*u;
+    z += 0.599*r*sin(angle)+0.267*key+0.181*u*cos(2.0*t+key*4.0);
+    return vec4(x,y,z,key);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

@@ -22,70 +22,38 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+fn tau() -> f32 { return 6.28318530718*fract(uniforms.time); }
+fn driftX(z: f32) -> f32 {
+    return 0.312*z-1.328*sin(z*0.267)-0.43+0.251*sin(0.743*z);
 }
 
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
-// Store the local frame and the surface key once per solid.
+// Each crown anchors a spiral of roots behind the ceiling, flares
+// outward and trails into an individual gravity-drawn pendant.
 fn draw(pixel: vec2f) -> vec4f {
-    var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/20.0);
-    var j: f32 = floor(pixel.y)-g*20.0;
-    var seed: f32 = hashCell(vec2f(g,17.0));
-    var a: f32 = hashCell(vec2f(g,j));
-    var b: f32 = hashCell(vec2f(g,j+23.0));
-    var c: f32 = hashCell(vec2f(g,j+45.0));
-    var side: f32 = 1.0-4.0*fract(g*0.5);
-    var key: f32 = a;
-
-    // Tufts pass the observer and regrow beyond the blue extinction length.
-    var z: f32 = 36.0*fract((g+0.27*seed)/14.0-fract(uniforms.time))-3.0;
-    var phase: f32 = z*0.1745329252+t;
-    var x: f32 = side*(1.8+1.41*seed)+0.76*sin(2.0*phase);
-    var angle: f32 = floor(j*0.25)*2.39+g;
-    var u: f32 = fract(j*0.25);
-
-    var size: f32 = 1.31+1.61*hashCell(vec2f(g,floor(j*0.25)));
-    var yaw: f32 = 0.0;
-    // Neighbouring sections share the end of the same bending curve.
-    var bend: f32 = angle+t*2.0+3.61*u;
-    var radius: f32 = (0.012+0.022*seed)*(1.0-smoothstep(26.0,33.0,z));
-    var dx: f32 = uniforms.curl*0.46*sin(bend);
-    var dz: f32 = uniforms.curl*0.31*cos(bend);
-    var start: vec3f = vec3f(x+0.81*cos(angle)+dx,5.86-u*(size+1.11),z+0.86*sin(angle)+dz);
-    var direction: vec3f = vec3f(uniforms.curl*0.46*sin(bend+0.9025)-dx,-0.25*(size+1.11),uniforms.curl*0.31*cos(bend+0.9025)-dz);
-    var center: vec3f = start+0.5*direction;
-    var extent: vec3f = vec3f(max(0.002,radius),length(direction)*0.58,max(0.002,radius));
-    key = u;
-    var axis: vec3f = normalize(direction);
-    var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
-    var front: vec3f = cross(right,axis);
-    if (pixel.x < 1.0) { return vec4f(center,key); }
-    if (pixel.x < 2.0) { return vec4f(right,extent.x); }
-    if (pixel.x < 3.0) { return vec4f(axis,extent.y); }
-    return vec4f(front,extent.z);
+    var row: f32 = floor(pixel.y);
+    var groupId: f32 = floor(row/48.0);
+    var k: f32 = row-groupId*48.0;
+    var t: f32 = tau();
+    var rnd: f32 = hashCell(vec2f(row,89.0));
+    var key: f32 = hashCell(vec2f(row,59.0));
+    var r: f32 = sqrt((k+0.35)/48.0);
+    var u: f32 = floor(pixel.x)/16.0;
+    var angle: f32 = 2.3999632*k+1.41*groupId+0.32*rnd;
+    var z: f32 = 5.312+max(groupId-2.0,0.0)*3.42;
+    var x: f32 = driftX(z)+1.73*cos(groupId*2.73);
+    if (groupId<0.5) { x = -1.843; z = 4.39; }
+    if (groupId==1.0) { x = -1.104; z = 5.96; }
+    if (groupId==2.0) { x = -3.211; z = 6.88; }
+    var spread: f32 = 0.427+1.007*sin(1.853*u);
+    var sway: f32 = 0.43+0.841*uniforms.curl;
+    var roll: f32 = 3.236*u-t+0.86*groupId;
+    var az: f32 = angle+0.42*cos(3.6*u+0.31*groupId)+0.19*sin(roll);
+    var height: f32 = 0.43+1.331*rnd+1.079*r+0.092*sin(roll*2.0);
+    var y: f32 = mix(6.11,height,u);
+    x += (0.481*r*spread*cos(az)+sway*(0.65*sin(roll)+0.374*sin(9.3*u+2.0*t+groupId)))*smoothstep(0.0,0.48,u);
+    x += 0.081*sin(11.14*u+1.47*angle+t)*u;
+    z += 0.599*r*sin(angle)+0.267*key+0.181*u*cos(2.0*t+key*4.0);
+    return vec4f(x,y,z,key);
 }
 
 @fragment

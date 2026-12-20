@@ -42,22 +42,36 @@ fn fbm(q: vec2f) -> f32 {
     return v;
 }
 
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
 
-fn heightAt(p: vec2f, t: f32) -> f32 {
-    return -0.37+0.17*sin(3.0*p.x+6.28318531*fract(uniforms.time)+p.y*0.1745329252);
-}
+fn bell(x: f32) -> f32 { return exp(-x*x); }
 
+// Unroll a scalloped limestone gallery around its longitudinal axis.
+// Store a radius, translucency, iron stain and cavity mask. Distance
+// between stations increases toward the deep blue opening.
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
-    var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
-    var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    var angle: f32 = (pixel.x-1.0)*0.0122718463-1.57079633;
+    var z: f32 = sq((pixel.y-1.0)/166.0)-1.63;
+    var n: vec2f = vec2f(cos(angle),sin(angle));
+    var p: vec2f = vec2f(angle*4.31,z);
+    var u: vec2f = p+0.623*vec2f(noise2(p*0.83),noise2(vec2f(7.3)+p*0.76));
+    var fluted: f32 = fbm(u*vec2f(0.921,0.516));
+    var pocket: f32 = noise2(u*vec2f(2.13,1.67)+vec2f(fluted*2.13));
+    var crevasse: f32 = abs(noise2(p*vec2f(0.973,0.83)+vec2f(2.26*fluted))-0.483);
+    var grit: f32 = noise2(p*11.71+vec2f(pocket*1.82));
+    var throat: f32 = 0.5+0.5*cos(1.331*z+0.47*n.x+1.94*fluted);
+    var ledge: f32 = bell((n.y+0.618+0.196*fluted)*6.1);
+    var pore: f32 = smoothstep(0.607,0.837,pocket+0.131*grit);
+    var vault: f32 = 3.782+1.13*throat+0.39*cos(3.0*angle+0.651*z);
+    vault -= 1.07*ledge*(0.536+0.26*sin(z*1.43+2.61*n.x));
+    vault += 1.128*(fluted-0.51)+0.326*pore+0.451*sqrt(crevasse)+0.061*grit;
+    vault += 0.223*n.x*bell((z-3.32)*0.441);
+    // The roof scallops in bays, with a raised lip at each wet joint.
+    var lip: f32 = cos(1.056*z+0.691*n.x+0.553*n.y+0.791*fluted);
+    var rim: f32 = smoothstep(0.553,0.97,lip)*smoothstep(3.1,11.3,z);
+    vault -= (0.29+0.873*rim)*smoothstep(7.1,12.1,z);
+    vault -= 0.371*rim*smoothstep(0.41,0.72,n.y);
+    return vec4f(max(2.1,vault),fluted,crevasse,pore);
 }
 
 @fragment

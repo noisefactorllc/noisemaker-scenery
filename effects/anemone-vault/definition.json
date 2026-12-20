@@ -117,37 +117,127 @@
     }
   },
   "textures": {
+    "_land": {
+      "width": 514,
+      "height": 1154,
+      "format": "rgba16f"
+    },
+    "_cavity": {
+      "width": 514,
+      "height": 1154,
+      "format": "rgba16f"
+    },
+    "_wave": {
+      "width": 386,
+      "height": 578,
+      "format": "rgba16f"
+    },
+    "_crest": {
+      "width": 386,
+      "height": 578,
+      "format": "rgba16f"
+    },
+    "_beam": {
+      "width": 124,
+      "height": 172,
+      "format": "rgba32f"
+    },
+    "_flux": {
+      "width": 146,
+      "height": 218,
+      "format": "rgba16f"
+    },
     "_pose": {
-      "width": 4,
-      "height": 280,
+      "width": 17,
+      "height": 480,
       "format": "rgba32f"
     },
     "_bounds": {
-      "width": 2,
-      "height": 14,
-      "format": "rgba32f"
-    },
-    "_solar": {
-      "width": 512,
-      "height": 256,
-      "format": "rgba32f"
-    },
-    "_land": {
-      "width": 640,
+      "width": 480,
       "height": 512,
       "format": "rgba32f"
     },
-    "_world": {
+    "_tiles": {
+      "width": 200,
+      "height": 512,
+      "format": "rgba32f"
+    },
+    "_solar": {
       "width": {
-        "scale": 1.0
+        "scale": 0.334
       },
       "height": {
-        "scale": 1.0
+        "scale": 0.267
+      },
+      "format": "rgba16f"
+    },
+    "_world": {
+      "width": {
+        "scale": 0.748
+      },
+      "height": {
+        "scale": 0.748
       },
       "format": "rgba16f"
     }
   },
   "passes": [
+    {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
+      "name": "cavity",
+      "program": "cavity",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_cavity"
+      }
+    },
+    {
+      "name": "wave",
+      "program": "wave",
+      "inputs": {},
+      "outputs": {
+        "color": "_wave"
+      }
+    },
+    {
+      "name": "crest",
+      "program": "crest",
+      "inputs": {
+        "waveTex": "_wave"
+      },
+      "outputs": {
+        "color": "_crest"
+      }
+    },
+    {
+      "name": "beam",
+      "program": "beam",
+      "inputs": {
+        "waveTex": "_wave"
+      },
+      "outputs": {
+        "color": "_beam"
+      }
+    },
+    {
+      "name": "flux",
+      "program": "flux",
+      "inputs": {
+        "beamTex": "_beam"
+      },
+      "outputs": {
+        "color": "_flux"
+      }
+    },
     {
       "name": "pose",
       "program": "pose",
@@ -167,32 +257,42 @@
       }
     },
     {
+      "name": "tiles",
+      "program": "tiles",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_tiles"
+      }
+    },
+    {
       "name": "solar",
       "program": "solar",
       "inputs": {
+        "landTex": "_land",
         "poseTex": "_pose",
-        "boundsTex": "_bounds"
+        "boundsTex": "_bounds",
+        "tilesTex": "_tiles",
+        "cavityTex": "_cavity"
       },
       "outputs": {
         "color": "_solar"
       }
     },
     {
-      "name": "land",
-      "program": "land",
-      "inputs": {},
-      "outputs": {
-        "color": "_land"
-      }
-    },
-    {
       "name": "world",
       "program": "world",
       "inputs": {
+        "landTex": "_land",
+        "waveTex": "_wave",
+        "fluxTex": "_flux",
         "poseTex": "_pose",
         "boundsTex": "_bounds",
+        "tilesTex": "_tiles",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "cavityTex": "_cavity",
+        "crestTex": "_crest"
       },
       "outputs": {
         "color": "_world"

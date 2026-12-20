@@ -43,22 +43,36 @@ float fbm(vec2 q) {
     return v;
 }
 
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
-float heightAt(vec2 p, float t) {
-    return -0.37+0.17*sin(3.0*p.x+6.28318531*fract(time)+p.y*0.1745329252);
-}
+float bell(float x) { return exp(-x*x); }
 
+// Unroll a scalloped limestone gallery around its longitudinal axis.
+// Store a radius, translucency, iron stain and cavity mask. Distance
+// between stations increases toward the deep blue opening.
 vec4 draw(vec2 pixel) {
-    // Share the elevation field between tracing, shading and contact tests.
-    vec2 p = (pixel-vec2(320.0,86.0))*0.084;
-    float t = fract(time)*6.28318530718;
-    float h = heightAt(p,t);
-    return vec4(h,0.0,0.0,1.0);
+    float angle = (pixel.x-1.0)*0.0122718463-1.57079633;
+    float z = sq((pixel.y-1.0)/166.0)-1.63;
+    vec2 n = vec2(cos(angle),sin(angle));
+    vec2 p = vec2(angle*4.31,z);
+    vec2 u = p+0.623*vec2(noise2(p*0.83),noise2(vec2(7.3)+p*0.76));
+    float fluted = fbm(u*vec2(0.921,0.516));
+    float pocket = noise2(u*vec2(2.13,1.67)+vec2(fluted*2.13));
+    float crevasse = abs(noise2(p*vec2(0.973,0.83)+vec2(2.26*fluted))-0.483);
+    float grit = noise2(p*11.71+vec2(pocket*1.82));
+    float throat = 0.5+0.5*cos(1.331*z+0.47*n.x+1.94*fluted);
+    float ledge = bell((n.y+0.618+0.196*fluted)*6.1);
+    float pore = smoothstep(0.607,0.837,pocket+0.131*grit);
+    float vault = 3.782+1.13*throat+0.39*cos(3.0*angle+0.651*z);
+    vault -= 1.07*ledge*(0.536+0.26*sin(z*1.43+2.61*n.x));
+    vault += 1.128*(fluted-0.51)+0.326*pore+0.451*sqrt(crevasse)+0.061*grit;
+    vault += 0.223*n.x*bell((z-3.32)*0.441);
+    // The roof scallops in bays, with a raised lip at each wet joint.
+    float lip = cos(1.056*z+0.691*n.x+0.553*n.y+0.791*fluted);
+    float rim = smoothstep(0.553,0.97,lip)*smoothstep(3.1,11.3,z);
+    vault -= (0.29+0.873*rim)*smoothstep(7.1,12.1,z);
+    vault -= 0.371*rim*smoothstep(0.41,0.72,n.y);
+    return vec4(max(2.1,vault),fluted,crevasse,pore);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }
