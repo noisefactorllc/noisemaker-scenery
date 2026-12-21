@@ -122,10 +122,10 @@
   "textures": {
     "_world": {
       "width": {
-        "scale": 0.64
+        "scale": 1.0
       },
       "height": {
-        "scale": 0.64
+        "scale": 1.0
       },
       "format": "rgba16f"
     },
@@ -137,13 +137,132 @@
         "scale": 0.375
       },
       "format": "rgba16f"
+    },
+    "_land": {
+      "width": 1184,
+      "height": 576,
+      "format": "rgba32f"
+    },
+    "_quad": {
+      "width": 1184,
+      "height": 576,
+      "format": "rgba32f"
+    },
+    "_peak": {
+      "width": 148,
+      "height": 72,
+      "format": "rgba32f"
+    },
+    "_mirror": {
+      "width": {
+        "scale": 0.39
+      },
+      "height": {
+        "scale": 0.39
+      },
+      "format": "rgba16f"
+    },
+    "_stems": {
+      "width": 1536,
+      "height": 3,
+      "format": "rgba32f"
+    },
+    "_tiles": {
+      "width": 896,
+      "height": 42,
+      "format": "rgba32f"
+    },
+    "_contact": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
+      "name": "quad",
+      "program": "quad",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_quad"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "quadTex": "_quad"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
+      "name": "mirror",
+      "program": "mirror",
+      "inputs": {
+        "quadTex": "_quad",
+        "peakTex": "_peak"
+      },
+      "outputs": {
+        "color": "_mirror"
+      }
+    },
+    {
+      "name": "stems",
+      "program": "stems",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_stems"
+      }
+    },
+    {
+      "name": "tiles",
+      "program": "tiles",
+      "inputs": {
+        "stemTex": "_stems"
+      },
+      "outputs": {
+        "color": "_tiles"
+      }
+    },
+    {
+      "name": "contact",
+      "program": "contact",
+      "inputs": {
+        "quadTex": "_quad",
+        "peakTex": "_peak"
+      },
+      "outputs": {
+        "color": "_contact"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
+      "inputs": {
+        "landTex": "_land",
+        "contactTex": "_contact",
+        "mirrorTex": "_mirror",
+        "stemTex": "_stems",
+        "tileTex": "_tiles"
+      },
       "outputs": {
         "color": "_world"
       }
