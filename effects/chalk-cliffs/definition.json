@@ -121,10 +121,10 @@
   "textures": {
     "_world": {
       "width": {
-        "scale": 0.64
+        "scale": 0.75
       },
       "height": {
-        "scale": 0.64
+        "scale": 0.75
       },
       "format": "rgba16f"
     },
@@ -136,13 +136,122 @@
         "scale": 0.375
       },
       "format": "rgba16f"
+    },
+    "_hit": {
+      "width": {
+        "scale": 0.75
+      },
+      "height": {
+        "scale": 0.75
+      },
+      "format": "rgba16f"
+    },
+    "_cloud": {
+      "width": 864,
+      "height": 256,
+      "format": "rgba16f"
+    },
+    "_weather": {
+      "width": 512,
+      "height": 384,
+      "format": "rgba16f"
+    },
+    "_wave": {
+      "width": 386,
+      "height": 1538,
+      "format": "rgba16f"
+    },
+    "_shingle": {
+      "width": 384,
+      "height": 1154,
+      "format": "rgba16f"
+    },
+    "_arch": {
+      "width": 576,
+      "height": 320,
+      "format": "rgba16f"
+    },
+    "_wall": {
+      "width": 320,
+      "height": 1538,
+      "format": "rgba16f"
     }
   },
   "passes": [
     {
+      "name": "wall",
+      "program": "wall",
+      "inputs": {},
+      "outputs": {
+        "color": "_wall"
+      }
+    },
+    {
+      "name": "arch",
+      "program": "arch",
+      "inputs": {},
+      "outputs": {
+        "color": "_arch"
+      }
+    },
+    {
+      "name": "shingle",
+      "program": "shingle",
+      "inputs": {},
+      "outputs": {
+        "color": "_shingle"
+      }
+    },
+    {
+      "name": "wave",
+      "program": "wave",
+      "inputs": {},
+      "outputs": {
+        "color": "_wave"
+      }
+    },
+    {
+      "name": "weather",
+      "program": "weather",
+      "inputs": {},
+      "outputs": {
+        "color": "_weather"
+      }
+    },
+    {
+      "name": "cloud",
+      "program": "cloud",
+      "inputs": {
+        "weatherTex": "_weather"
+      },
+      "outputs": {
+        "color": "_cloud"
+      }
+    },
+    {
+      "name": "hit",
+      "program": "hit",
+      "inputs": {
+        "wallTex": "_wall",
+        "archTex": "_arch",
+        "shingleTex": "_shingle",
+        "waveTex": "_wave"
+      },
+      "outputs": {
+        "color": "_hit"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
+      "inputs": {
+        "wallTex": "_wall",
+        "archTex": "_arch",
+        "shingleTex": "_shingle",
+        "waveTex": "_wave",
+        "cloudTex": "_cloud",
+        "hitTex": "_hit"
+      },
       "outputs": {
         "color": "_world"
       }
