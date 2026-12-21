@@ -55,10 +55,13 @@ float heightAt(vec2 p, float t) {
     float bank = smoothstep(0.67,4.6,cut+0.67*(slope-0.5));
     float field = fbm(p*1.07+vec2(3.79));
 
-    float bed = 0.74*bank*(0.21+1.49*sq(slope))+0.31*(field-0.51);
-
-    return bed*smoothstep(3.9,7.0,length(p));
-
+    float pad = fbm(p*3.17+vec2(1.73*field));
+    float bed = 0.82*bank*(0.21+1.49*sq(slope))+0.67*(field-0.51);
+    float lump = smoothstep(0.43,0.84,pad);
+    float rise = 0.47*exp(-0.49*sq(p.x+2.7)-0.23*sq(p.y-3.4));
+    float ridge = 0.67*exp(-sq(p.y-3.1)*2.1-sq(p.x+1.17)*0.72);
+    float stone = 0.71*exp(-sq(p.y-1.82)*5.7-sq(p.x+1.83)*3.3);
+    return ridge+stone+(bed+0.223*lump)*smoothstep(0.49,2.31,length(p))+rise;
 }
 
 vec4 draw(vec2 pixel) {

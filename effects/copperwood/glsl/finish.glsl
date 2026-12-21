@@ -65,19 +65,17 @@ vec3 expose(vec3 c) {
 
 vec3 camera() {
     float phase = 6.28318530718*fract(time);
-    return vec3(1.42*sin(phase)+0.57*(travel-0.5),1.21+0.74*altitude,3.26*(approach-0.5));
-
+    return vec3(0.28*sin(phase)+0.69*(travel-0.5),1.07+0.53*altitude,1.11*(approach-0.5));
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
     float phase = 6.28318530718*fract(time);
-    film = turn(film,0.043*sin(phase));
-    vec2 yz = turn(vec2(film.y,0.74),-(0.13+0.27*spread));
-    vec2 xz = turn(vec2(film.x,yz.y),-(-0.33*sin(phase)+0.11*cos(2.0*phase)));
+    film = turn(film,0.021*sin(phase));
+    vec2 yz = turn(vec2(film.y,0.84),-(0.202+0.052*spread));
+    vec2 xz = turn(vec2(film.x,yz.y),0.079*sin(phase)-0.011*cos(2.0*phase));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
-
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
@@ -92,14 +90,14 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         vec2 cell = floor(flow);
         float id = hashCell(cell);
         vec2 shift = vec2(id,hashCell(cell+vec2(3.0,27.0)));
-        vec2 delta = fract(flow)-vec2(0.5)-(shift-vec2(0.5))*0.65;
+        vec2 delta = fract(flow)-vec2(0.5)-(shift-vec2(0.5))*0.53;
         delta += vec2(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
         float blur = 0.0024*abs(dist-6.0*focus-1.2);
         float rad = (0.0027+0.004*id+blur+dist*0.00074)/span;
         float r = dot(delta,delta)/sq(rad);
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3(1.86,1.116,0.29906)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += vec3(1.86,1.116,0.29906)*(exp(-r)+0.058*exp(-0.14*r))*(1.0-smoothstep(0.092,0.148,length(delta)))*fade*shine/(1.0+blur*82.0);
     }
     return light*motes;
 }

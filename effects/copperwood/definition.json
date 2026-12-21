@@ -119,12 +119,12 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 360,
+      "height": 600,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 20,
+      "height": 60,
       "format": "rgba32f"
     },
     "_solar": {
@@ -145,13 +145,28 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_bins": {
+      "width": 96,
+      "height": 72,
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
       "name": "pose",
       "program": "pose",
-      "inputs": {},
+      "inputs": {
+        "landTex": "_land"
+      },
       "outputs": {
         "color": "_pose"
       }
@@ -167,6 +182,16 @@
       }
     },
     {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
       "name": "solar",
       "program": "solar",
       "inputs": {
@@ -178,21 +203,14 @@
       }
     },
     {
-      "name": "land",
-      "program": "land",
-      "inputs": {},
-      "outputs": {
-        "color": "_land"
-      }
-    },
-    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "binsTex": "_bins"
       },
       "outputs": {
         "color": "_world"
