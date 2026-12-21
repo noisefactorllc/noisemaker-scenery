@@ -9,6 +9,18 @@ uniform float sunbeams;
 
 out vec4 fragColor;
 
+vec3 sampleBilinear(sampler2D tex, vec2 uv) {
+    vec2 dims = vec2(textureSize(tex, 0));
+    vec2 q = clamp(uv * dims - vec2(0.5), vec2(0.0), dims - vec2(1.001));
+    ivec2 lo = ivec2(q);
+    vec2 f = fract(q);
+    vec3 c00 = texelFetch(tex, lo, 0).rgb;
+    vec3 c10 = texelFetch(tex, lo + ivec2(1, 0), 0).rgb;
+    vec3 c01 = texelFetch(tex, lo + ivec2(0, 1), 0).rgb;
+    vec3 c11 = texelFetch(tex, lo + ivec2(1, 1), 0).rgb;
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
 vec3 acesFilm(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -16,13 +28,13 @@ vec3 acesFilm(vec3 x) {
 void main() {
     vec2 uv = gl_FragCoord.xy / max(resolution, vec2(1.0));
     vec2 px = 1.0 / max(resolution * 0.5, vec2(1.0));
-    vec3 col = texture(worldTex, uv).rgb;
-    vec3 g0 = texture(glowTex, uv).rgb;
+    vec3 col = sampleBilinear(worldTex, uv);
+    vec3 g0 = sampleBilinear(glowTex, uv);
     vec3 g1 = 0.25 * (
-        texture(glowTex, clamp(uv + vec2(px.x * 2.5, 0.0), vec2(0.001), vec2(0.999))).rgb +
-        texture(glowTex, clamp(uv - vec2(px.x * 2.5, 0.0), vec2(0.001), vec2(0.999))).rgb +
-        texture(glowTex, clamp(uv + vec2(0.0, px.y * 2.5), vec2(0.001), vec2(0.999))).rgb +
-        texture(glowTex, clamp(uv - vec2(0.0, px.y * 2.5), vec2(0.001), vec2(0.999))).rgb
+        sampleBilinear(glowTex, clamp(uv + vec2(px.x * 2.5, 0.0), vec2(0.001), vec2(0.999))) +
+        sampleBilinear(glowTex, clamp(uv - vec2(px.x * 2.5, 0.0), vec2(0.001), vec2(0.999))) +
+        sampleBilinear(glowTex, clamp(uv + vec2(0.0, px.y * 2.5), vec2(0.001), vec2(0.999))) +
+        sampleBilinear(glowTex, clamp(uv - vec2(0.0, px.y * 2.5), vec2(0.001), vec2(0.999)))
     );
     col += (0.55 * g0 + 0.45 * g1) * mix(0.28, 0.52, clamp(dialGlow, 0.0, 1.0));
     col = acesFilm(col * 1.08);
