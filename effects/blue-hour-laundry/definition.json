@@ -146,11 +146,11 @@
     },
     "_shoot": {
       "width": 3,
-      "height": 1344,
+      "height": 1488,
       "format": "rgba32f"
     },
     "_sprig": {
-      "width": 1120,
+      "width": 1280,
       "height": 64,
       "format": "rgba32f"
     },
@@ -165,6 +165,38 @@
       },
       "height": {
         "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_plaster": {
+      "width": 448,
+      "height": 448,
+      "format": "rgba16f"
+    },
+    "_filament": {
+      "width": {
+        "scale": 0.25
+      },
+      "height": {
+        "scale": 0.25
+      },
+      "format": "rgba16f"
+    },
+    "_halo": {
+      "width": {
+        "scale": 0.25
+      },
+      "height": {
+        "scale": 0.25
+      },
+      "format": "rgba16f"
+    },
+    "_aura": {
+      "width": {
+        "scale": 0.25
+      },
+      "height": {
+        "scale": 0.25
       },
       "format": "rgba16f"
     }
@@ -228,6 +260,14 @@
       }
     },
     {
+      "name": "plaster",
+      "program": "plaster",
+      "inputs": {},
+      "outputs": {
+        "color": "_plaster"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
@@ -236,17 +276,49 @@
         "binsTex": "_bins",
         "shootTex": "_shoot",
         "sprigTex": "_sprig",
-        "coverTex": "_cover"
+        "coverTex": "_cover",
+        "plasterTex": "_plaster"
       },
       "outputs": {
         "color": "_world"
       }
     },
     {
+      "name": "filament",
+      "program": "filament",
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_filament"
+      }
+    },
+    {
+      "name": "halo",
+      "program": "halo",
+      "inputs": {
+        "lightTex": "_filament"
+      },
+      "outputs": {
+        "color": "_halo"
+      }
+    },
+    {
+      "name": "aura",
+      "program": "aura",
+      "inputs": {
+        "lightTex": "_halo"
+      },
+      "outputs": {
+        "color": "_aura"
+      }
+    },
+    {
       "name": "finish",
       "program": "finish",
       "inputs": {
-        "worldTex": "_world"
+        "worldTex": "_world",
+        "auraTex": "_aura"
       },
       "outputs": {
         "color": "outputTex"

@@ -31,7 +31,7 @@ fn draw(pixel: vec2f) -> vec4f {
         var flags: u32 = 0u;
         for (var j: i32 = 0; j < 24; j++) {
             var i: i32 = group*96+c*24+j;
-            if (i >= 1344) { break; }
+            if (i >= 1488) { break; }
 
             var span: vec4f = textureLoad(shootTex,vec2i(2,i),0);
             if (span.z >= lo.x && span.x < hi.x && span.w >= lo.y && span.y < hi.y) {

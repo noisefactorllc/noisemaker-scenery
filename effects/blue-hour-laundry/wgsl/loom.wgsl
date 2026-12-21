@@ -64,11 +64,11 @@ fn draw(pixel: vec2f) -> vec4f {
     var gust: f32 = 0.53*sin(t*2.0-v*2.46-j*0.69)+0.31*sin(t*3.0-j*2.49+0.58*u-3.81*v);
     var stream: f32 = (0.72+0.52*gust)*uniforms.wind;
     var fold: f32 = 18.4*u+3.17*j+0.83*sin(2.21*v+1.61*u+2.0*t)+1.81*v*v+v*sin(t+6.1*u);
-    var pleat: f32 = 0.091*sin(fold)+0.041*sin(fold*2.31+v*1.71)+0.012*cos(3.73*fold);
+    var pleat: f32 = 0.112*sin(fold)+0.061*sin(fold*2.31+v*1.71)+0.019*cos(3.73*fold+0.376*v);
     var width: f32 = 1.13+0.081*sin(j*7.61);
     var bow: f32 = (0.189+0.596*stream)*sin(1.94*v);
     x += 0.58*bow+v*v*(0.156+0.069*gust)+v*0.19*pleat;
-    y -= width*v*(0.961-0.243*stream)+0.073*v*sin(5.62*u+2.0*t+j)+v*pleat*0.31;
+    y -= width*v*(0.961-0.264*stream)+0.123*v*sin(5.62*u+2.0*t+j)+v*pleat*0.31;
     z -= bow+0.116*v*gust;
     z += pleat*(0.041+0.89*smoothstep(0.0,0.71,v))+0.087*v*v*sin(7.41*u-t);
     return vec4f(x,y,z,pleat);

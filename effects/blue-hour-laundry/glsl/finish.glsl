@@ -16,6 +16,7 @@ uniform float twilight;
 uniform float focus;
 uniform float motes;
 uniform highp sampler2D worldTex;
+uniform highp sampler2D auraTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -65,14 +66,14 @@ vec3 expose(vec3 c) {
 
 vec3 camera() {
     float t = 6.28318531*fract(time);
-    return vec3(0.16*(travel-0.5)+0.071*sin(2.0*t),1.46+0.33*(altitude-0.5)+0.038*sin(3.0*t),0.83*(approach-0.5));
+    return vec3(0.16*(travel-0.5)+0.071*sin(2.0*t),1.46+0.33*(altitude-0.5)+0.038*sin(3.0*t),0.681*(approach-0.5)-0.521);
 }
 vec3 viewRay(vec2 uv) {
     float t = 6.28318531*fract(time);
     vec2 plane = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.29);
     plane = turn(plane,0.016*cos(2.0*t));
-    vec2 yz = turn(vec2(plane.y,0.892),0.023-0.034*(altitude-0.5));
-    vec2 xz = turn(vec2(plane.x,yz.y),-0.111+0.061*(travel-0.5)-0.043*sin(t));
+    vec2 yz = turn(vec2(plane.y,0.892),0.032-0.034*(altitude-0.5));
+    vec2 xz = turn(vec2(plane.x,yz.y),-0.047+0.061*(travel-0.5)-0.043*sin(t));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -101,12 +102,21 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     return light*motes;
 }
 
+vec3 glare(vec2 uv) {
+    vec2 p = uv*vec2(textureSize(auraTex,0))-vec2(0.5);
+    ivec2 hi = ivec2(textureSize(auraTex,0))-ivec2(1);
+    ivec2 i = max(ivec2(floor(p)),ivec2(0));
+    ivec2 j = min(ivec2(floor(p))+ivec2(1),hi);
+    vec2 u = fract(p);
+    return mix(mix(texelFetch(auraTex,i,0),texelFetch(auraTex,ivec2(j.x,i.y),0),u.x),
+               mix(texelFetch(auraTex,ivec2(i.x,j.y),0),texelFetch(auraTex,j,0),u.x),u.y).rgb;
+}
 vec4 draw(vec2 uv) {
     ivec2 pixel = ivec2(uv*vec2(textureSize(worldTex,0)));
     vec4 sampleColor = texelFetch(worldTex,pixel,0);
     vec3 radiance = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
     float grain = (hashCell(vec2(pixel))-0.5)*0.007;
-    return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
+    return vec4(clamp(expose(radiance*vec3(1.097,1.039,1.082)+glare(uv)*vec3(0.279,0.207,0.157))+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }
 
 void main() { fragColor = draw(v_texCoord); }

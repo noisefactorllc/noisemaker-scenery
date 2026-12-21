@@ -23,7 +23,7 @@ vec4 draw(vec2 pixel) {
     ivec2 cell = ivec2(floor(pixel));
     uint green = 0u;
     uint white = 0u;
-    for (int j = 0; j < 14; j++) {
+    for (int j = 0; j < 16; j++) {
         vec4 leaves = texelFetch(sprigTex,cell+ivec2(80*j,0),0);
         if (dot(leaves,vec4(1.0)) > 0.5) { green = green | (1u << uint(j)); }
         if (j < 3) {

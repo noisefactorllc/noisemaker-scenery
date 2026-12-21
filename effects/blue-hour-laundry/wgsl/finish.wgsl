@@ -16,6 +16,7 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var worldTex: texture_2d<f32>;
+@group(0) @binding(2) var auraTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -63,14 +64,14 @@ fn expose(c: vec3f) -> vec3f {
 
 fn camera() -> vec3f {
     var t: f32 = 6.28318531*fract(uniforms.time);
-    return vec3f(0.16*(uniforms.travel-0.5)+0.071*sin(2.0*t),1.46+0.33*(uniforms.altitude-0.5)+0.038*sin(3.0*t),0.83*(uniforms.approach-0.5));
+    return vec3f(0.16*(uniforms.travel-0.5)+0.071*sin(2.0*t),1.46+0.33*(uniforms.altitude-0.5)+0.038*sin(3.0*t),0.681*(uniforms.approach-0.5)-0.521);
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = 6.28318531*fract(uniforms.time);
     var plane: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.29);
     plane = turn(plane,0.016*cos(2.0*t));
-    var yz: vec2f = turn(vec2f(plane.y,0.892),0.023-0.034*(uniforms.altitude-0.5));
-    var xz: vec2f = turn(vec2f(plane.x,yz.y),-0.111+0.061*(uniforms.travel-0.5)-0.043*sin(t));
+    var yz: vec2f = turn(vec2f(plane.y,0.892),0.032-0.034*(uniforms.altitude-0.5));
+    var xz: vec2f = turn(vec2f(plane.x,yz.y),-0.047+0.061*(uniforms.travel-0.5)-0.043*sin(t));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
@@ -99,12 +100,21 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     return light*uniforms.motes;
 }
 
+fn glare(uv: vec2f) -> vec3f {
+    var p: vec2f = uv*vec2f(textureDimensions(auraTex,0))-vec2f(0.5);
+    var hi: vec2i = vec2i(textureDimensions(auraTex,0))-vec2i(1);
+    var i: vec2i = max(vec2i(floor(p)),vec2i(0));
+    var j: vec2i = min(vec2i(floor(p))+vec2i(1),hi);
+    var u: vec2f = fract(p);
+    return mix(mix(textureLoad(auraTex,i,0),textureLoad(auraTex,vec2i(j.x,i.y),0),u.x),
+               mix(textureLoad(auraTex,vec2i(i.x,j.y),0),textureLoad(auraTex,j,0),u.x),u.y).rgb;
+}
 fn draw(uv: vec2f) -> vec4f {
     var pixel: vec2i = vec2i(uv*vec2f(textureDimensions(worldTex,0)));
     var sampleColor: vec4f = textureLoad(worldTex,pixel,0);
     var radiance: vec3f = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(uniforms.time));
     var grain: f32 = (hashCell(vec2f(pixel))-0.5)*0.007;
-    return vec4f(clamp(expose(radiance)+vec3f(grain),vec3f(0.0),vec3f(1.0)),1.0);
+    return vec4f(clamp(expose(radiance*vec3f(1.097,1.039,1.082)+glare(uv)*vec3f(0.279,0.207,0.157))+vec3f(grain),vec3f(0.0),vec3f(1.0)),1.0);
 }
 
 @fragment

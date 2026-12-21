@@ -32,7 +32,7 @@ vec4 draw(vec2 pixel) {
         uint flags = 0u;
         for (int j = 0; j < 24; j++) {
             int i = group*96+c*24+j;
-            if (i >= 1344) { break; }
+            if (i >= 1488) { break; }
 
             vec4 span = texelFetch(shootTex,ivec2(2,i),0);
             if (span.z >= lo.x && span.x < hi.x && span.w >= lo.y && span.y < hi.y) {

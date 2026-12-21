@@ -19,7 +19,7 @@ struct Uniforms {
 
 fn camera() -> vec3f {
     var t: f32 = 6.28318531*fract(uniforms.time);
-    return vec3f(0.16*(uniforms.travel-0.5)+0.071*sin(2.0*t),1.46+0.33*(uniforms.altitude-0.5)+0.038*sin(3.0*t),0.83*(uniforms.approach-0.5));
+    return vec3f(0.16*(uniforms.travel-0.5)+0.071*sin(2.0*t),1.46+0.33*(uniforms.altitude-0.5)+0.038*sin(3.0*t),0.681*(uniforms.approach-0.5)-0.521);
 }
 
 fn draw(pixel: vec2f) -> vec4f {

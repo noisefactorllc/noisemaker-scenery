@@ -22,7 +22,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var cell: vec2i = vec2i(floor(pixel));
     var green: u32 = 0u;
     var white: u32 = 0u;
-    for (var j: i32 = 0; j < 14; j++) {
+    for (var j: i32 = 0; j < 16; j++) {
         var leaves: vec4f = textureLoad(sprigTex,cell+vec2i(80*j,0),0);
         if (dot(leaves,vec4f(1.0)) > 0.5) { green = green | (1u << u32(j)); }
         if (j < 3) {

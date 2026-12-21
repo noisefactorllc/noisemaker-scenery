@@ -20,7 +20,7 @@ out vec4 fragColor;
 
 vec3 camera() {
     float t = 6.28318531*fract(time);
-    return vec3(0.16*(travel-0.5)+0.071*sin(2.0*t),1.46+0.33*(altitude-0.5)+0.038*sin(3.0*t),0.83*(approach-0.5));
+    return vec3(0.16*(travel-0.5)+0.071*sin(2.0*t),1.46+0.33*(altitude-0.5)+0.038*sin(3.0*t),0.681*(approach-0.5)-0.521);
 }
 
 vec4 draw(vec2 pixel) {
