@@ -155,12 +155,27 @@
     }
   },
   "textures": {
+    "_profile": {
+      "width": 1152,
+      "height": 42,
+      "format": "rgba16f"
+    },
+    "_radiance": {
+      "width": 1152,
+      "height": 344,
+      "format": "rgba16f"
+    },
+    "_bed": {
+      "width": 640,
+      "height": 640,
+      "format": "rgba16f"
+    },
     "worldTex": {
       "width": {
-        "scale": 0.68
+        "scale": 0.86
       },
       "height": {
-        "scale": 0.68
+        "scale": 0.86
       },
       "format": "rgba16f"
     },
@@ -172,14 +187,75 @@
         "scale": 0.5
       },
       "format": "rgba16f"
+    },
+    "_grove": {
+      "width": 18,
+      "height": 16,
+      "format": "rgba32f"
+    },
+    "_clasts": {
+      "width": 96,
+      "height": 129,
+      "format": "rgba32f"
     }
   },
   "passes": [
+    {
+      "name": "profile",
+      "program": "profile",
+      "inputs": {},
+      "outputs": {
+        "color": "_profile"
+      }
+    },
+    {
+      "name": "radiance",
+      "program": "radiance",
+      "inputs": {
+        "profileTex": "_profile"
+      },
+      "outputs": {
+        "color": "_radiance"
+      }
+    },
+    {
+      "name": "clasts",
+      "program": "clasts",
+      "inputs": {},
+      "outputs": {
+        "color": "_clasts"
+      }
+    },
+    {
+      "name": "bed",
+      "program": "bed",
+      "inputs": {
+        "clastTex": "_clasts"
+      },
+      "outputs": {
+        "color": "_bed"
+      }
+    },
+    {
+      "name": "grove",
+      "program": "grove",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_grove"
+      }
+    },
     {
       "name": "world",
       "program": "world",
       "outputs": {
         "color": "worldTex"
+      },
+      "inputs": {
+        "rangeTex": "_radiance",
+        "bedTex": "_bed",
+        "groveTex": "_grove"
       }
     },
     {
