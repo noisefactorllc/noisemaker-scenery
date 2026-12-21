@@ -61,8 +61,8 @@ fn draw(pixel: vec2f) -> vec4f {
     var y: f32 = dot(direct,vec3f(0.23,0.63,0.14));
     var haze: f32 = dot(spill,vec3f(0.23,0.63,0.14));
     var isolate: f32 = y/(y+0.1+2.2*haze);
-    var light: vec3f = direct*(0.81+0.43*isolate)+spill*1.25;
-    light *= (1.0-0.94*dot(off,off))*vec3f(1.0,0.97,1.06);
+    var light: vec3f = direct*(0.95+0.29*isolate)+spill*0.331;
+    light *= (1.0-0.66*dot(off,off))*vec3f(1.0,0.97,1.06);
     var peak: f32 = max(light.r,max(light.g,light.b));
     var film: vec3f = light*(light+vec3f(0.12))/(light*(light+vec3f(0.57))+vec3f(0.30));
     var chroma: vec3f = light*((peak+0.12)/(peak*(peak+0.57)+0.30));

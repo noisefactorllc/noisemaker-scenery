@@ -129,11 +129,33 @@
       }
     },
     {
+      "name": "massif",
+      "program": "massif",
+      "inputs": {
+        "weatherTex": "_weather"
+      },
+      "outputs": {
+        "color": "_massif"
+      }
+    },
+    {
+      "name": "spurs",
+      "program": "spurs",
+      "inputs": {
+        "landTex": "_massif"
+      },
+      "outputs": {
+        "color": "_spurs"
+      }
+    },
+    {
       "name": "summits",
       "program": "summits",
       "inputs": {
         "weatherTex": "_weather",
-        "skyTex": "_sky"
+        "skyTex": "_sky",
+        "landTex": "_massif",
+        "spursTex": "_spurs"
       },
       "outputs": {
         "color": "_summits"
@@ -333,6 +355,20 @@
       "height": {
         "scale": 0.25
       },
+      "format": "rgba16f"
+    },
+    "_massif": {
+      "width": {
+        "scale": 1
+      },
+      "height": 192,
+      "format": "rgba16f"
+    },
+    "_spurs": {
+      "width": {
+        "scale": 1
+      },
+      "height": 12,
       "format": "rgba16f"
     }
   }

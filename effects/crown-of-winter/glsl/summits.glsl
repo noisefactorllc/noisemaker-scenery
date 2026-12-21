@@ -19,6 +19,8 @@ uniform float snow;
 uniform float focus;
 uniform highp sampler2D weatherTex;
 uniform highp sampler2D skyTex;
+uniform highp sampler2D landTex;
+uniform highp sampler2D spursTex;
 out vec4 fragColor;
 
 float phaseAngle() {
@@ -26,12 +28,12 @@ float phaseAngle() {
 }
 
 float zoom() {
-    return mix(0.92,1.16,approach);
+    return mix(1.083,1.346,approach);
 }
 
 vec2 projectView(vec2 pixel) {
     float span = max(1.0,1.03*resolution.y/resolution.x);
-    return (pixel-vec2(0.5,0.277+0.055*altitude)*resolution)*span/resolution.y;
+    return (pixel-vec2(0.5,0.211+0.052*altitude)*resolution)*span/resolution.y;
 }
 float hashCell(vec2 p) {
     uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
@@ -63,7 +65,7 @@ vec4 atmosphere(vec2 uv) {
 }
 
 vec3 night(vec2 p, vec2 uv) {
-    vec3 sky = mix(vec3(0.10,0.30,0.43),vec3(0.004,0.01,0.058),smoothstep(0.0,0.54,p.y));
+    vec3 sky = mix(vec3(0.042,0.098,0.195),vec3(0.012,0.023,0.051),smoothstep(0.0,0.68,p.y));
     vec3 air = atmosphere(uv).rgb;
     vec2 starPos = (p+vec2(0.08*(travel-0.5),0.0))*126.0;
     vec2 cell = floor(starPos);
@@ -79,7 +81,7 @@ vec3 night(vec2 p, vec2 uv) {
     if (h>0.998) {
         sky += spectral*b*0.27*starlight*exp(-18.0*d2);
     }
-    vec2 moon = p-vec2(0.304-0.06*travel,0.395+0.021*altitude);
+    vec2 moon = p-vec2(min(0.544,0.366+0.215*max(0.0,resolution.x/resolution.y-0.72))-0.06*travel,0.53+0.021*altitude);
     float r = length(moon);
     sky += vec3(0.16,0.36,0.50)*exp(-10.0*r)+vec3(0.81,0.88,0.76)*exp(-32.0*r);
     // Moon dogs appear where the slanting ice crystals refract the crescent.
@@ -88,13 +90,13 @@ vec3 night(vec2 p, vec2 uv) {
     float arc = length(halo);
     float dog = exp(-134.0*abs(halo.y));
     sky += (0.036+0.18*dog)*frost*vec3(exp(-143.0*abs(arc-0.144)),exp(-128.0*abs(arc-0.15)),exp(-121.0*abs(arc-0.156)));
-    if (r<0.062) {
-        vec2 m = moon/0.060;
+    if (r<0.046) {
+        vec2 m = moon/0.044;
         vec3 normal = vec3(m,sqrt(max(0.0,1.0-dot(m,m))));
         vec2 atlas = m/(0.66+normal.z);
         vec3 crater = field(atlas*0.29+vec2(0.34,0.55)).rgb;
         float relief = field(atlas*0.083+vec2(0.4,0.6)).r;
-        float light = dot(normal,normalize(vec3(-0.83,-0.36,-0.31)));
+        float light = dot(normal,normalize(vec3(0.84,-0.18,0.07)));
         float shelf = smoothstep(0.375,0.52,0.52*relief+0.48*crater.r);
         // Project crater bowls onto the sphere, so rims narrow towards
         // the limb. The sunward lip and the far interior catch opposite light.
@@ -105,23 +107,24 @@ vec3 night(vec2 p, vec2 uv) {
             vec2 tile = floor(grid);
             float rock = hashCell(tile);
             vec2 center = vec2(hashCell(tile+vec2(58.0)),hashCell(tile+vec2(124.0)));
-            vec2 rel = fract(grid)-0.5-0.26*(center-0.5);
+            vec2 rel = fract(grid)-vec2(0.5)-0.26*(center-vec2(0.5));
             float size = 0.071+0.212*rock;
             float range = length(rel);
             float d = (range-size)/size;
-            float facing = dot(rel,vec2(-0.918,-0.396))/max(0.001,range);
+            float facing = dot(rel,vec2(0.965,0.263))/max(0.001,range);
             float ridge = exp(-23.0*d*d)-0.79*exp(-14.0*(d+0.44)*(d+0.44));
             rimLight += ridge*facing*(0.22-0.092*k)*smoothstep(0.03,0.21,rock);
         }
         float maria = smoothstep(0.27,0.71,0.36*crater.r+0.64*relief);
         float day = max(0.0,light+smoothstep(-0.14,0.09,light)*(rimLight+0.27*(crater.r-0.48)));
         float mineral = 0.095+0.36*maria+0.14*shelf+0.31*crater.r+0.08*crater.b;
-        vec3 earthshine = vec3(0.025,0.094,0.172)*max(0.04,mineral+0.38*rimLight);
-        vec3 lunar = earthshine+vec3(2.92,3.02,2.61)*sqrt(day)*mineral;
-        lunar += vec3(0.34,0.54,0.64)*exp(-8.0*normal.z);
-        sky = mix(lunar,sky,smoothstep(0.058,0.061,r));
+        vec3 earthshine = vec3(0.032, 0.088, 0.165) * max(0.05, mineral + 0.42 * rimLight);
+        vec3 lunar = earthshine + vec3(2.85, 3.06, 3.38) * sqrt(day) * mineral;
+        lunar += vec3(0.46, 0.66, 0.86) * exp(-7.5 * normal.z);
+        float moonEdge = 1.0 - smoothstep(0.042, 0.045, r);
+        sky = mix(sky, lunar, moonEdge);
     }
-    // Only the background and stars are occulted by the moon.
+    // Aurora and ice crystals scatter light in front of the lunar disc.
     sky += air;
     // A brief meteor shower. The luminous head travels down the same
     // path as its fading wake. Each event dies before its phase wraps.
@@ -129,7 +132,7 @@ vec3 night(vec2 p, vec2 uv) {
         for (int j = 0; j<4; j++) {
             float k = float(j);
             float id = hashCell(vec2(k,86.0));
-            float age = fract(time+0.286*k+0.09*id);
+            float age = fract(fract(time)+0.286*k+0.09*id);
             if (age>=0.086) { continue; }
             float t = age/0.086;
             float flash = smoothstep(0.0,0.17,t)*(1.0-smoothstep(0.43,1.0,t));
@@ -153,49 +156,95 @@ vec4 draw(vec2 pixel) {
     vec3 col = night(p,pixel/resolution);
     float dist = 450.0;
     float ph = phaseAngle();
-    vec3 skyFog = vec3(0.105,0.335,0.47);
+    vec3 skyFog = vec3(0.231,0.316,0.436);
     float mist = field(p*vec2(0.6,3.0)+vec2(0.05*cos(ph),0.06*sin(ph))).r;
     // Slicing successive ridges gives sharp parallax and fine backlit edges.
     // March the nearest ridges first. Only another antialiased silhouette
     // can contribute once a mountain fills the ray.
-    float transmittance = 1.0;
-    vec3 terrain = vec3(0.0);
-    for (int i = 4; i>=0; i--) {
-        float k = float(i);
-        float x = p.x/(0.93+0.026*k*approach)+(travel-0.5)*(0.107+0.068*k);
-        float y = p.y+0.004*k*altitude;
-        vec2 coord = vec2(x*0.32+0.46*k,0.42*k+0.125);
-        float shard = abs(fract(1.7*x+0.37*k+0.4)-0.5)*2.0;
-        float side = smoothstep(0.02,0.64,abs(x+0.07));
-        float elevation = field(coord).r;
-        float spur = field(coord*4.6).r;
-        float tooth = field(coord*15.7).r;
-        float h = 0.057+0.205*side+0.12*(1.0-shard)+0.43*(elevation-0.46);
-        h = (h+0.14*(spur-0.4)+0.077*(tooth-0.47)+0.029*field(coord*32.3).r)*(0.93-0.172*k);
-        if (y>h+0.003) { continue; }
-        float deep = max(0.0,h-y);
-        vec2 q = vec2(x+0.23*y*(2.0*smoothstep(-0.56,0.56,sin(x*17.0+k*2.77))-1.0),y);
-        float flutes = field(q*vec2(2.13,0.63)+vec2(k)).r;
-        vec3 flakes = field(q*vec2(6.84,2.11)+vec2(0.44*k)).rgb;
-        float fragment = field(q*vec2(15.0,6.6)).r;
-        float dx = field(coord+vec2(0.003,0.0)).r-field(coord-vec2(0.003,0.0)).r;
-        float slope = smoothstep(-0.10,0.13,-dx+0.31*(flutes-0.5)+0.18*(fragment-0.5));
-        float mantle = smoothstep(0.53,0.60,0.50*flutes+0.32*flakes.r+0.21*slope+0.11*fragment+0.065*flakes.b-deep*1.24);
-        vec3 rock = vec3(0.0025,0.006,0.026)*(0.5+0.4*flakes.r);
-        vec3 ice = mix(vec3(0.033,0.085,0.166),vec3(0.35,0.63,0.77),slope);
-        vec3 face = rock+ice*(0.039+0.19*flutes+0.85*mantle)*(1.12-0.215*k);
-        face += ice*0.48*exp(-290.0*deep);
-        float haze = 0.42*exp(-0.72*k)+0.78*exp(-y*16.0)*(0.28+mist*0.87);
-        face += skyFog*haze*(1.12-0.18*k);
-        float cover = 1.0-smoothstep(h-0.0015,h+0.0015,y);
-        float rim = exp(-60.0*deep)*max(0.0,0.62-0.14*k);
-        face += vec3(0.09,0.32,0.32)*power*rim*min(1.0,col.g);
-        terrain += face*(cover*transmittance);
-        if (cover>0.0 && dist>400.0) { dist = 160.0-31.0*k; }
-        transmittance *= 1.0-cover;
-        if (transmittance<=0.0) { break; }
+    // Frontmost intersection of the piecewise linear profile. A bound
+    // skips an entire group only when every endpoint lies below this ray.
+    int ix = int(pixel.x);
+    int offset = -1;
+    for (int band = 0; band < 12; band++) {
+        vec4 peaks = texelFetch(spursTex,ivec2(ix,band),0);
+        if (max(max(peaks.x,peaks.y),max(peaks.z,peaks.w))<p.y) { continue; }
+        offset = 16*band;
+        if (peaks.x>=p.y) { break; }
+        offset += 4;
+        if (peaks.y>=p.y) { break; }
+        offset += 4;
+        if (peaks.z>=p.y) { break; }
+        offset += 4;
+        break;
     }
-    col = terrain+col*transmittance;
+    if (offset>=0) {
+        int hit = offset;
+        vec4 hi = texelFetch(landTex,ivec2(ix,offset),0);
+        for (int i = 1; i<4; i++) {
+            if (hi.r>=p.y) { break; }
+            hit += 1;
+            hi = texelFetch(landTex,ivec2(ix,hit),0);
+        }
+        int low = max(0,hit-1);
+        vec4 lo = texelFetch(landTex,ivec2(ix,low),0);
+        float t = clamp((p.y-lo.x)/max(0.000001,hi.x-lo.x),0.0,1.0);
+        vec4 contact = mix(lo,hi,t);
+        float z = (float(low)+t)/191.0;
+        float x = contact.y;
+        int left = max(0,ix-1);
+        int right = min(int(resolution.x)-1,ix+1);
+        vec2 a = mix(texelFetch(landTex,ivec2(left,low),0).xy,texelFetch(landTex,ivec2(left,hit),0).xy,t);
+        vec2 b = mix(texelFetch(landTex,ivec2(right,low),0).xy,texelFetch(landTex,ivec2(right,hit),0).xy,t);
+        float depth = 0.97+0.68*z-0.065*approach;
+        float dx = depth*(b.x-a.x)/max(0.0001,b.y-a.y);
+        float dz = 191.0*depth*(hi.x-lo.x)+0.68*p.y-0.68*p.x*dx;
+        vec3 faceN = normalize(vec3(-dx,1.0,-dz));
+        float aspect = dot(faceN,vec3(0.77,0.61,-0.18));
+        float moonFace = smoothstep(-0.32,0.91,aspect);
+        vec2 q = vec2(x-0.28*z,p.y*depth+0.57*z);
+        float flutes = field(q*vec2(2.35,0.85)+vec2(0.42,0.19)).r;
+        vec3 flakes = field(q*vec2(7.4,2.8)+vec2(0.41,0.63)).rgb;
+        float couloir = 1.0-abs(2.0*field(q*vec2(4.2,2.21)+vec2(0.13,0.77)).r-1.0);
+        float crag = field(q*vec2(16.0,8.2)+vec2(0.29,0.11)).r;
+        float snowBias = faceN.y+0.39*couloir+0.24*flutes+0.29*flakes.r+0.18*contact.z+0.17*crag;
+        float mantle = smoothstep(1.20,1.42,snowBias);
+        vec3 rock = mix(vec3(0.006,0.015,0.036),vec3(0.091,0.129,0.18),moonFace)*(0.55+0.89*crag);
+        vec3 powder = mix(vec3(0.081,0.133,0.219),vec3(0.62,0.78,0.92),moonFace);
+        vec3 face = mix(rock,powder,mantle*(0.64+0.33*flakes.r));
+        float timber = (1.0-smoothstep(0.06,0.16,p.y))*smoothstep(0.24,0.61,contact.z+0.43*contact.w);
+        face = mix(face,vec3(0.009,0.024,0.042),timber*0.81);
+        float vapor = exp(-p.y*15.0)*(0.21+0.92*mist);
+        float stratiform = field(vec2(0.69*x,6.36*p.y)+vec2(0.032*cos(ph),0.031*sin(ph))).r;
+        float haze = 0.37*z*z+0.32*vapor+0.83*exp(-34.0*abs(p.y-0.113+0.15*(mist-0.5)))*smoothstep(0.13,0.47,z);
+        face = mix(face,skyFog,min(0.88,haze*(0.66+0.71*stratiform)));
+        dist = 28.0+132.0*z;
+        col = face;
+    }
+
+    // As the valley floor emerges from mist the treeline breaks into
+    // distinct overlapping spruce crowns held in the same world coordinates.
+    if (p.y<0.21) {
+        for (int grove = 0; grove<4; grove++) {
+            float k = float(grove);
+            float pitch = 0.0062+0.0029*k;
+            float x = p.x+(0.222+0.029*k)*(travel-0.5);
+            float u = x/pitch+19.77*k;
+            float salt = hashCell(vec2(317.0+floor(u),223.0+k));
+            float section = (floor(u)+0.5-19.77*k)*pitch;
+            float rise = smoothstep(0.205,0.767,abs(section));
+            float thicket = field(vec2(0.44*section+0.31*k,0.24+0.23*k)).r;
+            float y = 0.004+(0.091-0.029*k)*rise+0.063*(thicket-0.47);
+            float height = (0.014+0.035*salt)*(0.09+0.91*rise);
+            float t = (p.y-y)/height;
+            if (t>=1.0 || t< -1.8) { continue; }
+            float bough = fract(t*6.0+abs(fract(u)-0.5)*1.4+salt);
+            float width = (0.37+0.31*bough)*clamp(1.0-t,0.0,1.0);
+            float pine = smoothstep(-0.1,0.11,width-abs(fract(u)-0.5));
+            vec3 needle = vec3(0.011,0.024,0.043)*(0.5+salt)+vec3(0.067,0.085,0.119)*bough*max(0.0,t);
+            float cover = pine*rise*smoothstep(-1.8,-0.36,t)*smoothstep(0.0,0.084,p.y+0.042);
+            col = mix(col,needle,cover*(0.52+0.13*k));
+        }
+    }
     // Amber beacons mark another settlement against the far waterline.
     if (p.y < 0.044) {
         float x = p.x+0.26*(travel-0.5);

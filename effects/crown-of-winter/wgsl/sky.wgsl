@@ -25,12 +25,12 @@ fn phaseAngle() -> f32 {
 }
 
 fn zoom() -> f32 {
-    return mix(0.92,1.16,uniforms.approach);
+    return mix(1.083,1.346,uniforms.approach);
 }
 
 fn projectView(pixel: vec2f) -> vec2f {
     var span: f32 = max(1.0,1.03*uniforms.resolution.y/uniforms.resolution.x);
-    return (pixel-vec2f(0.5,0.277+0.055*uniforms.altitude)*uniforms.resolution)*span/uniforms.resolution.y;
+    return (pixel-vec2f(0.5,0.211+0.052*uniforms.altitude)*uniforms.resolution)*span/uniforms.resolution.y;
 }
 
 fn field(p: vec2f) -> vec4f {
@@ -55,15 +55,17 @@ fn draw(uv: vec2f) -> vec4f {
     for (var i: i32 = 0; i < 72; i++) {
         var fold: vec4f = textureLoad(sheetTex,vec2i(column,i),0);
         var s: f32 = fold.w;
-        var band: f32 = exp(-89.0*abs(p.y-fold.x))+0.58*exp(-77.0*abs(p.y-fold.y));
+        var band: f32 = exp(-92.0*max(0.0,p.y-fold.x)-34.0*max(0.0,fold.x-p.y))+0.46*exp(-62.0*abs(p.y-fold.y));
         var tint: vec3f = mix(vec3f(0.014,1.27,0.44),vec3f(0.013,0.83,0.94),smoothstep(0.02,0.22,s));
-        tint = mix(tint,vec3f(0.62,0.06,1.3),smoothstep(0.15,0.45,s));
+        tint = mix(tint,vec3f(0.44,0.134,0.77),smoothstep(0.15,0.45,s));
         light += 0.63*tint*fold.z*band;
     }
     var drift: vec2f = vec2f(sin(ph),cos(ph));
     var veil: f32 = field(vec2f(p.x*0.23,p.y*1.78)+0.04*drift).r;
     var streak: f32 = field(vec2f(p.x*0.68,p.y*3.4)+0.08*drift).r;
-    var air: vec3f = vec3f(0.12,0.18,0.25)*smoothstep(0.43,0.85,0.74*veil+0.26*streak);
+    var frost: f32 = smoothstep(0.39,0.83,0.58*veil+0.42*streak);
+    var cloud: f32 = field(vec2f(0.46*p.x,4.8*p.y)+0.22*(vec2f(veil,streak)-vec2f(0.5))+0.047*drift).r;
+    var air: vec3f = vec3f(0.14,0.178,0.233)*frost*(0.17+0.98*cloud)*(1.0-smoothstep(0.23,0.61,p.y));
     // Resolve separated rays and a pink lower edge at the front of the
     // curtain. Fan rays towards a common magnetic zenith above the frame.
     var nearFold: vec4f = textureLoad(sheetTex,vec2i(column,0),0);
@@ -73,12 +75,12 @@ fn draw(uv: vec2f) -> vec4f {
     var fibre: vec2f = field(vec2f(rayX*3.36+0.018*cos(ph*2.0),0.62+0.016*sin(ph))).rg;
     var ray: f32 = smoothstep(0.33,0.87,0.24*fibre.x+0.76*fibre.y);
     var hem: f32 = exp(-205.0*abs(dy+0.006));
-    var fall: f32 = smoothstep(-0.007,0.017,dy)*exp(-10.0*max(0.0,dy));
+    var fall: f32 = smoothstep(-0.028,0.026,dy)*exp(-10.0*max(0.0,dy));
     var density: f32 = 0.4+min(1.31,nearFold.z);
-    light *= 0.77+0.93*ray;
+    light *= 0.53+1.24*ray;
     light += density*vec3f(0.93,0.061,0.48)*hem*(0.22+0.92*ray);
     light += density*mix(vec3f(0.09,0.92,0.56),vec3f(0.53,0.14,0.87),smoothstep(0.0,0.19,dy))*fall*ray;
-    air += (0.12+0.95*uniforms.power)*light;
+    air += (0.026+0.181*uniforms.power)*light;
     return vec4f(air,1.0);
 }
 

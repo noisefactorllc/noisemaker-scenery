@@ -26,12 +26,12 @@ float phaseAngle() {
 }
 
 float zoom() {
-    return mix(0.92,1.16,approach);
+    return mix(1.083,1.346,approach);
 }
 
 vec2 projectView(vec2 pixel) {
     float span = max(1.0,1.03*resolution.y/resolution.x);
-    return (pixel-vec2(0.5,0.277+0.055*altitude)*resolution)*span/resolution.y;
+    return (pixel-vec2(0.5,0.211+0.052*altitude)*resolution)*span/resolution.y;
 }
 
 vec4 field(vec2 p) {
@@ -53,7 +53,7 @@ vec4 draw(vec2 uv) {
     float u = (x0+0.068*sin(4.0*x0+ph))*(1.0-0.52*s)-0.13*s;
     float a = 5.8*u+ph+0.9*sin(8.0*u-2.0*ph);
     float x = u+0.076*warp*sin(2.6*(a-ph)+5.0*ph)+0.19*sin(ph);
-    float baseY = 0.20+0.15*curtain+0.092*sin(a)+0.043*sin(14.0*u-2.0*ph)+0.019*sin(29.0*u+ph)+0.036*field(vec2(u*0.63,0.09*sin(ph))).r;
+    float baseY = 0.345+0.157*curtain+0.048*sin(a)+0.024*sin(14.0*u-2.0*ph)+0.019*sin(29.0*u+ph)+0.036*field(vec2(u*0.63,0.09*sin(ph))).r;
     // Low folds curl back on themselves. At a grazing angle several sheets
     // focus onto the same line, producing a narrow, travelling hem.
     float pleat = sin(28.0*u+2.0*ph+2.1*sin(a+ph));

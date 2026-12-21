@@ -24,12 +24,12 @@ fn phaseAngle() -> f32 {
 }
 
 fn zoom() -> f32 {
-    return mix(0.92,1.16,uniforms.approach);
+    return mix(1.083,1.346,uniforms.approach);
 }
 
 fn projectView(pixel: vec2f) -> vec2f {
     var span: f32 = max(1.0,1.03*uniforms.resolution.y/uniforms.resolution.x);
-    return (pixel-vec2f(0.5,0.277+0.055*uniforms.altitude)*uniforms.resolution)*span/uniforms.resolution.y;
+    return (pixel-vec2f(0.5,0.211+0.052*uniforms.altitude)*uniforms.resolution)*span/uniforms.resolution.y;
 }
 
 fn field(p: vec2f) -> vec4f {
@@ -51,7 +51,7 @@ fn draw(uv: vec2f) -> vec4f {
     var u: f32 = (x0+0.068*sin(4.0*x0+ph))*(1.0-0.52*s)-0.13*s;
     var a: f32 = 5.8*u+ph+0.9*sin(8.0*u-2.0*ph);
     var x: f32 = u+0.076*warp*sin(2.6*(a-ph)+5.0*ph)+0.19*sin(ph);
-    var baseY: f32 = 0.20+0.15*uniforms.curtain+0.092*sin(a)+0.043*sin(14.0*u-2.0*ph)+0.019*sin(29.0*u+ph)+0.036*field(vec2f(u*0.63,0.09*sin(ph))).r;
+    var baseY: f32 = 0.345+0.157*uniforms.curtain+0.048*sin(a)+0.024*sin(14.0*u-2.0*ph)+0.019*sin(29.0*u+ph)+0.036*field(vec2f(u*0.63,0.09*sin(ph))).r;
     // Low folds curl back on themselves. At a grazing angle several sheets
     // focus onto the same line, producing a narrow, travelling hem.
     var pleat: f32 = sin(28.0*u+2.0*ph+2.1*sin(a+ph));

@@ -62,8 +62,8 @@ vec4 draw(vec2 pixel) {
     float y = dot(direct,vec3(0.23,0.63,0.14));
     float haze = dot(spill,vec3(0.23,0.63,0.14));
     float isolate = y/(y+0.1+2.2*haze);
-    vec3 light = direct*(0.81+0.43*isolate)+spill*1.25;
-    light *= (1.0-0.94*dot(off,off))*vec3(1.0,0.97,1.06);
+    vec3 light = direct*(0.95+0.29*isolate)+spill*0.331;
+    light *= (1.0-0.66*dot(off,off))*vec3(1.0,0.97,1.06);
     float peak = max(light.r,max(light.g,light.b));
     vec3 film = light*(light+vec3(0.12))/(light*(light+vec3(0.57))+vec3(0.30));
     vec3 chroma = light*((peak+0.12)/(peak*(peak+0.57)+0.30));

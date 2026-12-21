@@ -26,12 +26,12 @@ float phaseAngle() {
 }
 
 float zoom() {
-    return mix(0.92,1.16,approach);
+    return mix(1.083,1.346,approach);
 }
 
 vec2 projectView(vec2 pixel) {
     float span = max(1.0,1.03*resolution.y/resolution.x);
-    return (pixel-vec2(0.5,0.277+0.055*altitude)*resolution)*span/resolution.y;
+    return (pixel-vec2(0.5,0.211+0.052*altitude)*resolution)*span/resolution.y;
 }
 float hashCell(vec2 p) {
     uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
@@ -71,14 +71,14 @@ vec4 draw(vec2 pixel) {
     vec2 orbit = vec2(cos(ph),sin(ph));
     float dep = -p.y;
     vec2 world = vec2(p.x,0.89)/(dep+0.045);
-    world.x += 1.36*travel;
-    vec3 n = field(world*vec2(0.068,0.34)+0.086*orbit).rgb;
-    float crest = field(world*vec2(0.154,0.94)+0.07*orbit.yx).r;
+    world.x += 1.36*(travel-0.5);
+    vec3 n = field(world*vec2(0.084,0.81)+0.086*orbit).rgb;
+    float crest = field(world*vec2(0.21,1.82)+0.07*orbit.yx).r;
     float wave = n.r-0.5+0.46*(crest-0.5);
-    float rough = (0.024+dep*0.44)*(0.43+ripples);
-    float y = 0.277+altitude*0.055;
+    float rough = (0.013+dep*0.27)*(0.43+ripples);
+    float y = 0.211+altitude*0.052;
     vec2 pos = vec2(uv.x,2.0*y-uv.y);
-    pos += vec2(0.21*(n.g-0.5),wave)*rough;
+    pos += vec2(0.084*(n.g-0.5),wave)*rough;
     // Collapse the central reconstruction tap into the mirror sample.
     // Fade grazing waves at the shore and keep every sample on the sky
     // side of the waterline even when the reflected image is cropped.
@@ -91,11 +91,11 @@ vec4 draw(vec2 pixel) {
         glimmer += mirror(pos+drift).rgb;
         glimmer += mirror(vec2(pos.x-drift.x,max(ridge,pos.y-drift.y))).rgb;
     }
-    vec3 lake = reflected*0.592+glimmer*0.102;
-    lake *= vec3(0.63,0.84,0.94)*(0.71-0.9*min(0.54,dep));
+    vec3 lake = reflected*0.68+glimmer*0.08;
+    lake *= vec3(0.76,0.84,0.94)*(0.66-0.81*min(0.54,dep));
     // A broken path of moon glitter follows the crescent horizontally.
     // Use the same field as the waves so the highlights ride the crests.
-    float mx = p.x-0.304+0.06*travel;
+    float mx = p.x-min(0.544,0.366+0.215*max(0.0,resolution.x/resolution.y-0.72))+0.06*travel;
     float spread = 0.017+0.21*dep;
     float pathX = (mx+0.82*spread*(n.g-0.5))/spread;
     float sheen = exp(-1.55*pathX*pathX);
@@ -105,41 +105,60 @@ vec4 draw(vec2 pixel) {
     lake += vec3(0.45,0.86,1.09)*sheen*scale*(0.039+2.14*glitter);
     float spec = smoothstep(0.26,0.38,wave);
     lake += vec3(0.05,0.29,0.36)*spec;
-    // The near ice is locked to the bank rather than the sliding ripples.
-    // A ridged network exposes separate lips of rime and blue ice at a seam.
-    if (dep>0.082) {
-        vec2 floe = world*vec2(0.126,0.201);
-        vec3 air = field(floe*2.5).rgb;
-        float frost = field(floe+0.037*(air.rg-0.5)).r;
-        float thickness = smoothstep(0.56,0.623,frost)*smoothstep(0.082,0.33,dep);
-        float lip = exp(-92.0*abs(frost-0.601));
-        if (thickness>0.0) {
-            vec2 warped = world*vec2(2.28,3.41)+0.39*(air.rg-0.5);
-            vec2 cell = floor(warped);
-            vec2 f = fract(warped);
-            float closest = 4.0;
-            float second = 4.0;
-            for (int j = -1; j<=1; j++) {
-                for (int i = -1; i<=1; i++) {
-                    vec2 off = vec2(float(i),float(j));
-                    vec2 seed = vec2(hashCell(cell+off),hashCell(cell+off+vec2(17.0,38.0)));
-                    vec2 v = off+0.12+0.76*seed-f;
-                    float d = dot(v,v);
-                    second = min(second,max(closest,d));
-                    closest = min(closest,d);
+
+    // Crisp polygonal Arctic ice floes & drifting brash-ice slabs breaking up the mirrored fjord water.
+    if (dep > 0.028) {
+        vec2 floeWorld = world * vec2(0.24, 0.35);
+        vec3 air = field(floeWorld * 2.4).rgb;
+        float shoreIce = smoothstep(0.028, 0.18, dep);
+        float bankCluster = smoothstep(0.095, 0.56, abs(p.x + 0.21 * (travel - 0.5)) + 0.16 * dep);
+        float patchMask = field(floeWorld * 0.72 + 0.05 * (air.rg - vec2(0.5))).r;
+
+        // Voronoi polygonal ice plates with dark unfrozen melt channels and crisp snow-rimmed bevels
+        vec2 plateCoord = world * vec2(1.18, 1.85) + 0.34 * (air.rg - vec2(0.5));
+        vec2 cell = floor(plateCoord);
+        vec2 f = fract(plateCoord);
+        float closest = 4.0;
+        float second = 4.0;
+        float cellId = 0.0;
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                vec2 off = vec2(float(i), float(j));
+                vec2 cid = cell + off;
+                vec2 seed = vec2(hashCell(cid), hashCell(cid + vec2(17.0, 38.0)));
+                vec2 v = off + vec2(0.14) + 0.72 * seed - f;
+                float d = dot(v, v);
+                if (d < closest) {
+                    second = closest;
+                    closest = d;
+                    cellId = hashCell(cid + vec2(53.0, 91.0));
+                } else {
+                    second = min(second, d);
                 }
             }
-            float gap = sqrt(second)-sqrt(closest);
-            float crack = (1.0-smoothstep(0.012,0.057,gap))*smoothstep(0.48,0.68,frost+0.12*air.g);
-            float rind = exp(-58.0*abs(gap-0.075));
-            vec3 glacier = vec3(0.048,0.151,0.245)*(0.31+1.29*air.r);
-            glacier += vec3(0.16,0.38,0.52)*rind*(0.32+air.g);
-            glacier *= 1.0-0.82*crack;
-            lake = mix(lake,glacier,thickness);
         }
-        lake += vec3(0.19,0.45,0.52)*lip*smoothstep(0.082,0.27,dep)*(0.46+air.g);
+        float edgeGap = sqrt(second) - sqrt(closest);
+        float floePresent = smoothstep(0.43, 0.56, patchMask + 0.57 * bankCluster + 0.26 * cellId - 0.46);
+        // Carve crisp open water leads between individual floating ice plates
+        float plateBody = smoothstep(0.045, 0.125, edgeGap) * floePresent * shoreIce;
+        float snowRim = smoothstep(0.032, 0.095, edgeGap) * (1.0 - smoothstep(0.11, 0.22, edgeGap)) * floePresent * shoreIce;
+        float fineRime = field(world * vec2(4.2, 6.4) + vec2(cellId * 3.1, 0.4)).r;
+
+        // Pale glacial blue-white slabs tinted subtly by aurora emerald and warm golden citadel reflection
+        vec3 warmBounce = vec3(0.072, 0.035, 0.012) * beacon * exp(-5.5 * p.x * p.x) * (1.0 - smoothstep(0.03, 0.35, dep));
+        vec3 auroraTint = vec3(0.018, 0.033, 0.026) * power;
+        vec3 plateCol = mix(vec3(0.14, 0.28, 0.42), vec3(0.38, 0.58, 0.74), 0.38 + 0.44 * fineRime + 0.18 * cellId);
+        plateCol += auroraTint * (0.4 + 0.6 * air.g) + warmBounce * (0.55 + 0.45 * fineRime);
+        // Beveled snow-white ice slab edge catching moonlight
+        vec3 rimCol = vec3(0.725, 1.0, 1.2) * (0.65 + 0.35 * air.r) + warmBounce * 1.4;
+        plateCol = mix(plateCol, rimCol, snowRim * 0.78);
+
+        // Subtle slushy brash-ice fringe along the immediate dark-water seam
+        float brash = smoothstep(0.012, 0.052, edgeGap) * (1.0 - plateBody) * floePresent * shoreIce * smoothstep(0.45, 0.82, air.b);
+        lake = mix(lake, vec3(0.18, 0.36, 0.48), brash * 0.42);
+        lake = mix(lake, plateCol * (0.48 + 0.3 * fineRime), plateBody * (0.76 + 0.20 * shoreIce));
     }
-    return vec4(lake,min(22.0,1.3/(dep+0.015)));
+    return vec4(lake, min(22.0, 1.3 / (dep + 0.015)));
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }
