@@ -71,8 +71,11 @@ vec3 pebble(vec2 p, float count) {
     float h = 0.0;
     float tone = 0.0;
     float slope = 0.0;
-    for (int k = 0; k<9; k++) {
-        vec2 cell = floor(u)+vec2(float(k%3),float(k/3))-vec2(1.0);
+    // Every radius is below half a cell. Only the four cells
+    // meeting at the nearest lattice vertex can cover this point.
+    vec2 low = floor(u-vec2(0.5));
+    for (int k = 0; k<4; k++) {
+        vec2 cell = low+vec2(float(k%2),float(k/2));
         vec2 id = vec2(wrapMod(cell.x,count),cell.y);
         float s = hashCell(id);
         vec2 center = vec2(hashCell(id+vec2(78.0)),hashCell(id+vec2(19.0)));
@@ -90,17 +93,20 @@ vec3 pebble(vec2 p, float count) {
     return vec3(24.0*h/count,tone,slope);
 }
 vec4 draw(vec2 pixel) {
-    vec2 p = pixel/64.0;
+    vec2 p = (pixel-vec2(0.0,32.0))/64.0;
     float d = shore(p.x)-p.y;
     float grit = noise2Z(p.yx*37.0,888.0);
-    vec3 boulder = pebble(p,154.0);
-    vec3 scree = pebble(p,283.0);
-    float cover = smoothstep(0.29,0.77,fbm3Z(p.yx*1.25,30.0)+0.069*d);
-    boulder.x *= cover;
-    scree.x *= 0.26+0.74*cover;
+    vec3 boulder = pebble(p,107.0);
+    vec3 scree = pebble(p,272.0);
+    float cover = smoothstep(0.347,0.709,fbm3Z(p.yx*1.25,30.0)+0.059*d);
+    float island = smoothstep(0.31,0.82,cover+0.42*(boulder.y-0.16));
+    boulder.x *= island*(0.51+0.639*smoothstep(0.11,0.782,d));
+    boulder.z *= island;
+    scree.x *= 0.124+0.641*cover;
+    scree.z *= cover;
     vec3 stone = boulder;
     if (scree.x>boulder.x) { stone = scree; }
-    float level = sandLevel(p)+(0.004+0.004*ripples)*(grit-0.5);
+    float level = sandLevel(p)+(0.0027+0.0015*ripples)*(grit-0.5);
     return vec4(level+stone.x,stone.y,stone.z,grit);
 }
 

@@ -122,10 +122,10 @@
   "textures": {
     "_world": {
       "width": {
-        "scale": 0.912
+        "scale": 1.0
       },
       "height": {
-        "scale": 0.912
+        "scale": 1.0
       },
       "format": "rgba16f"
     },
@@ -140,37 +140,57 @@
     },
     "_floe": {
       "width": 13,
-      "height": 177,
+      "height": 201,
       "format": "rgba32f"
     },
     "_group": {
       "width": 2,
-      "height": 39,
+      "height": 45,
       "format": "rgba32f"
     },
     "_stones": {
       "width": 1536,
-      "height": 288,
+      "height": 320,
       "format": "rgba32f"
     },
     "_ridge": {
-      "width": 1440,
-      "height": 112,
+      "width": 1792,
+      "height": 161,
       "format": "rgba32f"
     },
     "_grain": {
       "width": 576,
       "height": 576,
-      "format": "rgba32f"
+      "format": "rgba16f"
     },
     "_cloud": {
-      "width": 1024,
-      "height": 256,
-      "format": "rgba32f"
+      "width": 704,
+      "height": 176,
+      "format": "rgba16f"
     },
     "_mirror": {
-      "width": 1152,
-      "height": 256,
+      "width": 1024,
+      "height": 192,
+      "format": "rgba16f"
+    },
+    "_bands": {
+      "width": 1536,
+      "height": 1,
+      "format": "rgba32f"
+    },
+    "_bound": {
+      "width": 1792,
+      "height": 5,
+      "format": "rgba32f"
+    },
+    "_peaks": {
+      "width": 192,
+      "height": 40,
+      "format": "rgba32f"
+    },
+    "_corners": {
+      "width": 1536,
+      "height": 320,
       "format": "rgba32f"
     }
   },
@@ -225,6 +245,49 @@
       },
       "outputs": {
         "color": "_cloud"
+      },
+      "samplerTypes": {
+        "grainSampler": "default"
+      }
+    },
+    {
+      "name": "bands",
+      "program": "bands",
+      "inputs": {
+        "groupTex": "_group"
+      },
+      "outputs": {
+        "color": "_bands"
+      }
+    },
+    {
+      "name": "bound",
+      "program": "bound",
+      "inputs": {
+        "ridgeTex": "_ridge"
+      },
+      "outputs": {
+        "color": "_bound"
+      }
+    },
+    {
+      "name": "peaks",
+      "program": "peaks",
+      "inputs": {
+        "stonesTex": "_stones"
+      },
+      "outputs": {
+        "color": "_peaks"
+      }
+    },
+    {
+      "name": "corners",
+      "program": "corners",
+      "inputs": {
+        "stonesTex": "_stones"
+      },
+      "outputs": {
+        "color": "_corners"
       }
     },
     {
@@ -236,10 +299,15 @@
         "ridgeTex": "_ridge",
         "grainTex": "_grain",
         "cloudTex": "_cloud",
-        "stonesTex": "_stones"
+        "stonesTex": "_stones",
+        "bandsTex": "_bands",
+        "boundTex": "_bound"
       },
       "outputs": {
         "color": "_mirror"
+      },
+      "samplerTypes": {
+        "grainSampler": "default"
       }
     },
     {
@@ -252,10 +320,17 @@
         "grainTex": "_grain",
         "cloudTex": "_cloud",
         "stonesTex": "_stones",
-        "mirrorTex": "_mirror"
+        "mirrorTex": "_mirror",
+        "bandsTex": "_bands",
+        "boundTex": "_bound",
+        "peaksTex": "_peaks",
+        "cornersTex": "_corners"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "grainSampler": "default"
       }
     },
     {

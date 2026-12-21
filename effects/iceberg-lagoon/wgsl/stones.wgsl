@@ -70,8 +70,11 @@ fn pebble(p: vec2f, count: f32) -> vec3f {
     var h: f32 = 0.0;
     var tone: f32 = 0.0;
     var slope: f32 = 0.0;
-    for (var k: i32 = 0; k<9; k++) {
-        var cell: vec2f = floor(u)+vec2f(f32(k%3),f32(k/3))-vec2f(1.0);
+    // Every radius is below half a cell. Only the four cells
+    // meeting at the nearest lattice vertex can cover this point.
+    var low: vec2f = floor(u-vec2f(0.5));
+    for (var k: i32 = 0; k<4; k++) {
+        var cell: vec2f = low+vec2f(f32(k%2),f32(k/2));
         var id: vec2f = vec2f(wrapMod(cell.x,count),cell.y);
         var s: f32 = hashCell(id);
         var center: vec2f = vec2f(hashCell(id+vec2f(78.0)),hashCell(id+vec2f(19.0)));
@@ -89,17 +92,20 @@ fn pebble(p: vec2f, count: f32) -> vec3f {
     return vec3f(24.0*h/count,tone,slope);
 }
 fn draw(pixel: vec2f) -> vec4f {
-    var p: vec2f = pixel/64.0;
+    var p: vec2f = (pixel-vec2f(0.0,32.0))/64.0;
     var d: f32 = shore(p.x)-p.y;
     var grit: f32 = noise2Z(p.yx*37.0,888.0);
-    var boulder: vec3f = pebble(p,154.0);
-    var scree: vec3f = pebble(p,283.0);
-    var cover: f32 = smoothstep(0.29,0.77,fbm3Z(p.yx*1.25,30.0)+0.069*d);
-    boulder.x *= cover;
-    scree.x *= 0.26+0.74*cover;
+    var boulder: vec3f = pebble(p,107.0);
+    var scree: vec3f = pebble(p,272.0);
+    var cover: f32 = smoothstep(0.347,0.709,fbm3Z(p.yx*1.25,30.0)+0.059*d);
+    var island: f32 = smoothstep(0.31,0.82,cover+0.42*(boulder.y-0.16));
+    boulder.x *= island*(0.51+0.639*smoothstep(0.11,0.782,d));
+    boulder.z *= island;
+    scree.x *= 0.124+0.641*cover;
+    scree.z *= cover;
     var stone: vec3f = boulder;
     if (scree.x>boulder.x) { stone = scree; }
-    var level: f32 = sandLevel(p)+(0.004+0.004*uniforms.ripples)*(grit-0.5);
+    var level: f32 = sandLevel(p)+(0.0027+0.0015*uniforms.ripples)*(grit-0.5);
     return vec4f(level+stone.x,stone.y,stone.z,grit);
 }
 

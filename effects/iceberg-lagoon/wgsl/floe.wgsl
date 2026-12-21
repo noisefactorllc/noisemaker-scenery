@@ -81,22 +81,38 @@ fn draw(pixel: vec2f) -> vec4f {
     var tilt: f32 = (seed-0.5)*1.19+0.789*(c-0.5)+0.037*cos(t+g);
     if (g==1.0 && member<1.0) { tilt = -0.471; }
     var yaw: f32 = 0.531*(a-0.5)-0.673*seed;
-    var offset: vec2f = turn(vec2f(shift*0.776+(b-0.5)*0.49,(c-0.5)*1.663),-0.443*seed);
-    var pos: vec3f = vec3f(x+scale*offset.x+0.191*sin(t+g),0.113*h+0.027*sin(t+7.01*g),z+scale*offset.y+0.23*cos(t+g));
-    var radius: vec3f = vec3f(0.511+0.373*b,h,0.581+0.572*c)*scale;
+    var offset: vec2f = turn(vec2f(shift*0.794+(b-0.5)*0.49,(c-0.5)*1.663),-0.443*seed);
+    var pos: vec3f = vec3f(x+scale*offset.x+0.191*sin(t+g),0.125*h+0.027*sin(t+7.01*g),z+scale*offset.y+0.23*cos(t+g));
+    var radius: vec3f = vec3f(0.579+0.439*b,h,0.581+0.572*c)*scale;
     if (g==1.0 && member<1.0) { radius.z *= 0.613; radius.x *= 0.711; }
     if (g>=21.0) {
         var item: f32 = index-105.0;
         var row: f32 = floor(item/24.0);
-        var u: f32 = item-24.0*row+0.893*(a-0.5)+0.137*sin(1.71*item);
-        var v: f32 = shore(u)-0.913+0.771*row+(c-0.5)*0.891;
-        var size: f32 = 0.039+0.173*b*b;
-        if (row>1.5) { size *= 1.13; }
+        var u: f32 = item-24.0*row+0.729*(a-0.5)+0.137*sin(1.71*item);
+        var v: f32 = shore(u)-0.859+0.646*row+(c-0.5)*0.891;
+        var size: f32 = 0.046+0.162*b*b;
+        if (row>1.5) { size *= 1.55; }
+        if (row<0.5) { size *= 0.846; }
+        if (row>2.5) {
+            var home: f32 = item-72.0;
+            var src: f32 = home+105.0+24.0*step(0.34,b);
+            var along: f32 = hashCell(vec2f(src,2.0));
+            var towards: f32 = hashCell(vec2f(src,8.0));
+            var shiftU: f32 = 0.729*(along-0.5)+0.137*sin(1.71*(src-105.0));
+            u = home+shiftU+0.212*cos(6.2831853*a);
+            v = shore(home+shiftU)-0.859+0.646*step(0.34,b)+(towards-0.5)*0.891+0.157*sin(6.2831853*a);
+            size = 0.022+0.067*c;
+        }
         var bottom: f32 = sandLevel(vec2f(u,v));
-        pos = vec3f(u,max(bottom,-0.028)+0.141*size,v);
+        pos = vec3f(u,max(bottom,-0.045)-(0.013+0.116*abs(c-0.5))*size,v);
         tilt = 1.21*(c-0.5);
         yaw = a*6.28;
-        radius = size*vec3f(1.417,0.439+0.331*c,0.683+0.407*a);
+        radius = size*vec3f(1.417,0.432+0.519*c,0.683+0.407*a);
+    }
+    if (g<21.0) {
+        radius.x *= 1.09;
+        radius.y *= 0.953;
+        radius.z *= 1.128;
     }
     if (j<1.0) { return vec4f(pos,length(radius)); }
     var ux: vec3f = vec3f(cos(tilt)*cos(yaw),sin(tilt),cos(tilt)*sin(yaw));
@@ -109,6 +125,13 @@ fn draw(pixel: vec2f) -> vec4f {
     var theta: f32 = j*2.39996+seed*8.0+0.31*hashCell(id);
     var dir: vec3f = vec3f(cos(theta),1.96*hashCell(id+vec2f(7.0))-0.98,sin(theta));
     var bias: f32 = 0.812+0.231*hashCell(id+vec2f(33.0));
+    if (g==5.0 && j>9.5) {
+        // Diagonal bedding breaks the shoulders of the tall paired floes.
+        var side: f32 = sign(j-11.42);
+        dir = vec3f(side*(0.62+0.35*a),1.0,0.51*sign(j-10.49));
+        bias = 0.788+0.058*b;
+    }
+    if (g>=21.0) { bias *= 0.697+0.334*hashCell(id+vec2f(11.0)); }
     var nrm: vec3f = normalize(dir)/radius;
     return vec4f((nrm.x*ux+nrm.y*uy+nrm.z*uz)/length(nrm),bias/length(nrm));
 }
