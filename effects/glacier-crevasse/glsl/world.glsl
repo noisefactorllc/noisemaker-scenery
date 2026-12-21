@@ -14,6 +14,8 @@ uniform float glaze;
 uniform float spindrift;
 uniform float motes;
 uniform float focus;
+uniform highp sampler2D iceTex;
+uniform highp sampler2D pathTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -44,181 +46,6 @@ float noise2(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float fbm4(vec2 q) {
-    vec2 p = q;
-    float a = 0.50;
-    float v = 0.0;
-    for (int i = 0; i < 4; i++) {
-        v += a * noise2(p);
-        p = vec2(1.62 * p.x - 1.22 * p.y, 1.22 * p.x + 1.62 * p.y) + vec2(7.13, 4.29);
-        a *= 0.50;
-    }
-    return v;
-}
-
-// Smooth meltwater scallop cups (Voronoi dimples carved across glacier walls).
-float scallopField(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    float minD = 4.0;
-    for (int dy = -1; dy <= 1; dy++) {
-        for (int dx = -1; dx <= 1; dx++) {
-            vec2 g = vec2(float(dx), float(dy));
-            vec2 o = vec2(hashCell(i + g), hashCell(i + g + vec2(17.0, 41.0)));
-            vec2 r = g + 0.18 + 0.64 * o - f;
-            minD = min(minD, dot(r, r));
-        }
-    }
-    return sqrt(minD);
-}
-
-float caveCenterX(float pz) {
-    float a = pz * (TAU / PERIOD_Z);
-    return 0.58 * sin(a) + 0.24 * cos(2.0 * a + 0.5);
-}
-
-vec3 camera(float t) {
-    float bob = 0.03 * sin(2.0 * t + 0.3);
-    return vec3(0.55 * (travel - 0.5), 1.25 + 0.38 * (altitude - 0.5) + bob, 1.8 * (approach - 0.5));
-}
-
-vec3 viewRay(vec2 uv, float t) {
-    vec2 film = (uv - vec2(0.5)) * resolution / min(resolution.y, resolution.x * 1.24);
-    vec2 yz = turn(vec2(film.y, 0.92), 0.05 + 0.03 * (altitude - 0.5));
-    vec2 xz = turn(vec2(film.x, yz.y), -0.07 * (travel - 0.5));
-    return normalize(vec3(xz.x, yz.x, xz.y));
-}
-
-// Crisp polar twilight sky visible through the open glacier sky-rift & ice arches!
-vec3 evalPolarSky(vec3 ray, float t) {
-    float up = sat(ray.y * 0.72 + 0.28);
-    vec3 horizon = vec3(0.84, 0.94, 1.06);
-    vec3 zenith = vec3(0.20, 0.44, 0.78);
-    vec3 sky = mix(horizon, zenith, pow(up, 0.80));
-    vec2 suv = ray.xz / max(0.20, ray.y + 0.32);
-    float wisp = fbm4(suv * 1.35 + vec2(0.18 * sin(t), 0.20 * cos(t)));
-    sky = mix(sky, vec3(0.98, 1.00, 1.06), smoothstep(0.44, 0.82, wisp) * 0.48);
-    vec3 sunDir = normalize(vec3(0.22, 0.74, 0.62));
-    float sunGlow = pow(sat(dot(ray, sunDir)), 10.0) * 0.40 + pow(sat(dot(ray, sunDir)), 52.0) * 0.55;
-    sky += vec3(0.96, 0.99, 1.06) * sunGlow;
-    return sky;
-}
-
-// Sculpted sapphire glacier crevasse with dramatic open polar sky-rift & spanning translucent ice bridges!
-// Fast SDF: zero Voronoi inside the march loop (moved to surface normal & shade -> fast 60fps on both backends!).
-float mapGlacier(vec3 p, float zScroll) {
-    float pz = wrapMod(p.z + zScroll, PERIOD_Z);
-    float a = pz * (TAU / PERIOD_Z);
-    float cx = caveCenterX(pz);
-    float lx = p.x - cx;
-
-    // Two sculpted spanning glacier ice arches per 24m cycle (wide diagonal polar sky canyon opening overhead at t=0!).
-    float bridgeWave = 0.5 + 0.5 * cos(2.0 * a - 4.35);
-    float isBridge = smoothstep(0.60, 0.96, bridgeWave);
-
-    // Canyon walls curve inward near the snow-crusted sky lip while parting into a dramatic polar sky wedge overhead!
-    float baseW = 3.25 - 0.65 * isBridge + 0.36 * sin(a + 0.7);
-    float cleftTilt = (0.48 + 0.24 * sin(a)) * smoothstep(1.2, 5.4, p.y);
-    float wallOverhang = baseW * (1.0 - 0.30 * smoothstep(1.4, 5.2, p.y) - 0.14 * isBridge * smoothstep(0.6, 2.8, p.y));
-    float cleftOpen = smoothstep(3.6, 5.8, p.y) * 1.65 * (1.0 - isBridge);
-    float dWalls = (wallOverhang + cleftOpen) - abs(lx - cleftTilt);
-
-    // True Lipschitz-1 rounded 3D spanning glacier ice-bridge arch (2 per 24m cycle -> zero overshoot, zero jagged snow teeth!).
-    float zLoc = wrapMod(pz - 16.6, 12.0) - 6.0;
-    float archCenter = 2.85 + 0.20 * sin(a) - 0.13 * lx * lx;
-    vec2 qBridge = abs(vec2(zLoc, p.y - (archCenter + 0.52))) - vec2(1.18, 0.42);
-    float dBridge = length(max(qBridge, vec2(0.0))) + min(max(qBridge.x, qBridge.y), 0.0) - 0.34;
-
-    // Smoothly weld the sculpted ice bridge into the canyon walls (smin for organic glacial fillets!)
-    float kWeld = 0.65;
-    float hWeld = clamp(0.5 + 0.5 * (dBridge - dWalls) / kWeld, 0.0, 1.0);
-    float dCave = mix(dBridge, dWalls, hWeld) - kWeld * hWeld * (1.0 - hWeld);
-
-    // Sweeping meltwater glacial flutes & curved overhanging ribs (attenuated gently on thin arch crest).
-    float crestSoft = 1.0 - 0.62 * isBridge * smoothstep(2.2, 4.2, p.y);
-    float flute1 = sin(a * 3.0 + p.y * 1.10 + lx * 0.52) * 0.24 * crestSoft;
-    float flute2 = cos(a * 5.0 - p.y * 1.75 + abs(lx) * 0.68) * 0.12 * crestSoft;
-    float flute3 = sin(a * 9.0 + p.y * 3.1 + lx * 1.4) * 0.040 * crestSoft;
-    dCave -= (flute1 + flute2 + flute3);
-
-    return dCave;
-}
-
-vec3 calcIceNormal(vec3 p, float zScroll) {
-    float e = 0.015;
-    vec3 k1 = vec3(1.0, -1.0, -1.0);
-    vec3 k2 = vec3(-1.0, -1.0, 1.0);
-    vec3 k3 = vec3(-1.0, 1.0, -1.0);
-    vec3 k4 = vec3(1.0, 1.0, 1.0);
-    return normalize(
-        k1 * mapGlacier(p + k1 * e, zScroll) +
-        k2 * mapGlacier(p + k2 * e, zScroll) +
-        k3 * mapGlacier(p + k3 * e, zScroll) +
-        k4 * mapGlacier(p + k4 * e, zScroll)
-    );
-}
-
-// Intersect hanging translucent icicles anchored strictly into the REAL mapGlacier overhead ice underside (zero floating icicles!).
-bool traceIcicles(vec3 eye, vec3 ray, float tMax, float zScroll, out float outT, out vec3 outN, out vec3 outP) {
-    outT = tMax;
-    outN = vec3(0.0, 0.0, -1.0);
-    outP = vec3(0.0);
-    if (ray.z < 0.08) { return false; }
-    bool hit = false;
-    float pzStart = max(0.0, eye.z) + zScroll;
-    float stepZ = 3.0;
-    float b0 = floor(pzStart / stepZ);
-    for (int k = 0; k < 8; k++) {
-        float b = b0 + float(k);
-        float iz = (b + 0.45) * stepZ - zScroll;
-        float it = (iz - eye.z) / ray.z;
-        if (it <= 0.7 || it >= outT || iz > 26.0) { continue; }
-        vec3 ip = eye + ray * it;
-        if (ip.y < 1.35 || ip.y > 4.6) { continue; }
-        float pz = wrapMod(iz + zScroll, PERIOD_Z);
-        float cx = caveCenterX(pz);
-        float lx = ip.x - cx;
-        if (abs(lx) > 2.25) { continue; }
-
-        float bMod = wrapMod(b, PERIOD_Z / stepZ);
-        float cellX = floor(lx * 7.5);
-        float id = hashCell(vec2(cellX + 19.0, bMod * 11.0 + 7.0));
-        if (id < 0.48) { continue; }
-        float fracX = fract(lx * 7.5) - 0.5;
-        float cellWorldX = cx + (cellX + 0.5) / 7.5;
-
-        // Solve exact overhead solid ice underside directly above (cellWorldX, ip.y, iz) via mapGlacier!
-        if (mapGlacier(vec3(cellWorldX, ip.y, iz), zScroll) <= 0.02) { continue; }
-        float roofY = -1.0;
-        for (int py = 1; py <= 8; py++) {
-            float yProbe = ip.y + float(py) * 0.16;
-            if (mapGlacier(vec3(cellWorldX, yProbe, iz), zScroll) <= 0.01) {
-                roofY = yProbe - 0.05;
-                break;
-            }
-        }
-        if (roofY < 0.0 || roofY > 4.05) { continue; }
-        // Require solid overhead arch mass above root so zero floating fragments ever occur
-        if (mapGlacier(vec3(cellWorldX, roofY + 0.16, iz), zScroll) > -0.02) { continue; }
-
-        float len = 0.24 + 0.88 * sq((id - 0.48) / 0.52);
-        float dy = (roofY + 0.06) - ip.y;
-        if (dy > 0.0 && dy < len) {
-            float u = dy / len;
-            // Flared organically frozen root tapering to a razor-sharp crystalline needle!
-            float halfW = (0.13 + 0.18 * exp(-u * 8.5)) * pow(1.0 - u, 1.38) + 0.014 * sin(u * 20.0) * (1.0 - u);
-            if (abs(fracX) < halfW) {
-                float nx = clamp(fracX / max(0.012, halfW), -1.0, 1.0);
-                outT = it;
-                outP = ip;
-                outN = normalize(vec3(nx, -0.16, -sqrt(max(0.06, 1.0 - nx * nx))));
-                hit = true;
-            }
-        }
-    }
-    return hit;
-}
-
 float noise2Z(vec2 p, float repY) {
     vec2 i = floor(p);
     vec2 f = fract(p);
@@ -232,224 +59,321 @@ float noise2Z(vec2 p, float repY) {
     );
 }
 
-// High-contrast glacial ice: deep dark navy shadows, crisp irregular meltwater scallops, hairline frost fractures & electric cyan arches!
-vec3 shadeIce(vec3 p, vec3 n, vec3 ray, float zScroll, float t, bool isIcicle) {
-    float pzLin = p.z + zScroll;
-    float pz = wrapMod(pzLin, PERIOD_Z);
-    float a = pz * (TAU / PERIOD_Z);
-    float subBoost = 0.35 + 1.05 * subsurface;
-    vec3 sunDir = normalize(vec3(0.22, 0.74, 0.62));
-
-    if (isIcicle) {
-        vec3 refl = reflect(ray, n);
-        float edgeRim = pow(1.0 - sat(dot(n, -ray)), 2.0);
-        vec3 skyR = evalPolarSky(refl, t);
-        float spec = pow(sat(dot(refl, sunDir)), 48.0) * 1.95;
-        // Sparkling translucent 3D crystal glass icicle: icy aqua core + bright frost-white Fresnel edges!
-        vec3 core = mix(vec3(0.30, 0.68, 0.90), vec3(0.90, 0.98, 1.05), edgeRim) * (0.68 + 0.42 * subBoost);
-        return mix(core, skyR * 1.15, edgeRim * 0.65) + vec3(0.96, 0.99, 1.08) * spec;
+float fbm4(vec2 q) {
+    vec2 p = q;
+    float a = 0.50;
+    float v = 0.0;
+    for (int i = 0; i < 4; i++) {
+        v += a * noise2(p);
+        p = vec2(1.62 * p.x - 1.22 * p.y, 1.22 * p.x + 1.62 * p.y) + vec2(7.13, 4.29);
+        a *= 0.50;
     }
-
-    // Linear undistorted periodic-Z coordinates -> smooth concave glacial meltwater scallops & subtle hairline fractures!
-    vec2 pitUV = vec2(p.y * 1.35 + 0.22 * p.x, pzLin * 1.25);
-    float pit1 = noise2Z(pitUV * 2.0, 60.0);
-    float pit2 = noise2Z(pitUV * 4.0 + vec2(pit1 * 1.1), 120.0);
-    float pit3 = noise2Z(pitUV * 8.0 - vec2(pit2 * 0.8), 240.0);
-    // Concave meltwater scallop bowls catching broad sky specular on rounded ridges (no glowing contour rings!)
-    float scallop = pow(sat(1.0 - abs(pit1 - 0.5) * 2.0), 1.8) * 0.65 + pit2 * 0.35;
-    float ridge = smoothstep(0.46, 0.92, scallop);
-    float strata = noise2Z(vec2(p.y * 2.4 + 0.40 * sin(a * 2.0), pzLin * 0.50), 12.0) * 0.62
-                 + noise2Z(vec2(p.y * 5.2 + p.x * 0.35, pzLin * 1.00), 24.0) * 0.38;
-    // Restrained, razor-thin crystalline hairline fractures (subtle internal cracks, zero neon squiggle loops!)
-    float crackBase = noise2Z(vec2(p.y * 4.2 + p.x * 1.4, pzLin * 3.0 + strata * 0.9), 72.0);
-    float hairline = pow(1.0 - sat(abs(crackBase - 0.5) * 2.4), 14.0);
-    float veins = noise2Z(vec2(p.y * 7.5 + strata * 1.8, pzLin * 4.5), 108.0);
-
-    // Sculpted glossy melt-scallop normal relief!
-    float pitDx = noise2Z(pitUV * 2.0 + vec2(0.08, 0.0), 60.0) - pit1;
-    float pitDz = noise2Z(pitUV * 2.0 + vec2(0.0, 0.08), 60.0) - pit1;
-    vec3 scBump = normalize(vec3(-pitDx * 4.4 + (pit3 - 0.5) * 0.45, (pit2 - 0.5) * 0.65, -pitDz * 4.4));
-    n = normalize(mix(n, scBump, 0.28));
-
-    float bridgeWave = 0.5 + 0.5 * cos(2.0 * a - 4.35);
-    float isBridge = smoothstep(0.60, 0.96, bridgeWave);
-    float cx = caveCenterX(pz);
-    float archThin = isBridge * smoothstep(1.2, 2.8, p.y) * (1.0 - smoothstep(0.8, 2.9, abs(p.x - cx)));
-    float skyProx = smoothstep(1.4, 5.2, p.y);
-
-    vec3 abyssBlue = vec3(0.006, 0.026, 0.075);
-    vec3 deepSapphire = vec3(0.018, 0.135, 0.290);
-    vec3 electricCyan = vec3(0.055, 0.78, 0.96);
-    vec3 frostVein = vec3(0.58, 0.84, 0.96);
-
-    vec3 baseIce = mix(abyssBlue, deepSapphire, sat(0.18 + 0.52 * strata + 0.34 * ridge));
-    baseIce = mix(baseIce, frostVein, sat(smoothstep(0.70, 0.95, veins) * 0.20 + ridge * 0.16 + hairline * 0.20));
-
-    // Crisp alpine snow crust ONLY capping high outer glacier ledges flanking the skylight (keeps the thin cyan arch translucent & pure!).
-    float snowMask = smoothstep(0.60, 0.88, n.y) * smoothstep(3.3, 5.0, p.y) * (1.0 - 0.85 * archThin) * (0.68 + 0.32 * veins);
-    float darkFoot = 0.36 + 0.64 * smoothstep(0.0, 0.55, p.y);
-
-    // Subsurface polar skylight glowing vividly through thin arch spans & scalloped ridges!
-    float sss = (0.14 + 0.52 * skyProx + 1.55 * archThin) * (0.45 + 0.55 * sat(-dot(n, ray))) * subBoost;
-    vec3 sssCol = mix(vec3(0.02, 0.28, 0.56), electricCyan, sat(archThin * 0.92 + ridge * 0.38)) * sss;
-
-    float skyDiff = 0.14 + 0.86 * sat(n.y * 0.55 + 0.45);
-    float sunDiff = sat(dot(n, sunDir));
-    vec3 refl = reflect(ray, n);
-    float fres = mix(0.06, 0.90, pow(1.0 - sat(dot(n, -ray)), 3.2));
-    vec3 reflSky = evalPolarSky(refl, t) * (0.28 + 0.72 * sat(refl.y * 0.5 + 0.5));
-    float spec = pow(sat(dot(refl, sunDir)), 46.0) * 0.85 + pow(sat(dot(refl, sunDir)), 150.0) * 1.45;
-
-    vec3 col = baseIce * darkFoot * (vec3(0.36, 0.66, 0.92) * skyDiff + vec3(0.92, 0.96, 1.02) * sunDiff * 0.65) + sssCol;
-    col = mix(col, reflSky * (0.68 + 0.46 * glaze), fres * (0.36 + 0.38 * glaze));
-    col += vec3(0.86, 0.96, 1.05) * spec * (0.42 + 0.58 * glaze);
-
-    vec3 snowCol = vec3(0.76, 0.88, 0.98) * (0.42 + 0.58 * skyDiff + 0.42 * sunDiff);
-    col = mix(col, snowCol, snowMask * 0.90);
-    return col;
+    return v;
 }
 
-vec3 traceCavern(vec3 eye, vec3 ray, float tMax, float zScroll, float t, bool isRefl, out float hitDepth) {
-    float dist = 0.08;
-    int maxSteps = isRefl ? 36 : 72;
-    bool hit = false;
-    vec3 endP = eye;
-    for (int i = 0; i < 72; i++) {
-        if (i >= maxSteps || dist > tMax) { break; }
-        vec3 p = eye + ray * dist;
-        endP = p;
-        if (p.y < -0.05 && !isRefl) { break; }
-        if (p.y > 5.8 && ray.y > 0.04) { dist = tMax; break; }
-        float d = mapGlacier(p, zScroll);
-        if (d < 0.012 + 0.0012 * dist) {
-            hit = true;
-            break;
-        }
-        dist += max(0.04, d * 0.78);
-    }
-    float bestT = hit ? dist : tMax;
-    bool hitIc = false;
-    vec3 icN = vec3(0.0);
-    vec3 icP = vec3(0.0);
-    if (!isRefl) {
-        float icT;
-        if (traceIcicles(eye, ray, bestT, zScroll, icT, icN, icP)) {
-            bestT = icT;
-            hitIc = true;
-        }
-    }
-    hitDepth = bestT;
-    if (hitIc) {
-        return shadeIce(icP, icN, ray, zScroll, t, true);
-    }
-    if (hit) {
-        vec3 p = eye + ray * dist;
-        vec3 n = calcIceNormal(p, zScroll);
-        return shadeIce(p, n, ray, zScroll, t, false);
-    }
-    // Keep polar sky ONLY where the ray genuinely escaped above the open sky-rift slot (zero sky-colored holes in distant cavern!).
-    if (endP.y > 4.6 && ray.y > 0.03) {
-        return evalPolarSky(ray, t);
-    }
-    float subBoost = 0.35 + 1.05 * subsurface;
-    return mix(vec3(0.025, 0.14, 0.28), vec3(0.28, 0.62, 0.84), sat(ray.y * 1.6 + 0.32)) * (0.68 + 0.32 * subBoost);
-}
-
-// Mirror-slick frozen glacial meltwater channel with soft matte snow-ice margins & crisp reflections!
-vec3 shadeFloor(vec3 p, vec3 ray, float zScroll, float t) {
-    float pz = wrapMod(p.z + zScroll, PERIOD_Z);
-    float cx = caveCenterX(pz);
-    float edgeDist = abs(p.x - cx);
-    float gBoost = 0.35 + 0.85 * glaze;
-
-    // Smooth matte frost-ice shelves along the cavern edges (linear integer-periodic Z -> zero Jacobian streaks & zero sliding seam!).
-    float pzLin = p.z + zScroll;
-    float frostN = noise2Z(vec2(p.x * 1.25, pzLin * 1.0), 24.0) * 0.65
-                 + noise2Z(vec2(p.x * 2.6, pzLin * 2.0), 48.0) * 0.35;
-    float microIce = noise2Z(vec2(p.x * 6.5 + frostN * 1.4, pzLin * 6.0), 144.0) * 0.62
-                   + noise2Z(vec2(p.x * 13.0, pzLin * 12.0), 288.0) * 0.38;
-    float frostShelf = smoothstep(1.45, 2.75, edgeDist + (frostN - 0.5) * 1.35) * smoothstep(0.30, 0.74, frostN);
-
-    // Subtle glassy meltwater film undulations (0.000 loop seam, unit Jacobian & zero sliding seam!).
-    vec2 adv = vec2(0.22 * cos(t), 0.26 * sin(t));
-    float w1 = noise2Z(vec2(p.x * 2.4, pzLin * 2.0) + adv, 48.0) * 0.65
-             + noise2Z(vec2(p.x * 5.0, pzLin * 4.0) - adv * 0.8, 96.0) * 0.35;
-    float w2 = noise2Z(vec2(p.x * 9.5, pzLin * 8.0) - adv * 1.4, 192.0);
-    float ripAmp = (1.0 - frostShelf * 0.75) * (0.014 + 0.020 * (1.0 - glaze));
-    vec3 n = normalize(vec3((w1 - 0.5) * ripAmp + (w2 - 0.5) * ripAmp * 0.5, 1.0, (w2 - 0.5) * ripAmp));
-
-    vec3 bounce = reflect(ray, n);
-    bounce.y = max(0.015, bounce.y);
-    bounce = normalize(bounce);
-    float rDepth = 38.0;
-    vec3 reflCol = traceCavern(p + vec3(0.0, 0.02, 0.0), bounce, 38.0, zScroll, t, true, rDepth);
-    float rFog = 1.0 - exp(-max(0.0, rDepth - 6.0) * (0.012 + 0.018 * spindrift));
-    reflCol = mix(reflCol, vec3(0.45, 0.74, 0.92), rFog * 0.55);
-
-    // Deep glossy indigo meltwater body + subtle frosted glacier shelves at edges (zero cartoonish crack squiggles!).
-    vec3 wetIce = mix(vec3(0.009, 0.042, 0.095), vec3(0.032, 0.165, 0.285), microIce * 0.65);
-    vec3 snowShelf = vec3(0.38, 0.60, 0.78) * (0.65 + 0.35 * microIce);
-    vec3 body = mix(wetIce, snowShelf, frostShelf * 0.75);
-
-    float nDotV = sat(dot(n, -ray));
-    float fres = mix(0.24, 0.94, pow(1.0 - nDotV, 2.4)) * mix(1.0, 0.22, frostShelf) * sat(0.55 + 0.55 * glaze);
-    vec3 col = mix(body, reflCol * (0.80 + 0.28 * gBoost), fres);
-
-    vec3 sunDir = normalize(vec3(0.22, 0.74, 0.62));
-    float glint = pow(sat(dot(bounce, sunDir)), 72.0) * (1.0 - frostShelf * 0.85) * gBoost;
-    col += vec3(0.95, 0.98, 1.05) * glint * 0.65;
-    return col;
-}
-
-vec3 applyAtmosphere(vec3 eye, vec3 ray, vec3 col, float depth, float zScroll, float t) {
-    float subBoost = 0.35 + 1.05 * subsurface;
-    float d = max(0.0, min(depth, 46.0) - 4.5);
-    float tau = d * (0.009 + 0.018 * spindrift);
-    vec3 mistCol = mix(vec3(0.14, 0.38, 0.62), vec3(0.62, 0.86, 0.98), sat(ray.y * 0.6 + 0.45)) * (0.70 + 0.30 * subBoost);
-    vec3 outCol = mix(col, mistCol, 1.0 - exp(-tau));
-
-    if (ray.z > 0.12) {
-        float acc = 0.0;
-        for (int k = 0; k < 4; k++) {
-            float sz = 4.5 + float(k) * 6.0;
-            float st = (sz - eye.z) / max(0.12, ray.z);
-            if (st > 1.0 && st < depth) {
-                vec3 sp = eye + ray * st;
-                float cx = caveCenterX(wrapMod(sp.z + zScroll, PERIOD_Z));
-                float shaft = exp(-sq((sp.x - cx - 0.15 * sp.y) * 0.55)) * smoothstep(0.0, 1.2, sp.y) * (1.0 - smoothstep(3.4, 5.2, sp.y));
-                float wisp = fbm4(vec2(sp.x * 0.9 + 0.45 * sin(t + float(k)), sp.y * 0.8 - 0.35 * cos(t)));
-                acc += shaft * wisp * exp(-0.05 * st) * 0.12;
+// Periodic Voronoi conchoidal meltwater scallop field: x = cup depth, y = sharp cusp ridge distance
+vec2 scallopCellZ(vec2 p, float repY) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    float d1 = 4.0;
+    float d2 = 4.0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 g = vec2(float(dx), float(dy));
+            float cy = wrapMod(i.y + g.y, repY);
+            vec2 id = vec2(i.x + g.x, cy);
+            vec2 o = vec2(hashCell(id), hashCell(id + vec2(17.0, 41.0)));
+            vec2 r = g + vec2(0.16) + 0.68 * o - f;
+            float d = dot(r, r);
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+            } else {
+                d2 = min(d2, d);
             }
         }
-        outCol += vec3(0.42, 0.84, 1.02) * acc * (0.35 + 0.85 * spindrift) * (0.65 + 0.45 * subBoost);
     }
-    return outCol;
+    return vec2(sqrt(d1), sqrt(d2) - sqrt(d1));
+}
+
+float caveCenterX(float pz) {
+    float a = pz * (TAU / PERIOD_Z);
+    return 1.19*sin(2.0*a-0.73)+0.671*cos(a+0.13)-2.91*exp(5.4*(cos(a-3.36)-1.0))+0.81*exp(9.4*(cos(a-4.61)-1.0));
+}
+float bell(float x) { return exp(-x*x); }
+
+
+vec3 camera(float t) {
+    float bob = 0.033*sin(2.0*t+0.3);
+    float z = 1.71+24.0*fract(time)+1.85*(approach-0.5);
+    float x = caveCenterX(z)+0.83*(travel-0.5);
+    return vec3(x,0.748+0.57*(altitude-0.5)+bob,z+24.0);
+}
+
+vec3 viewRay(vec2 uv, float t) {
+    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
+    float z = 1.71+24.0*fract(time)+1.85*(approach-0.5);
+    float lift = 0.25+0.073*(altitude-0.5)+0.017*cos(2.0*t);
+    float yaw = (caveCenterX(z+7.61)-caveCenterX(z))/7.61-0.087*(travel-0.5);
+    vec2 yz = turn(vec2(film.y,0.791),-lift);
+    vec2 xz = turn(vec2(film.x,yz.y),-yaw);
+    return normalize(vec3(xz.x,yz.x,xz.y));
+}
+
+vec3 grid(vec3 p) {
+    return vec3(clamp(p.x*(384.0/16.0)+192.0,0.0,382.999),
+                clamp(p.y*48.0,0.0,382.999),wrapMod(p.z*(768.0/24.0),768.0));
+}
+ivec2 nextZ(ivec2 q) { return ivec2(q.x,(q.y+1)%768); }
+vec4 fieldPair(vec3 u) {
+    ivec2 a = ivec2(u.yz);
+    ivec2 b = ivec2(u.xz);
+    return vec4(texelFetch(iceTex,a,0).xy,texelFetch(iceTex,b,0).zw);
+}
+vec4 shape(vec3 p) {
+    vec3 q = grid(p);
+    vec3 f = fract(q);
+    ivec2 a = ivec2(q.yz);
+    ivec2 b = ivec2(q.xz);
+    ivec2 c = nextZ(a);
+    ivec2 d = nextZ(b);
+    ivec2 u = ivec2(1,0);
+    vec2 v = mix(mix(texelFetch(iceTex,a,0).xy,texelFetch(iceTex,a+u,0).xy,f.y),
+                 mix(texelFetch(iceTex,c,0).xy,texelFetch(iceTex,c+u,0).xy,f.y),f.z);
+    vec2 h = mix(mix(texelFetch(iceTex,b,0).zw,texelFetch(iceTex,b+u,0).zw,f.x),
+                 mix(texelFetch(iceTex,d,0).zw,texelFetch(iceTex,d+u,0).zw,f.x),f.z);
+    return vec4(v,h);
+}
+float mapGlacier(vec3 p) {
+    vec4 h = shape(p);
+    return max(p.y-h.w,min(min(p.x-h.x,h.y-p.x),h.z-p.y));
+}
+vec3 iceNormal(vec3 p) {
+    float e = 0.0107;
+    vec3 k = vec3(1.0,-1.0,-1.0);
+    return normalize(k*mapGlacier(p+k*e)+k.yxy*mapGlacier(p+k.yxy*e)
+                    +k.yyx*mapGlacier(p+k.yyx*e)+k.xxx*mapGlacier(p+k.xxx*e));
+}
+
+
+
+vec3 waterNormal(vec3 p, vec3 ray, float t) {
+    float x = abs(p.x-caveCenterX(p.z));
+    float a = noise2Z(p.xz*1.25,30.0);
+    float b = noise2Z(p.xz*4.25+vec2(a),102.0);
+    float strata = noise2Z(p.xz*19.0+vec2(b),456.0);
+    float edge = smoothstep(1.41,2.8,x+1.11*(a-0.53)+0.43*(b-0.51));
+    float ripple = noise2Z(p.xz*11.0-vec2(0.213*sin(t),0.146*cos(t)),264.0);
+    float roughness = 0.0018+0.007*(1.0-glaze)+0.013*edge;
+    vec3 n = normalize(vec3(b+0.43*ripple-0.71,1.0/roughness,strata+0.43*a-0.71));
+    return n;
+}
+vec3 waterRay(vec3 ray, vec3 n) {
+    vec3 r = reflect(ray,n);
+    return normalize(vec3(r.x,max(0.002,r.y),r.z));
+}
+
+
+vec3 sun() { return normalize(vec3(0.37,0.71,0.74)); }
+vec3 polarSky(vec3 ray, float t) {
+    vec2 uv = ray.xz/max(ray.y,0.18);
+    float fog = fbm4(uv*vec2(2.2,5.9)+vec2(0.31*sin(t),0.57*cos(t)));
+    vec3 dome = mix(vec3(0.71,0.91,1.18),vec3(0.11,0.29,0.67),smoothstep(0.12,0.59,ray.y));
+    dome += vec3(0.29,0.37,0.49)*smoothstep(0.34,0.76,fog);
+    return dome+vec3(0.34,0.39,0.46)*pow(sat(dot(ray,sun())),9.91);
+}
+
+vec3 shadeIce(vec3 p, vec3 n, vec3 ray, float t, bool crystal) {
+    float a = p.z*(TAU/PERIOD_Z);
+    float x = p.x-caveCenterX(p.z);
+    float arch = 1.0-smoothstep(0.76,2.98,abs(wrapMod(p.z-7.72+6.0,12.0)-6.0));
+    if (crystal) {
+        float rim = pow(1.0-sat(dot(-ray,n)),1.84);
+        float filigree = noise2Z(vec2(114.0*p.x+0.47*p.y,88.0*p.z),2112.0);
+        float light = (0.81+0.74*smoothstep(1.41,4.62,p.y))*(0.67+0.43*smoothstep(0.0,0.24,mapGlacier(p)));
+        float shine = pow(sat(dot(reflect(ray,n),sun())),23.0);
+        return (vec3(0.211,0.389,0.494)+vec3(0.84,1.04,1.21)*(rim+0.67*filigree))*light
+               +vec3(0.76,1.13,1.46)*shine*(0.43+glaze);
+    }
+    // Cracks cut the bands of old snow and air trapped in the flow.
+    float z = p.z;
+    float melt = noise2Z(vec2(1.54*p.y+0.93*p.x,z*1.375),33.0);
+    float corrugation = noise2Z(vec2(4.71*p.y+0.57*p.x,z*3.25),78.0);
+    float layer = p.y+0.29*(melt-0.5)+0.061*(corrugation-0.5)+0.26*p.x+0.38*sin(2.0*a+0.49*p.y)+0.13*sin(a+p.y*2.31);
+    float seam = noise2Z(vec2(1.83*layer,0.5*z),12.0);
+    float strata = noise2Z(vec2(12.8*layer+1.45*seam,z),24.0);
+    float ribbon = noise2Z(vec2(61.3*layer+3.6*seam,z*3.75),90.0);
+    float fracture = noise2Z(vec2(2.73*p.y-2.14*p.x+0.27*seam,z*2.25+1.17*p.y),54.0);
+    float hairline = bell(96.0*(fracture+0.089*strata-0.54));
+    float grain = noise2Z(vec2(94.0*layer+43.0*p.x,129.0*z+63.0*p.x),3096.0);
+    float speck = smoothstep(0.89,0.996,grain)*smoothstep(0.33,0.83,ribbon);
+    vec2 face = vec2((p.y+0.73*p.x)*2.77+0.57*melt,z*2.125+0.86*corrugation);
+    vec2 cells = scallopCellZ(face,51.0);
+    float cusp = bell(8.0*cells.y)*smoothstep(0.24,0.67,melt);
+    float chill = sat(0.135*strata+0.28*seam+0.115*ribbon+0.173*melt+0.28*cells.x+0.107*cusp+0.14*hairline-0.03);
+    vec3 normal = normalize(n+vec3(0.077*(strata-0.48),0.064*(ribbon-0.43)+0.13*(cells.x-0.47),0.079*(grain-0.5)+0.136*(cells.y-0.21)));
+    float skylight = smoothstep(0.78,4.76,p.y+0.284*abs(x));
+    vec4 rock = shape(p);
+    float thin = 1.0-smoothstep(-0.091,1.66,rock.w-p.y);
+    float sunlit = sat(dot(normal,sun()));
+    float gloom = smoothstep(0.12,1.38,p.y);
+    float windowIce = arch*bell(0.84*x)*smoothstep(1.43,2.38,p.y);
+    float throat = windowIce*(0.41+0.66*sat(-normal.y)+0.41*thin);
+    float moraine = (1.0-smoothstep(0.02,0.59,p.y+0.32*seam+0.19*grain))*sat(0.69+fracture);
+    vec3 base = mix(vec3(0.001,0.011,0.027),vec3(0.019,0.117,0.195),chill);
+    base *= 0.33+0.59*gloom+0.39*sunlit;
+    base += vec3(0.106,0.239,0.317)*(hairline*0.06*strata+speck*0.39+0.034*ribbon);
+    vec3 scatter = vec3(0.001,0.57,0.77)*throat*(0.23+1.44*sq(chill)+0.21*cusp)*(0.23+1.19*subsurface);
+    scatter += vec3(0.026,0.111,0.153)*(0.33+0.94*subsurface)*(skylight+0.42*arch)*chill;
+    vec3 refl = reflect(ray,normal);
+    float rim = pow(1.0-sat(dot(normal,-ray)),3.72);
+    float wet = pow(sat(dot(refl,sun())),39.0);
+    float sheen = pow(sat(refl.y*0.706+refl.z*0.708),15.0);
+    float gleam = (0.24+0.89*cusp)*(0.81*sheen+0.68*rim)*(0.32+0.94*chill);
+    gleam *= smoothstep(0.5,2.4,p.y)*sat(0.5*dot(refl,sun())+0.5);
+    float fres = (rim+0.116)*smoothstep(-0.24,0.52,refl.y);
+    vec3 glazeLight = vec3(0.47,0.69,0.87)*(0.15+0.77*glaze)*(fres+1.16*wet)*(0.26+0.91*chill);
+    vec3 ice = base+scatter+glazeLight+vec3(0.46,0.76,0.97)*gleam*(0.41+glaze);
+    // Dot the grooves with glints where the ice wall bends toward a skylight.
+    float shine = sq(sat(0.49*normal.y+0.63*normal.z+0.77*rim));
+    float facet = smoothstep(0.39,0.86,corrugation+0.27*grain);
+    ice += vec3(0.094,0.192,0.26)*shine*facet*glaze;
+    ice += vec3(0.016,0.059,0.091)*sq(chill)*smoothstep(0.28,0.66,grain);
+    ice = mix(ice,vec3(0.026,0.041,0.063)*(0.16+1.26*grain+0.48*sunlit),moraine);
+    float oldSnow = smoothstep(0.32,0.79,0.57*melt+0.62*corrugation+0.27*grain-0.18);
+    float welt = 0.73*thin+0.31*skylight+0.073*arch;
+    float cover = sat(thin*(0.64+0.41*normal.y)+skylight*(0.91*sat(normal.y)+0.31*oldSnow)+0.05*melt);
+    float flange = smoothstep(0.64,0.95,0.54*melt+0.43*seam+0.18*corrugation);
+    cover = max(cover,welt*(0.47+flange));
+    ice *= (0.73+0.33*grain+0.21*oldSnow)*(0.61+0.63*skylight);
+    ice += vec3(0.031,0.052,0.063)*oldSnow*sq(strata)+vec3(0.014,0.097,0.147)*throat;
+    float rimSnow = smoothstep(0.179,0.56,normal.y)*smoothstep(2.19,3.11,p.y);
+    // Hairline inclusions brighten only along a broken section of the fault.
+    float flake = smoothstep(0.54,0.87,0.42*grain+0.62*strata+0.11*chill);
+    float crack = hairline*smoothstep(0.25,0.74,seam)*(0.14+0.96*flake);
+    float glitter = pow(sat(dot(refl,normalize(vec3(-0.51,0.86,0.31)))),38.0);
+    ice += vec3(0.56,0.81,1.0)*(0.38+glaze)*(crack*0.14*smoothstep(0.35,0.8,flake)*(0.25+0.75*sunlit)+(0.21+flake)*(0.73*glitter+0.34*rim));
+    float snow = smoothstep(0.18,0.84,cover)*(0.78+0.22*ribbon)*max(rimSnow,0.97*thin);
+    vec3 white = vec3(0.69,0.89,1.07)*(0.42+0.24*chill+0.66*sunlit+0.53*thin);
+    return mix(ice,white,snow);
+}
+
+vec4 cavern(vec3 eye, vec3 ray, float limit, float t, vec4 pathData) {
+    float d = abs(pathData.x);
+    float nz = sqrt(max(0.0,1.0-dot(pathData.zw,pathData.zw)));
+    vec4 ic = vec4(pathData.zw,nz*sign(pathData.y),abs(pathData.y));
+    vec3 p = eye+ray*d;
+    if (d >= limit) {
+        if (ray.y < 0.0 && ic.w >= d) { return vec4(0.0,0.0,0.0,limit); }
+        vec3 zenith = polarSky(ray,t);
+        if (ic.w < d) { return vec4(mix(zenith,shadeIce(eye+ray*ic.w,ic.xyz,ray,t,true),0.46),ic.w); }
+        return vec4(zenith,limit);
+    }
+    vec3 n = iceNormal(p);
+    float chamber = smoothstep(5.13,11.67,d);
+    vec3 c = shadeIce(p,n,ray,t,false);
+    float gateZ = wrapMod(p.z-7.72+6.0,12.0)-6.0;
+    float exposed = smoothstep(1.41,3.87,abs(gateZ));
+    float beam = smoothstep(-0.24,0.66,-n.z);
+    // Occlusion from the same ice field as the reflected chamber.
+    vec3 light = normalize(vec3(-0.61,1.0,-0.347));
+    float nearVoid = mapGlacier(p+0.124*light+0.037*n);
+    float farVoid = mapGlacier(p+0.677*light+0.041*n);
+    float bounce = 0.34+0.66*smoothstep(-0.32,0.58,farVoid);
+    float shadow = bounce*(0.49+0.51*smoothstep(-0.057,0.124,nearVoid));
+    c *= 0.41+0.86*shadow;
+    c += vec3(0.29,0.451,0.67)*sq(exposed)*(0.17+0.89*shadow)*beam*chamber*smoothstep(0.38,1.51,p.y);
+    float lateral = smoothstep(0.17,2.73,p.y);
+    float driftSnow = noise2Z(vec2(1.91*p.x,1.5*p.z),36.0);
+    float rim = smoothstep(0.41,1.71,abs(p.x-caveCenterX(p.z)));
+    float ledge = 1.0-smoothstep(0.0,0.21,p.y-driftSnow*0.316);
+    vec3 skySnow = vec3(0.69,0.79,0.99)*(0.23+0.47*driftSnow+0.51*sat(n.y)+0.66*sat(dot(n,light)))*(0.32+1.25*shadow);
+    float line = p.y+0.27*driftSnow+0.116*sin(1.19*p.x+gateZ*TAU/3.0);
+    float gravel = noise2Z(vec2(34.0*p.x+61.0*p.y,p.z*31.75),762.0);
+    float band = smoothstep(0.27,0.49,line+0.15*gravel)*(1.0-smoothstep(0.49,0.921,line+0.097*gravel));
+    c *= 1.0+chamber*(0.46+0.39*driftSnow);
+    c = mix(c,skySnow,chamber*rim*sat(ledge+0.86*lateral*sat(n.y+0.37)+0.36*exposed*beam));
+    vec3 shale = vec3(0.019,0.027,0.038)*(0.53+1.56*gravel+0.83*sat(n.y));
+    c = mix(c,shale,band*chamber*rim*sat(0.35+0.81*driftSnow));
+    // The clear core transmits the actual wall behind it, including
+    // the retreating snow line. Rim thickness controls the specular.
+    if (ic.w < d) {
+        vec3 hit = eye+ray*ic.w;
+        vec3 crystal = shadeIce(hit,ic.xyz,ray,t,true);
+        float wall = sat(dot(-ray,ic.xyz));
+        float f = 0.16+0.64*sq(1.0-wall);
+        vec3 glass = c*vec3(0.74,0.91,0.97)+vec3(0.008,0.047,0.061);
+        float joinIce = smoothstep(0.0,0.12,mapGlacier(hit));
+        return vec4(mix(c,mix(glass,crystal,f),joinIce),ic.w);
+    }
+    return vec4(c,d);
+}
+// Scatter along the channel before the last bend leaves the trace.
+// Keep clear sky above the rim even when the ray leaves the volume.
+vec3 distanceIce(vec3 c, float depth, float y) {
+    float haze = smoothstep(24.0,53.0,depth)*(1.0-smoothstep(4.1,7.39,y));
+    return mix(c,vec3(0.13,0.246,0.363),haze);
+}
+
+vec3 channel(vec3 p, vec3 ray, float t, vec4 refl, vec3 n, vec3 bounce) {
+    float x = abs(p.x-caveCenterX(p.z));
+    float a = noise2Z(p.xz*1.25,30.0);
+    float b = noise2Z(p.xz*4.25+vec2(a),102.0);
+    float strata = noise2Z(p.xz*19.0+vec2(b),456.0);
+    float frost = noise2Z(p.xz*92.0,2208.0);
+    float edge = smoothstep(1.41,2.8,x+1.11*(a-0.53)+0.43*(b-0.51));
+    vec2 chip = scallopCellZ(p.xz*vec2(0.91,0.75)+vec2(0.371*a-0.16*b,0.41*a+0.09*b),18.0);
+    float seam = 1.0-smoothstep(0.003,0.012,abs(chip.y-0.021*b));
+    vec3 ice = mix(vec3(0.008,0.055,0.086),vec3(0.053,0.173,0.24),a*0.45+strata*0.41);
+    ice += vec3(0.24,0.41,0.53)*(seam*0.062+0.084*frost);
+    float grazing = pow(1.0-sat(dot(n,-ray)),3.6);
+    float film = (0.314+0.529*grazing)*(0.48+0.67*glaze);
+    vec3 reflected = distanceIce(refl.rgb,refl.w,bounce.y*refl.w);
+    reflected = reflected/(vec3(1.0)+reflected*0.48);
+    vec3 c = mix(ice,reflected,film);
+    float snow = edge*smoothstep(0.35,0.816,b*0.65+a*0.23+0.27*frost);
+    return mix(c,vec3(0.293,0.438,0.627)*(0.32+0.61*b+0.41*frost),snow);
 }
 
 vec4 draw(vec2 uv) {
-    float t = TAU * fract(time);
-    float zScroll = fract(time) * PERIOD_Z;
+    float t = TAU*fract(time);
     vec3 eye = camera(t);
-    vec3 ray = viewRay(uv, t);
-
-    float floorT = 60.0;
-    if (ray.y < -0.001 && eye.y > 0.0) {
-        float ft = eye.y / (-ray.y);
-        if (ft < 46.0) { floorT = ft; }
+    vec3 ray = viewRay(uv,t);
+    float floorT = eye.y/max(0.00001,-ray.y);
+    ivec2 dims = ivec2(textureSize(pathTex,0));
+    vec4 pathData = texelFetch(pathTex,clamp(ivec2(uv*vec2(dims)),ivec2(0),dims-ivec2(1)),0);
+    vec3 start = eye;
+    vec3 dir = ray;
+    vec3 n = vec3(0.0,1.0,0.0);
+    float stop = min(54.0,floorT);
+    if (pathData.x < 0.0) {
+        vec3 p = eye+ray*floorT;
+        start = p+vec3(0.0,0.00043,0.0);
+        n = waterNormal(p,ray,t);
+        dir = waterRay(ray,n);
+        stop = 54.0;
     }
-
-    float caveDepth = 46.0;
-    vec3 caveCol = traceCavern(eye, ray, min(floorT + 0.05, 46.0), zScroll, t, false, caveDepth);
-
-    float depth = caveDepth;
-    vec3 col = caveCol;
-    if (floorT < caveDepth && floorT < 46.0) {
-        depth = floorT;
-        col = shadeFloor(eye + ray * floorT, ray, zScroll, t);
+    vec4 shot = cavern(start,dir,stop,t,pathData);
+    vec3 col = shot.rgb;
+    float d = shot.a;
+    if (pathData.x < 0.0) {
+        d = floorT;
+        col = channel(eye+ray*d,ray,t,shot,n,dir);
     }
-
-    col = applyAtmosphere(eye, ray, col, depth, zScroll, t);
-    return vec4(max(col, vec3(0.0)), depth);
+    col = distanceIce(col,d,eye.y+ray.y*d);
+    float scatter = 1.0-exp(-max(0.0,d-3.21)*(0.009+0.016*spindrift));
+    vec3 fog = mix(vec3(0.139,0.246,0.336),vec3(0.43,0.67,0.92),sat(ray.y*1.56+0.23));
+    float beam = 0.0;
+    for (int i = 0; i < 6; i++) {
+        float s = (float(i)+0.57)*min(d,17.6)/6.0;
+        vec3 u = eye+s*ray;
+        float z = wrapMod(u.z-7.72+6.0,12.0)-6.0;
+        float width = smoothstep(1.61,3.31,abs(z));
+        float steam = noise2Z(vec2(u.x-u.y*0.451+0.47*sin(t),1.25*u.z),30.0);
+        beam += width*bell(0.89*(u.x-0.31*u.y))*steam;
+    }
+    vec3 air = fog*scatter+vec3(0.324,0.601,0.812)*beam*min(1.0,d*0.084)*spindrift*0.039;
+    return vec4(max(col*(1.0-0.58*scatter)+air,vec3(0.0)),d);
 }
 
 void main() { fragColor = draw(v_texCoord); }

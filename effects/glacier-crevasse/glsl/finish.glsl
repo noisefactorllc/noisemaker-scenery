@@ -30,16 +30,27 @@ float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
 vec2 turn(vec2 p, float a) { return p * cos(a) + vec2(-p.y, p.x) * sin(a); }
 
+const float TAU = 6.28318530718;
+const float PERIOD_Z = 24.0;
+float caveCenterX(float pz) {
+    float a = pz * (TAU / PERIOD_Z);
+    return 1.19*sin(2.0*a-0.73)+0.671*cos(a+0.13)-2.91*exp(5.4*(cos(a-3.36)-1.0))+0.81*exp(9.4*(cos(a-4.61)-1.0));
+}
 vec3 camera(float t) {
-    float bob = 0.03 * sin(2.0 * t + 0.3);
-    return vec3(0.55 * (travel - 0.5), 1.25 + 0.38 * (altitude - 0.5) + bob, 1.8 * (approach - 0.5));
+    float bob = 0.033*sin(2.0*t+0.3);
+    float z = 1.71+24.0*fract(time)+1.85*(approach-0.5);
+    float x = caveCenterX(z)+0.83*(travel-0.5);
+    return vec3(x,0.748+0.57*(altitude-0.5)+bob,z+24.0);
 }
 
 vec3 viewRay(vec2 uv, float t) {
-    vec2 film = (uv - vec2(0.5)) * resolution / min(resolution.y, resolution.x * 1.24);
-    vec2 yz = turn(vec2(film.y, 0.92), 0.05 + 0.03 * (altitude - 0.5));
-    vec2 xz = turn(vec2(film.x, yz.y), -0.07 * (travel - 0.5));
-    return normalize(vec3(xz.x, yz.x, xz.y));
+    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
+    float z = 1.71+24.0*fract(time)+1.85*(approach-0.5);
+    float lift = 0.25+0.073*(altitude-0.5)+0.017*cos(2.0*t);
+    float yaw = (caveCenterX(z+7.61)-caveCenterX(z))/7.61-0.087*(travel-0.5);
+    vec2 yz = turn(vec2(film.y,0.791),-lift);
+    vec2 xz = turn(vec2(film.x,yz.y),-yaw);
+    return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
 vec3 expose(vec3 c) {
@@ -55,11 +66,13 @@ vec3 expose(vec3 c) {
 
 vec3 iceCrystals(vec3 eye, vec3 ray, float depth, float t) {
     vec3 light = vec3(0.0);
+    if (ray.z <= 0.0) { return light; }
     float sAmp = 0.45 + 0.85 * spindrift;
     for (int k = 0; k < 6; k++) {
-        float fk = float(k);
-        float z = fk * 2.8 + 1.8;
-        float dist = (z - eye.z) / max(0.08, ray.z);
+        float line = floor(eye.z/3.0)+float(k);
+        float fk = line-8.0*floor(line/8.0);
+        float z = fk*3.0+1.87;
+        float dist = (line*3.0+1.87-eye.z)/ray.z;
         if (dist <= 0.40 || dist >= depth) { continue; }
         vec2 p = eye.xy + ray.xy * dist;
         if (abs(p.x) > 4.6 || p.y < 0.05 || p.y > 6.2) { continue; }
@@ -68,15 +81,17 @@ vec3 iceCrystals(vec3 eye, vec3 ray, float depth, float t) {
         vec2 cell = floor(flow);
         float id = hashCell(cell);
         vec2 shift = vec2(id, hashCell(cell + vec2(7.0, 29.0)));
-        vec2 delta = fract(flow) - vec2(0.5) - (shift - vec2(0.5)) * 0.64;
+        vec2 delta = fract(flow) - vec2(0.5) - (shift - vec2(0.5)) * 0.53;
         delta += vec2(sin(t * 2.0 + id * 39.0), cos(t + id * 61.0)) * 0.08;
         float blur = 0.0044 * abs(dist - (1.8 + 12.0 * focus));
         float rad = (0.0020 + 0.0032 * id + 0.68 * blur + dist * 0.00080) / span;
         float r = dot(delta, delta) / sq(rad);
+        float cellFade = 1.0-smoothstep(0.092,0.148,length(delta));
         float glint = sq(0.45 + 0.55 * sin(2.0 * t + id * 57.0));
-        float fade = smoothstep(0.40, 1.6, dist) * smoothstep(0.0, 0.50, depth - dist);
+        float fade = smoothstep(0.40, 1.6, dist) * smoothstep(0.0, 0.50, depth - dist)*(1.0-smoothstep(13.0,16.7,dist));
+        fade *= smoothstep(0.05,0.31,p.y)*(1.0-smoothstep(5.7,6.2,p.y))*(1.0-smoothstep(4.15,4.6,abs(p.x)));
         vec3 col = mix(vec3(0.55, 0.88, 1.05), vec3(1.45, 1.75, 2.05), id) * sAmp;
-        light += col * (exp(-r) + 0.09 * exp(-0.18 * r)) * fade * glint / (1.0 + blur * 50.0);
+        light += col * (exp(-r) + 0.09 * exp(-0.18 * r)) * cellFade * fade * glint / (1.0 + blur * 50.0);
     }
     return light * motes * 1.10;
 }
@@ -94,7 +109,7 @@ vec3 sampleGlow(vec2 uv) {
 }
 
 vec4 draw(vec2 uv) {
-    ivec2 dims = textureSize(worldTex, 0);
+    ivec2 dims = ivec2(textureSize(worldTex, 0));
     ivec2 pixel = clamp(ivec2(uv * vec2(dims)), ivec2(0), dims - ivec2(1));
     vec4 scene = texelFetch(worldTex, pixel, 0);
     float t = 6.28318530718 * fract(time);
