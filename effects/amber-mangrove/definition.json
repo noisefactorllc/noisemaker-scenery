@@ -121,10 +121,10 @@
   "textures": {
     "_world": {
       "width": {
-        "scale": 0.62
+        "scale": 0.8125
       },
       "height": {
-        "scale": 0.62
+        "scale": 0.8125
       },
       "format": "rgba16f"
     },
@@ -136,13 +136,112 @@
         "scale": 0.5
       },
       "format": "rgba16f"
+    },
+    "_mirror": {
+      "width": {
+        "scale": 0.515625
+      },
+      "height": {
+        "scale": 0.2578125
+      },
+      "format": "rgba16f"
+    },
+    "_stands": {
+      "width": 72,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_tiles": {
+      "width": 1296,
+      "height": 288,
+      "format": "rgba32f"
+    },
+    "_spans": {
+      "width": 120,
+      "height": 108,
+      "format": "rgba32f"
+    },
+    "_bounds": {
+      "width": 1728,
+      "height": 4,
+      "format": "rgba32f"
+    },
+    "_branches": {
+      "width": 1728,
+      "height": 4,
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
+      "name": "branches",
+      "program": "branches",
+      "inputs": {},
+      "outputs": {
+        "color": "_branches"
+      }
+    },
+    {
+      "name": "bounds",
+      "program": "bounds",
+      "inputs": {
+        "branchTex": "_branches"
+      },
+      "outputs": {
+        "color": "_bounds"
+      }
+    },
+    {
+      "name": "spans",
+      "program": "spans",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_spans"
+      }
+    },
+    {
+      "name": "tiles",
+      "program": "tiles",
+      "inputs": {
+        "spanTex": "_spans"
+      },
+      "outputs": {
+        "color": "_tiles"
+      }
+    },
+    {
+      "name": "stands",
+      "program": "stands",
+      "inputs": {
+        "listTex": "_tiles"
+      },
+      "outputs": {
+        "color": "_stands"
+      }
+    },
+    {
+      "name": "mirror",
+      "program": "mirror",
+      "inputs": {
+        "branchTex": "_branches",
+        "listTex": "_tiles",
+        "standTex": "_stands"
+      },
+      "outputs": {
+        "color": "_mirror"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
+      "inputs": {
+        "branchTex": "_branches",
+        "listTex": "_tiles",
+        "standTex": "_stands",
+        "mirrorTex": "_mirror"
+      },
       "outputs": {
         "color": "_world"
       }

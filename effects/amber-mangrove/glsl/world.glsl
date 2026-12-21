@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 precision highp float;
-
+precision highp int;
 uniform vec2 resolution;
 uniform float time;
 uniform float travel;
@@ -14,456 +14,408 @@ uniform float canopy;
 uniform float ripples;
 uniform float mist;
 uniform float tannin;
-
+uniform highp sampler2D branchTex;
+uniform highp sampler2D listTex;
+uniform highp sampler2D standTex;
+uniform highp sampler2D mirrorTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 const float PERIOD_Z = 24.0;
-
-float sat(float x) { return clamp(x, 0.0, 1.0); }
-float sq(float x) { return x * x; }
-float wrapMod(float x, float m) { return x - m * floor(x / m); }
-
+float sat(float x) { return clamp(x,0.0,1.0); }
+float sq(float x) { return x*x; }
+float wrapMod(float x, float m) { return x-m*floor(x/m); }
 float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+    vec3 q = fract(p.xyx*0.1031);
+    q += vec3(dot(q,q.yzx+vec3(33.33)));
+    return fract((q.x+q.y)*q.z);
 }
 
+float lagoonCenterX(float z) {
+    float a = z*TAU/PERIOD_Z;
+    return 1.13*sin(a)-0.38*cos(2.0*a+0.5)+0.086*cos(3.0*a-0.71);
+}
+
+vec3 boat() {
+    float t = fract(time)*TAU;
+    float z = fract(travel)*PERIOD_Z;
+    float x = lagoonCenterX(z)+(drift-0.5)*0.86+0.065*sin(t);
+    float h = 1.24+(altitude-0.5)*0.62+0.022*cos(2.0*t);
+    return vec3(x,h,z);
+}
 float noise2(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-        u.y
-    );
+    vec2 u = f * f * (vec2(3.0) - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+               mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
-float noise2Z(vec2 p, float repY) {
+float mappedNoise(vec2 p, float period) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    float y0 = wrapMod(i.y, repY);
-    float y1 = wrapMod(i.y + 1.0, repY);
-    return mix(
-        mix(hash21(vec2(i.x, y0)), hash21(vec2(i.x + 1.0, y0)), u.x),
-        mix(hash21(vec2(i.x, y1)), hash21(vec2(i.x + 1.0, y1)), u.x),
-        u.y
-    );
+    vec2 u = f*f*(vec2(3.0)-2.0*f);
+    float y0 = wrapMod(i.y,period);
+    float y1 = wrapMod(i.y+1.0,period);
+    return mix(mix(hash21(vec2(i.x,y0)),hash21(vec2(i.x+1.0,y0)),u.x),
+               mix(hash21(vec2(i.x,y1)),hash21(vec2(i.x+1.0,y1)),u.x),u.y);
 }
 
-float fbm3Z(vec2 p, float repY) {
-    float v = 0.0;
-    float a = 0.52;
-    vec2 q = p;
-    float r = repY;
-    for (int i = 0; i < 3; i++) {
-        v += a * noise2Z(q, r);
-        q = vec2(q.x * 2.0 + 7.13, q.y * 2.0);
-        r *= 2.0;
-        a *= 0.48;
+// Intersect a tapered circular frustum and close each end with a sphere.
+// Keep the normal in world coordinates for grazing and wet-bark highlights.
+vec4 limbHit(vec3 eye, vec3 ray, vec4 a, vec4 b, float clipDepth, float limit) {
+    vec3 axis = b.xyz-a.xyz;
+    float len = max(0.001,length(axis));
+    axis /= len;
+    vec3 q = eye-a.xyz;
+    float w = dot(axis,ray);
+    float s = dot(axis,q);
+    float slope = (b.w-a.w)/len;
+    vec3 delta = q-axis*s;
+    vec3 v = ray-axis*w;
+    float r = a.w+s*slope;
+    float k = w*slope;
+    float A = dot(v,v)-k*k;
+    float B = dot(v,delta)-k*r;
+    float C = dot(delta,delta)-r*r;
+    float disc = B*B-A*C;
+    float d = limit;
+    vec3 normal = vec3(0.0);
+    if (disc>0.0 && abs(A)>1e-7) {
+        float t = (-B-sqrt(disc))/A;
+        float h = s+t*w;
+        if (h>=0.0 && h<=len && t>clipDepth && t<d) {
+            d = t;
+            normal = (delta+t*v)-axis*(slope*(r+k*t));
+        }
     }
-    return v;
-}
-
-float fbm4(vec2 p) {
-    float s = 0.0;
-    float a = 0.5;
-    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-    for (int i = 0; i < 4; i++) {
-        s += a * noise2(p);
-        p = rot * p * 2.03 + vec2(13.7, 9.3);
-        a *= 0.5;
+    float nearT = -dot(q,ray);
+    vec3 da = q+ray*nearT;
+    float da2 = a.w*a.w-dot(da,da);
+    if (da2>0.0) {
+        float t = nearT-sqrt(da2);
+        if (t>clipDepth && t<d) { d = t; normal = q+t*ray; }
     }
-    return s;
-}
-
-float sdSegment(vec3 p, vec3 a, vec3 b, float ra, float rb) {
-    vec3 pa = p - a;
-    vec3 ba = b - a;
-    float h = sat(dot(pa, ba) / max(1e-5, dot(ba, ba)));
-    return length(pa - ba * h) - mix(ra, rb, h);
-}
-
-// Winding mangrove lagoon centerline periodic over PERIOD_Z
-float lagoonCenterX(float pzLin) {
-    float a = pzLin * (TAU / PERIOD_Z);
-    return 0.82 * sin(a) - 0.30 * cos(2.0 * a + 0.5);
-}
-
-// Lacy sunlit mangrove canopy sky with warm golden-cream morning sky break (natural forest greens)
-vec3 evalMangroveSky(vec3 rd, vec3 sunDir, float t) {
-    float sb = 0.52 + 0.65 * sat(sunbeams);
-    float cBoost = 0.55 + 0.85 * sat(canopy);
-    float sunDot = sat(dot(rd, sunDir));
-
-    vec3 skyCool = vec3(0.32, 0.40, 0.42);
-    vec3 skyGold = vec3(0.84, 0.72, 0.46) * sb;
-    vec3 tunnelGlow = mix(skyCool, skyGold, pow(max(1e-4, sunDot), 1.35));
-    tunnelGlow += vec3(0.68, 0.52, 0.24) * pow(max(1e-4, sunDot), 20.0) * sb * 0.28;
-
-    // Isotropic multi-scale lacy mangrove leaf clusters avoiding low-angle radial streaking
-    vec2 cuv = rd.xz / (sat(rd.y) * 0.72 + 0.34);
-    float sway = 0.045 * sin(t + cuv.x * 0.7);
-    float bough = fbm4(cuv * 2.4 + vec2(sway, 0.0));
-    vec2 rotUV = vec2(cuv.x * 0.80 - cuv.y * 0.60, cuv.x * 0.60 + cuv.y * 0.80);
-    float leafA = noise2(cuv * 15.0 + vec2(bough * 2.0, -bough * 1.6));
-    float leafB = noise2(rotUV * 31.0 - vec2(leafA * 1.5, bough * 2.1));
-    float leafC = noise2(cuv * 54.0 + vec2(leafB * 1.8, -leafA * 1.4));
-    float foliageTex = sat(leafA * 0.46 + leafB * 0.36 + leafC * 0.18);
-
-    float archOpening = exp(-sq(rd.x * 4.0)) * smoothstep(-0.02, 0.36, rd.y);
-    float sideWall = smoothstep(0.03, 0.30, abs(rd.x) + (bough - 0.5) * 0.30);
-    float lacySprays = smoothstep(0.28, 0.58, foliageTex * 0.72 + bough * 0.42);
-    float leafMask = sat((sideWall * 0.92 + lacySprays * 0.90) * (1.0 - archOpening * 0.48));
-
-    vec3 deepLeaf = vec3(0.011, 0.028, 0.009) * cBoost;
-    vec3 midLeaf = vec3(0.068, 0.138, 0.024) * cBoost;
-    vec3 backlitGold = vec3(0.42, 0.46, 0.12) * cBoost * sb;
-    vec3 canopyCol = mix(deepLeaf, midLeaf, sat(foliageTex * 0.72 + 0.18));
-    canopyCol = mix(canopyCol, backlitGold, sat(pow(max(1e-4, sunDot), 1.55) * (0.28 + 0.72 * smoothstep(0.35, 0.82, foliageTex)) + archOpening * 0.38));
-    vec3 skyOut = mix(tunnelGlow, canopyCol, leafMask * 0.94);
-    float lowMist = 1.0 - smoothstep(0.01, 0.16, rd.y);
-    vec3 horFog = mix(vec3(0.075, 0.088, 0.042), vec3(0.58, 0.46, 0.24) * (0.50 + 0.54 * sb), pow(max(1e-4, sunDot), 1.45) * 0.72);
-    return mix(skyOut, horFog, lowMist * 0.88);
-}
-
-// Gnarled arching mangrove prop-root basketry, leaning trunks, twisted boughs and recessed dark bank
-// matId: 1 = weathered gnarled mangrove bark and prop roots, 2 = recessed mangrove foliage wall
-vec2 mapMangrove(vec3 p, float zScroll, bool isRefl) {
-    float pzLin = p.z + zScroll;
-    float a = pzLin * (TAU / PERIOD_Z);
-    float cx = lagoonCenterX(pzLin);
-    float dx = p.x - cx;
-    float ax = abs(dx);
-    float side = (dx >= 0.0) ? 1.0 : -1.0;
-
-    float bayStep = 4.0;
-    float bIdx = floor(pzLin / bayStep);
-    float bMod = wrapMod(bIdx, 6.0);
-    float bz = wrapMod(pzLin, bayStep) - 0.5 * bayStep;
-    float h1 = hash21(vec2(bMod * 7.0 + side * 3.0, 11.0));
-    float h2 = hash21(vec2(bMod * 13.0 - side * 5.0, 23.0));
-
-    // Soft undulating mossy mangrove bank behind the tangled prop-root arches
-    float bankWave = 0.24 * sin(a * 4.0 + p.y * 1.4 + side * 2.1) + 0.14 * cos(a * 7.0 - p.y * 2.2);
-    float bankR = 3.92 + 0.34 * sin(a * 3.0 + side * 1.2) + 0.20 * cos(a * 6.0 - p.y * 1.4) + bankWave;
-    float dBank = (bankR - ax) * 0.96;
-
-    // Monotonic sky-gap opening + inward-only foliage scalloping (guarded by height bound to avoid lower-half noise cost)
-    float dCanopy = 1.90 - p.y;
-    if (p.y > 1.35) {
-        float leafCarve = noise2Z(vec2(ax * 2.4 + 0.4 * sin(p.y * 2.2), pzLin * 2.0), 48.0) * 0.44;
-        float leafPocket = isRefl ? 0.14 : noise2Z(vec2(p.y * 3.1 - 0.5 * cos(ax * 2.6), pzLin * 3.0), 72.0) * 0.28;
-        float inwardCarve = max(0.0, leafCarve + leafPocket - 0.24);
-        float skyRim = 0.96 + 0.34 * sin(a * 3.0 + side * 1.45) + 0.22 * sin(a * 5.0 - side * 0.8)
-                     + 0.14 * cos(a * 7.0 + p.y * 0.55 + side * 2.1);
-        float skyGap = skyRim - ax;
-        float clumpWave = 0.28 * sin(a * 5.0 + dx * 1.7) + 0.18 * cos(a * 9.0 - p.y * 2.1);
-        float tunnelR = 2.95 + 0.24 * sin(a * 3.0 + side * 0.7) + clumpWave * 0.45;
-        float vaultDist = length(vec2(dx * 0.76, (p.y - 1.32) * 0.90));
-        dCanopy = max(tunnelR - vaultDist + inwardCarve * 0.72, 2.06 - p.y + clumpWave * 0.32 + inwardCarve * 0.52);
-        dCanopy = max(dCanopy, skyGap + inwardCarve * 0.35);
+    vec3 db = da-axis*len+ray*(w*len);
+    float db2 = b.w*b.w-dot(db,db);
+    if (db2>0.0) {
+        float t = nearT+w*len-sqrt(db2);
+        if (t>clipDepth && t<d) { d = t; normal = q-axis*len+t*ray; }
     }
+    return vec4(normal,d);
+}
 
-    // Gnarled leaning main mangrove trunk grounded deep into the lagoon floor with tapering boughs tucked into foliage
-    vec3 pLoc = vec3(ax, p.y, bz);
-    float bendX = 0.24 * sin(p.y * 1.15 + bMod * 1.7);
-    float bendZ = 0.18 * cos(p.y * 0.95 - bMod * 2.1);
-    vec3 pGnarl = pLoc + vec3(bendX, 0.0, bendZ);
-    float trunkBaseX = 3.22 + 0.34 * (h1 - 0.5);
-    float trunkZ = (h2 - 0.5) * 0.92;
-    float leanIn = 1.32 + 0.34 * h1;
-    vec3 tA = vec3(trunkBaseX, 1.12, trunkZ);
-    vec3 tB = vec3(trunkBaseX - leanIn, 5.85, trunkZ + 0.32 * (h1 - 0.5));
-    float dTrunk = sdSegment(pGnarl, tA, tB, 0.195, 0.105);
-    float dStem = sdSegment(pGnarl, vec3(trunkBaseX + 0.18, -0.72, trunkZ), tA, 0.155, 0.185);
-    float dWood = min(dTrunk, dStem);
-    if (p.y > 1.95) {
-        vec3 boughA = mix(tA, tB, 0.36);
-        vec3 boughMid = vec3(1.78 + 0.24 * h1, 3.40 + 0.22 * h2, clamp(trunkZ + 0.32 * (h1 - 0.5), -1.45, 1.45));
-        vec3 boughB = vec3(1.22 + 0.24 * h2, 4.38 + 0.26 * h1, clamp(trunkZ + 0.64 * (h1 - 0.5), -1.52, 1.52));
-        vec3 boughFork = vec3(1.38 + 0.26 * h1, 4.92 + 0.22 * h2, clamp(trunkZ - 0.50 * (h2 - 0.45), -1.52, 1.52));
-        dWood = min(dWood, sdSegment(pGnarl, boughA, boughMid, 0.114, 0.068));
-        dWood = min(dWood, sdSegment(pGnarl, boughMid, boughB, 0.066, 0.016));
-        if (!isRefl) {
-            dWood = min(dWood, sdSegment(pGnarl, boughMid, boughFork, 0.058, 0.015));
-            vec3 upperA = mix(tA, tB, 0.64);
-            vec3 upperB = vec3(1.26 + 0.28 * h1, 5.38 + 0.22 * h2, clamp(trunkZ - 0.36 * (h1 - 0.5), -1.52, 1.52));
-            dWood = min(dWood, sdSegment(pGnarl, upperA, upperB, 0.062, 0.016));
-            // Asymmetric overarching sky-bridge boughs breaking the central bright canopy gap on alternating bays
-            if (p.y > 3.15 && fract(bMod * 0.5 + (side > 0.0 ? 0.25 : 0.75)) > 0.45) {
-                vec3 spanA = vec3(1.52 + 0.22 * h1, 3.65 + 0.35 * h2, clamp(trunkZ + 0.24 * (h2 - 0.5), -1.48, 1.48));
-                vec3 spanMid = vec3(0.52 + 0.28 * h2, 4.55 + 0.32 * h1, clamp(trunkZ - 0.30 * (h1 - 0.5), -1.48, 1.48));
-                vec3 spanTip = vec3(-0.22 + 0.36 * h1, 4.92 + 0.26 * h2, clamp(trunkZ - 0.55 * (h2 - 0.5), -1.52, 1.52));
-                dWood = min(dWood, sdSegment(pGnarl, spanA, spanMid, 0.064, 0.036));
-                dWood = min(dWood, sdSegment(pGnarl, spanMid, spanTip, 0.035, 0.014));
+vec4 rootTunnel(vec3 eye, vec3 ray, float limit, int layer) {
+    // A reflected ray only sees geometry above the water plane.
+    float clipDepth = 0.025;
+    if (layer==1) { clipDepth = -eye.y/max(0.0001,ray.y); }
+    vec2 uv = ray.xy/max(ray.z,0.001)*vec2(0.3125,0.45)+vec2(0.5);
+    ivec2 tile = ivec2(clamp(uv,vec2(0.0),vec2(0.99999))*vec2(72.0,48.0));
+    vec4 closest = vec4(0.0,0.0,0.0,limit);
+    vec4 jump = texelFetch(standTex,tile+ivec2(0,48*layer),0);
+    for (int block = 0; block<3; block++) {
+        uint activeSet = uint(jump[block]);
+        for (int j = 0; j<18; j++) {
+            if (activeSet==0u) { break; }
+            uint lowest = activeSet & (~activeSet+1u);
+            int col = int(floatBitsToUint(float(lowest)) >> 23u)-127;
+            activeSet = activeSet & (activeSet-1u);
+            int groupId = block*18+col;
+            // Include the two rear stands, cell phase and full root reach.
+            if (float(groupId/3)*2.0-10.0>closest.w*ray.z) { return closest; }
+            vec4 bits = texelFetch(listTex,tile+ivec2(col*72,(block+3*layer)*48),0);
+            uint left = uint(bits.x) | (uint(bits.y)<<16u);
+            uint right = uint(bits.z) | (uint(bits.w)<<16u);
+            for (int i = 0; i<64; i++) {
+                uint mask = left;
+                int offset = 0;
+                if (left==0u) { mask = right; offset = 32; }
+                if (mask==0u) { break; }
+                uint lowBit = mask & (~mask+1u);
+                int index = int(floatBitsToUint(float(lowBit)) >> 23u)-127;
+                if (offset==0) { left = left & (left-1u); }
+                else { right = right & (right-1u); }
+                int id = (groupId%27)*64+offset+index;
+                int row = 2*(groupId/27);
+                vec4 a = texelFetch(branchTex,ivec2(id,row),0);
+                vec4 b = texelFetch(branchTex,ivec2(id,row+1),0);
+                vec4 hit = limbHit(eye,ray,a,b,clipDepth,closest.w);
+                if (hit.w<closest.w) { closest = hit; }
             }
         }
     }
-
-    // Secondary upright leaning outer trunk plunging cleanly into the water
-    if (ax > 2.45) {
-        float dTrunk2 = sdSegment(pGnarl, vec3(trunkBaseX + 0.65, -0.72, clamp(trunkZ - 0.90, -1.55, 1.55)), vec3(trunkBaseX + 0.12, 5.85, clamp(trunkZ - 0.68, -1.55, 1.55)), 0.165, 0.095);
-        dWood = min(dWood, dTrunk2);
-    }
-
-    // Tangled woven basketry of arching mangrove prop roots + fine twining lower rootlets
-    if (ax > 1.24 && ax < 4.25 && p.y < 2.15 && p.y > -0.60) {
-        for (int r = 0; r < 6; r++) {
-            float fr = float(r);
-            float rh = hash21(vec2(bMod * 11.0 + fr * 5.3, side * 17.0 + 3.0));
-            float zOff = (fr - 2.5) * 0.48 + (rh - 0.5) * 0.24;
-            float footZ = clamp(trunkZ + zOff, -1.66, 1.66);
-            float topY = 1.12 + 0.64 * rh;
-            float topFrac = sat((topY - 1.12) / (5.85 - 1.12));
-            float topTrunkX = mix(trunkBaseX, trunkBaseX - leanIn, topFrac) - 0.24 * sin(topY * 1.15 + bMod * 1.7);
-            float topTrunkZ = clamp(mix(trunkZ, trunkZ + 0.32 * (h1 - 0.5), topFrac) - 0.18 * cos(topY * 0.95 - bMod * 2.1), -1.60, 1.60);
-            float footX = 1.92 + 0.96 * fract(rh * 4.3 + fr * 0.27);
-            float u = sat((topY - p.y) / max(0.25, topY + 0.55));
-            float uSafe = max(1e-4, u);
-            float uCurveX = sqrt(uSafe);
-            float uCurveZ = uSafe * (1.32 - 0.32 * uSafe);
-            float archX = mix(topTrunkX, footX, uCurveX) + 0.08 * sin(u * PI * 2.0 + fr * 1.4);
-            float archZ = clamp(mix(topTrunkZ, footZ, uCurveZ) + 0.05 * cos(u * PI * 2.0 + rh * 5.0), -1.72, 1.72);
-            float rRad = mix(0.054, 0.032, u);
-            float dRoot = length(vec2(ax - archX, bz - archZ)) - rRad;
-            dRoot = max(dRoot, max(p.y - topY, -0.72 - p.y));
-            dWood = min(dWood, dRoot);
-
-            // Fine twining secondary aerial rootlets splitting from the lower half of alternating prop roots
-            if (!isRefl && r < 3 && p.y < 1.18) {
-                float splitY = 0.58 + 0.44 * fract(rh * 7.1 + 0.2);
-                float uSplit = sat((topY - splitY) / max(0.25, topY + 0.55));
-                float sx = mix(topTrunkX, footX, sqrt(max(1e-4, uSplit))) + 0.08 * sin(uSplit * PI * 2.0 + fr * 1.4);
-                float sz = clamp(mix(topTrunkZ, footZ, uSplit * (1.32 - 0.32 * uSplit)) + 0.05 * cos(uSplit * PI * 2.0 + rh * 5.0), -1.68, 1.68);
-                float subU = sat((splitY - p.y) / max(0.22, splitY + 0.52));
-                float subFootX = max(1.56, footX - 0.36 - 0.22 * fract(rh * 5.7));
-                float subFootZ = clamp(footZ + (fract(rh * 9.3) - 0.5) * 0.62, -1.72, 1.72);
-                float subX = mix(sx, subFootX, sqrt(max(1e-4, subU))) + 0.045 * sin(subU * PI * 2.6 + fr * 2.3);
-                float subZ = clamp(mix(sz, subFootZ, subU) + 0.045 * cos(subU * PI * 2.2 - rh * 6.0), -1.74, 1.74);
-                float dSub = length(vec2(ax - subX, bz - subZ)) - mix(0.029, 0.017, subU);
-                dSub = max(dSub, max(p.y - splitY, -0.72 - p.y));
-                dWood = min(dWood, dSub);
-            }
-        }
-    }
-
-    float dFoliage = min(dBank, dCanopy);
-    if (dWood < dFoliage) { return vec2(dWood, 1.0); }
-    return vec2(dFoliage, 2.0);
+    return closest;
 }
 
-// Weathered gnarly mangrove bark with dark tide-line staining and lacy dappled mangrove foliage
-vec3 shadeMangroveSurface(vec3 p, vec3 n, float matId, vec3 ray, float zScroll, vec3 sunDir, bool isRefl) {
-    float pzLin = p.z + zScroll;
-    float sb = 0.52 + 0.65 * sat(sunbeams);
-    float cBoost = 0.55 + 0.85 * sat(canopy);
-    float tex = isRefl ? noise2Z(vec2(p.y * 3.0, pzLin * 2.0), 48.0) : fbm3Z(vec2((p.x + p.y) * 3.2, pzLin * 2.0), 48.0);
-
-    if (matId < 1.5) {
-        // Deep longitudinal bark flutes, weathered lenticel ridges, pale moss-lichen flecks, and glossy wet tide collar
-        float grain = noise2Z(vec2(p.y * 9.5 + p.x * 6.5, pzLin * 5.0), 120.0);
-        float ridge = noise2Z(vec2(p.y * 26.0 + p.x * 20.0, pzLin * 12.0), 288.0);
-        float flutePh = (p.x * 26.0 + pzLin * (TAU * 5.0 / PERIOD_Z)) + grain * 4.6 + sin(p.y * 3.8) * 0.65;
-        float flute = 0.5 + 0.5 * sin(flutePh);
-        float fluteSharp = smoothstep(0.16, 0.78, flute);
-        float fluteSlope = cos(flutePh);
-        float barkTone = sat(tex * 0.38 + grain * 0.28 + ridge * 0.16 + fluteSharp * 0.24);
-        vec3 bark = mix(vec3(0.026, 0.019, 0.012), vec3(0.185, 0.132, 0.084), barkTone);
-        bark *= mix(0.58, 1.08, fluteSharp);
-        float wetLine = 1.0 - smoothstep(0.0, 0.52, p.y);
-        bark *= mix(1.0, 0.30, wetLine);
-        float lichen = smoothstep(0.64, 0.85, grain) * smoothstep(0.85, 3.0, p.y);
-        bark = mix(bark, vec3(0.11, 0.15, 0.08), lichen * 0.44);
-
-        vec3 nb = normalize(n + vec3(fluteSlope * 0.36 + (grain - 0.5) * 0.22, (ridge - 0.5) * 0.16, fluteSlope * 0.32 + (tex - 0.5) * 0.20));
-        float ndl = sat(dot(nb, sunDir));
-        float rim = pow(max(1e-4, 1.0 - sat(dot(nb, -ray))), 2.8) * smoothstep(-0.1, 0.8, dot(ray, sunDir) + 0.35);
-        vec3 hVec = normalize(sunDir - ray);
-        float wetSpec = pow(max(1e-4, sat(dot(nb, hVec))), 34.0) * wetLine * 0.42 * sb;
-        vec3 amb = mix(vec3(0.048, 0.072, 0.032), vec3(0.155, 0.205, 0.088), sat(nb.y * 0.5 + 0.5)) * mix(0.72, 1.0, fluteSharp);
-        vec3 sunLit = vec3(1.50, 1.24, 0.68) * ndl * sb * (0.32 + 0.68 * smoothstep(0.2, 3.6, p.y));
-        return bark * (amb + sunLit) + vec3(0.78, 0.64, 0.28) * (rim * 0.24 * sb + wetSpec);
-    }
-
-    // Crisp non-streaked isotropic mangrove leaf clusters with dark inner shadow pockets and glowing sunlit tips
-    float leafA = isRefl ? tex : noise2Z(vec2(p.x * 8.5 + 1.8 * sin(p.y * 3.4), pzLin * 6.0), 144.0);
-    float leafB = isRefl ? 0.5 : noise2Z(vec2(p.y * 14.0 - 2.2 * cos(p.x * 4.5), pzLin * 11.0), 264.0);
-    float leafMicro = isRefl ? 0.5 : noise2Z(vec2(p.x * 23.0 + p.y * 9.0, pzLin * 16.0), 384.0);
-    float leafCluster = sat(tex * 0.32 + leafA * 0.34 + leafB * 0.22 + leafMicro * 0.12);
-    float shadowPocket = smoothstep(0.22, 0.68, leafCluster);
-
-    vec3 deepShadow = vec3(0.008, 0.022, 0.007) * cBoost;
-    vec3 forestLeaf = vec3(0.056, 0.132, 0.022) * cBoost;
-    vec3 sunlitGold = vec3(0.38, 0.44, 0.10) * cBoost * sb;
-
-    float heightSun = smoothstep(0.6, 4.2, p.y);
-    vec3 albedo = mix(deepShadow, forestLeaf, shadowPocket);
-    albedo = mix(albedo, sunlitGold, sat(heightSun * smoothstep(0.50, 0.82, leafA * 0.45 + leafB * 0.35 + leafMicro * 0.20) * (0.38 + 0.62 * sat(dot(n, sunDir) * 0.5 + 0.5))));
-    vec3 amb = vec3(0.09, 0.13, 0.055) * (0.38 + 0.62 * heightSun);
-    vec3 sunLit = vec3(1.38, 1.16, 0.62) * (0.20 + 0.80 * sat(dot(n, sunDir))) * heightSun * sb;
-    float leafBacklit = pow(max(1e-4, sat(dot(ray, sunDir) * 0.5 + 0.5)), 2.2) * heightSun * smoothstep(0.45, 0.84, leafB * 0.6 + leafMicro * 0.4) * sb;
-    return albedo * (amb + sunLit) + vec3(0.46, 0.50, 0.12) * leafBacklit * 0.26;
+// Lenticels soften with distance and a band of moss follows the tide mark.
+vec3 bark(vec3 p, vec3 n, vec3 d, float depth, float t) {
+    float y = p.y;
+    float mottle = mappedNoise(vec2(p.x * 3.8 + p.y * 0.65, p.z * 3.5 + p.y * 0.45), 84.0);
+    float grain = mappedNoise(vec2(p.x * 11.5 + mottle * 1.6, p.z * 11.0 + p.y * 4.2), 264.0);
+    float lenticel = mappedNoise(vec2(p.x * 26.0 + p.y * 14.0, p.z * 24.0 - p.y * 9.0), 576.0);
+    float footprint = smoothstep(6.5, 17.0, depth);
+    lenticel = mix(lenticel, 0.5, 0.80 * footprint);
+    float fissure = smoothstep(0.04, 0.24, abs(grain - 0.52));
+    float dry = smoothstep(0.08, 0.56, y + 0.22 * (mottle - 0.5));
+    float canopyShade = mappedNoise(vec2(p.x * 1.65 - 0.45 * y + 0.12 * cos(t), p.z * (32.0/PERIOD_Z) - 0.22 * y), 32.0);
+    float sun = smoothstep(0.30, 0.72, canopyShade + 0.22 * (mottle - 0.50));
+    vec3 light = normalize(vec3(0.35, 0.56, 0.63));
+    vec3 perturbed = normalize(n + vec3(grain - 0.5, (lenticel - 0.5) * 0.65, mottle - 0.5) * (0.28 + 0.14 * mottle));
+    float lambert = sat(dot(perturbed, light));
+    float rim = pow(1.0 - sat(dot(-d, perturbed)), 2.8);
+    float moist = pow(sat(dot(reflect(d, perturbed), light)), 22.0);
+    vec3 darkBark = vec3(0.068, 0.048, 0.034);
+    vec3 warmBark = vec3(0.245, 0.178, 0.122);
+    vec3 lichenGrey = vec3(0.311, 0.318, 0.294);
+    vec3 wood = mix(darkBark, warmBark, sat(0.45 * mottle + 0.35 * grain + 0.20 * lenticel));
+    vec3 shell = mix(wood, lichenGrey, smoothstep(0.56, 0.79, mottle * 0.65 + lenticel * 0.35) * dry);
+    float mossBand = smoothstep(0.16, 0.52, y) * (1.0 - smoothstep(0.62, 1.45, y)) * smoothstep(0.56, 0.84, grain);
+    shell = mix(shell, vec3(0.062, 0.088, 0.032), mossBand * 0.45);
+    vec3 base = shell * (0.68 + 0.32 * fissure) * (0.22 + 0.78 * dry);
+    vec3 indirect = vec3(0.128, 0.152, 0.177) * (0.52 + 0.48 * perturbed.y);
+    vec3 key = vec3(1.14, 0.96, 0.794) * (0.14 + 1.18 * sun * sunbeams) * (lambert * 0.78 + 0.68 * rim);
+    vec3 sideFill = vec3(0.185, 0.155, 0.115) * sat(dot(perturbed, normalize(vec3(lagoonCenterX(p.z) - p.x, 1.6, 1.6)))) * dry;
+    vec3 wet = vec3(0.92, 0.72, 0.48) * (sun + 0.14) * (0.015 * rim + moist * (0.125 - 0.105 * dry));
+    float caustic = sq(sat(0.65 - 0.5 * cos(9.0 * y + 1.45 * sin(3.6 * p.x + t) + 0.65 * mottle)));
+    float bounce = smoothstep(0.32, 0.90, mottle + 0.38 * lenticel) * caustic;
+    vec3 waterFill = vec3(0.125, 0.072, 0.018) * bounce * sat(1.30 - y) * sat(0.42 - perturbed.y);
+    float cavity = smoothstep(0.02, 0.68, y) * 0.46 + 0.54;
+    vec3 glint = vec3(0.061,0.082,0.099) * dry * rim * (0.2 + 0.8 * fissure);
+    return glint + base * (indirect + key + sideFill) * cavity + wet + waterFill;
 }
 
-vec3 traceMangroveWorld(vec3 eye, vec3 ray, float maxT, float zScroll, float t, vec3 sunDir, bool isRefl, out float hitDist) {
-    hitDist = maxT;
-    float tm = isRefl ? 0.14 : 0.08;
-    int maxSteps = isRefl ? 16 : 38;
-    bool hitSolid = false;
-    vec3 hp = eye;
-    float matId = 2.0;
-
-    for (int i = 0; i < 44; i++) {
-        if (i >= maxSteps || tm >= maxT) { break; }
-        vec3 p = eye + ray * tm;
-        if (p.y > 5.8 && ray.y > 0.0) { break; }
-        vec2 res = mapMangrove(p, zScroll, isRefl);
-        if (res.x < 0.011 + 0.0014 * tm) {
-            hitDist = tm;
-            hp = p;
-            matId = res.y;
-            hitSolid = true;
-            break;
-        }
-        tm += max(0.024, res.x * 0.78);
+// Integrate backlit leaves across the dome and denser bank vegetation.
+vec3 crown(vec3 eye, vec3 ray, float extent, vec3 bg, float t) {
+    float v = length(vec2(0.54 * ray.x, max(0.0, ray.y)));
+    float A = max(0.00001, v * v);
+    float B = ray.y * eye.y + 0.54 * 0.54 * eye.x * ray.x;
+    float C = eye.y * eye.y + sq(0.54 * eye.x);
+    if (v * extent + sqrt(C) < 2.50) { return bg; }
+    vec3 sun = normalize(vec3(0.285, 0.42, 0.88));
+    float halo = pow(sat(dot(sun, ray)), 12.0);
+    vec3 col = vec3(0.0);
+    float through = 1.0;
+    for (int i = 0; i < 11; i++) {
+        float h = float(i) * 0.46 + 2.66;
+        float path = (sqrt(max(0.001, B * B - A * (C - h * h))) - B) / A;
+        if (path >= extent || through < 0.020) { break; }
+        vec3 p = eye + ray * path;
+        float x = p.x - lagoonCenterX(p.z);
+        float u = h * atan(0.54 * p.x, p.y + 0.0001);
+        float air = 1.0 - smoothstep(9.0, 24.5, path);
+        float warp = mappedNoise(vec2(u * 0.42 + h * 0.37, p.z * (8.0/PERIOD_Z) + h * 0.29), 8.0);
+        float a = mappedNoise(vec2(u * 0.56 + 0.48 * warp + 0.25 * h, p.z * (10.0/PERIOD_Z) + 0.35 * h), 10.0);
+        if (i==0 && a+0.52*warp<0.88) { continue; }
+        float b = mappedNoise(vec2(1.42 * u + 1.05 * h, (38.0/PERIOD_Z) * p.z + 0.65 * warp), 38.0);
+        float c = mappedNoise(vec2(u * 4.85 + h * 5.7, p.z * (118.0/PERIOD_Z)), 118.0);
+        float flankWall = smoothstep(1.35, 3.85, abs(x)) * smoothstep(0.65, 3.2, p.y);
+        float density = 0.42 * a + 0.33 * b + 0.25 * c + 0.14 * canopy + 0.14 * flankWall;
+        float edge = 0.785 - 0.115 * flankWall - 0.115 * smoothstep(4.1, 7.6, h);
+        edge += (1.0-smoothstep(2.86,4.64,h)) * (0.215-0.34*warp);
+        if (density < edge - 0.15) { continue; }
+        vec2 q = vec2(u * 9.8 + h * 3.4 + 0.20 * sin(t + h + 2.8 * u), p.z * (268.0/PERIOD_Z) + 1.25 * h);
+        float leaf = mappedNoise(q, 268.0);
+        float vein = mix(mappedNoise((590.0/268.0)*q, 590.0), 0.50, smoothstep(8.5, 18.5, path));
+        float clump = smoothstep(edge - 0.042, edge + 0.028, density + 0.44 * (leaf - 0.50) + 0.24 * (vein - 0.50));
+        float sunPass = sat(0.28 + 0.72 * (c - 0.46) + 0.52 * (vein - 0.42) + 0.36 * halo + 0.32 * (a - 0.48));
+        vec3 deepGreen = vec3(0.008, 0.018, 0.006);
+        vec3 midGreen = vec3(0.068, 0.128, 0.024);
+        vec3 goldenLeaf = vec3(0.341, 0.393, 0.079);
+        vec3 lit = mix(deepGreen, midGreen, sat(sunPass * 1.15));
+        lit *= 0.36 + 0.64 * smoothstep(0.18, 0.80, a);
+        float backlit = smoothstep(0.56, 0.90, leaf * 0.48 + vein * 0.52) * (0.55 + 1.35 * halo + 0.45 * sunbeams);
+        lit += goldenLeaf * backlit * (1.0 - 0.45 * flankWall);
+        lit = mix(vec3(0.115, 0.118, 0.058) * (0.70 + 0.45 * sunbeams), lit, air);
+        clump *= smoothstep(0.0, 0.42, extent - path);
+        col += lit * through * clump;
+        through *= 1.0 - clump;
     }
-
-    vec3 col = evalMangroveSky(ray, sunDir, t);
-    if (hitSolid) {
-        float e = isRefl ? 0.032 : 0.018;
-        float d0 = mapMangrove(hp, zScroll, isRefl).x;
-        vec3 n = normalize(vec3(
-            mapMangrove(hp + vec3(e, 0.0, 0.0), zScroll, isRefl).x - d0,
-            mapMangrove(hp + vec3(0.0, e, 0.0), zScroll, isRefl).x - d0,
-            mapMangrove(hp + vec3(0.0, 0.0, e), zScroll, isRefl).x - d0
-        ) + vec3(1e-6));
-        col = shadeMangroveSurface(hp, n, matId, ray, zScroll, sunDir, isRefl);
-    }
-    return col;
+    return col + bg * through;
 }
 
-// Glassy mirror-dark tannin-amber lagoon reflecting the arched root tunnel and sunlit canopy
-vec3 shadeLagoonWater(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
-    float pzLin = p.z + zScroll;
-    float ripAmp = 0.014 + 0.042 * sat(ripples);
-    float tanRich = sat(tannin);
-    float sb = 0.52 + 0.65 * sat(sunbeams);
-
-    float ax = abs(p.x - lagoonCenterX(pzLin));
-    float rootZone = smoothstep(1.25, 2.45, ax);
-    float rootWake = rootZone * sin(ax * 14.0 - t * 2.0 + sin(pzLin * (TAU / 4.0)) * 2.2) * 0.55;
-    float rootCap = rootZone * (noise2Z(vec2(p.x * 16.5 - 0.28 * sin(t), pzLin * 16.0), 384.0) - 0.5) * 0.72;
-    float w1 = sin(pzLin * (TAU / 3.0) - t * 2.0 + sin(p.x * 2.2) * 1.35) * 0.52;
-    float wCross = sin(p.x * 3.8 + pzLin * (TAU / 4.0) + t) * 0.40;
-    float w2 = noise2Z(vec2(p.x * 2.8 + 0.22 * cos(t), pzLin * 5.0), 120.0) - 0.5;
-    float w3 = noise2Z(vec2(p.x * 7.5 - 0.25 * sin(t), pzLin * 11.0), 264.0) - 0.5;
-    float ripBreak = 1.0 + 0.62 * rootZone;
-    vec3 wn = normalize(vec3((wCross * 0.35 + w2 * 0.60 + w3 * 0.55 + rootWake * 0.48 + rootCap * 0.52) * ripAmp * 1.05 * ripBreak, 1.0, (w1 * 0.55 + w2 * 0.68 + w3 * 0.55 + rootWake * 0.38 + rootCap * 0.48) * ripAmp * 1.75 * ripBreak));
-
-    vec3 bounce = reflect(ray, wn);
-    bounce.y = max(0.015, bounce.y);
-    bounce = normalize(bounce);
-
-    float rDist;
-    vec3 reflCol = traceMangroveWorld(p + vec3(0.0, 0.02, 0.0), bounce, 28.0, zScroll, t, sunDir, true, rDist);
-    float rFog = 1.0 - exp(-max(0.0, min(rDist, 28.0) - 2.2) * (0.036 + 0.044 * sat(mist)));
-    float rFar = smoothstep(11.5, 22.0, min(rDist, 28.0)) * (1.0 - smoothstep(0.14, 0.38, bounce.y));
-    vec3 rFogCol = mix(vec3(0.075, 0.088, 0.042), vec3(0.58, 0.46, 0.24) * (0.50 + 0.54 * sat(sunbeams)), pow(max(1e-4, sat(dot(bounce, sunDir))), 1.45) * 0.72);
-    reflCol = mix(reflCol, rFogCol, sat(max(rFog * 0.78, rFar)));
-
-    vec3 tanninDeep = mix(vec3(0.010, 0.008, 0.005), vec3(0.044, 0.024, 0.007), tanRich);
-    float fres = mix(0.10, 0.78, pow(max(1e-4, 1.0 - sat(dot(wn, -ray))), 3.0));
-    vec3 col = mix(tanninDeep, reflCol * vec3(0.74, 0.58, 0.36), fres);
-
-    vec2 leafCell = vec2(floor(p.x * 2.2), wrapMod(floor(pzLin * 2.0), 48.0));
-    float lh = hash21(leafCell + vec2(31.0, 17.0));
-    if (lh > 0.86) {
-        vec2 lf = vec2(fract(p.x * 2.2), fract(pzLin * 2.0)) - vec2(0.5);
-        vec2 j = (vec2(hash21(leafCell + 3.0), hash21(leafCell + 9.0)) - 0.5) * 0.55;
-        vec2 ld = lf - j;
-        float leafSpot = 1.0 - smoothstep(0.03, 0.065, length(vec2(ld.x * 1.8, ld.y * 0.9)));
-        col = mix(col, vec3(0.28, 0.21, 0.045) * sb, leafSpot * 0.85);
-    }
-
-    float glint = pow(max(1e-4, sat(dot(bounce, sunDir))), 84.0) * 0.78 * sb;
-    col += vec3(1.00, 0.84, 0.46) * glint;
-    return col;
+vec3 endStand(vec3 eye, vec3 dir, float distanceZ) {
+    // An irregular stand on the outside of the bend, behind the near trees.
+    vec3 p = eye+dir*(distanceZ/max(0.56,dir.z));
+    float x = p.x-lagoonCenterX(p.z);
+    float y = p.y-0.91;
+    float twist = p.z*TAU/24.0;
+    float tilt = sin(twist);
+    float a = mappedNoise(vec2(1.37*x+0.76*y,p.z*0.375+1.63*y),9.0);
+    float b = mappedNoise(vec2(x*4.9+1.81*y,p.z*0.5+5.73*y),12.0);
+    float c = mappedNoise(vec2(x*18.6-4.83*y,p.z+16.80*y),24.0);
+    float d = mappedNoise(vec2(x*34.8+4.68*y,p.z*2.5+37.0*y),60.0);
+    float height = y+0.39*abs(x)+0.9*a;
+    float light = smoothstep(0.18,0.93,a*0.65+0.31*b+0.19*c);
+    vec3 floorCol = vec3(0.051,0.031,0.024)*(0.14+0.88*b+0.67*c);
+    vec3 distant = mix(vec3(0.009,0.025,0.024),vec3(0.119,0.160,0.032),light);
+    vec3 shade = mix(floorCol,distant,smoothstep(-0.25,1.81,height));
+    shade *= (0.17+c*0.96+d*0.81);
+    float sapling = x*1.03-0.11*y+0.11*sin(1.47*y+1.19*x+tilt)+0.27*tilt;
+    float stem = abs(fract(sapling)-0.5);
+    float small = 1.0-smoothstep(0.025,0.066,stem);
+    shade *= 1.0-small*(0.76-0.23*c);
+    float sky = smoothstep(7.3,12.2,height+2.8*b+3.20*d);
+    float halo = pow(sat(dot(dir,normalize(vec3(0.25,0.52,0.87)))),17.0);
+    vec3 sun = vec3(0.49,0.60,0.72)+vec3(1.13,0.93,0.70)*halo;
+    return mix(shade,sun,sky);
+}
+// Cross the far bank continuously as the boat advances into a new stand.
+vec3 distantGrove(vec3 eye, vec3 dir, float t) {
+    float phase = fract(eye.z/8.0);
+    vec3 a = endStand(eye,dir,30.0-8.0*phase);
+    vec3 b = endStand(eye,dir,38.0-8.0*phase);
+    return mix(a,b,smoothstep(0.22,0.95,phase));
 }
 
-// Morning crepuscular sunbeams slicing diagonally down through the mangrove tunnel and humid mist
-vec3 applyLagoonAtmosphere(vec3 eye, vec3 ray, vec3 col, float depth, float zScroll, float t, vec3 sunDir) {
-    float sb = sat(sunbeams);
-    float mAmt = sat(mist);
-
-    vec3 fogCol = mix(vec3(0.075, 0.088, 0.042), vec3(0.58, 0.46, 0.24) * (0.50 + 0.54 * sb), pow(max(1e-4, sat(dot(ray, sunDir))), 1.45) * 0.72);
-    float dClamped = min(depth, 30.0);
-    float fog = 1.0 - exp(-max(0.0, dClamped - 3.5) * (0.026 + 0.036 * mAmt));
-    float farHorizon = smoothstep(13.5, 22.0, dClamped) * (1.0 - smoothstep(0.14, 0.36, ray.y));
-    vec3 outCol = mix(col, fogCol, sat(max(fog * 0.76 * (1.0 - smoothstep(0.28, 0.56, ray.y) * smoothstep(26.0, 29.8, dClamped)), farHorizon)));
-
-    if (sb > 0.02 && ray.z > 0.12) {
-        vec3 shaftAcc = vec3(0.0);
-        float layerStep = 8.0;
-        float pz0 = eye.z + zScroll;
-        float k0 = floor(pz0 / layerStep);
-        for (int k = 0; k < 3; k++) {
-            float bIdx = k0 + float(k);
-            float sz = (bIdx + 0.55) * layerStep - zScroll;
-            float st = (sz - eye.z) / ray.z;
-            if (st <= 1.2 || st >= depth || st > 24.0) { continue; }
-            float rangeFade = smoothstep(1.8, 5.0, st) * (1.0 - smoothstep(16.5, 22.5, st));
-            vec3 sp = eye + ray * st;
-            if (sp.y < 0.0 || sp.y > 5.4) { continue; }
-            float cx = lagoonCenterX(sz + zScroll);
-            float bMod = wrapMod(bIdx, 3.0);
-            float tilt = (bMod < 1.5) ? 0.36 : -0.34;
-            float beamX = cx + (4.5 - sp.y) * tilt;
-            float env = exp(-sq((sp.x - beamX) * 0.75)) * smoothstep(0.0, 0.9, sp.y) * (1.0 - smoothstep(4.2, 5.4, sp.y));
-            float stripes = 0.50 + 0.50 * sin((sp.x - beamX) * 6.5 + 0.25 * sin(t + bMod * 2.1));
-            shaftAcc += vec3(1.10, 1.02, 0.54) * env * (0.35 + 0.65 * stripes) * rangeFade * 0.155;
-        }
-        outCol += shaftAcc * sb * (0.45 + 0.75 * mAmt);
+vec3 humidAir(vec3 eye, vec3 dir, float dist, float t, vec3 col) {
+    float haze = 1.0-exp(-max(0.0,dist-2.6)*(0.017+0.028*mist));
+    vec3 result = mix(col,vec3(0.216,0.197,0.173),haze*haze);
+    float amount = 0.0;
+    for (int i = 0; i<7; i++) {
+        float worldZ = (floor(eye.z/4.0)+float(i)+0.52)*4.0;
+        float s = (worldZ-eye.z)/max(0.001,dir.z);
+        if (s>=dist+1.35) { break; }
+        if (s<0.2) { continue; }
+        vec3 p = eye+s*dir;
+        float key = wrapMod(floor(worldZ/4.0),6.0);
+        float u = p.x-lagoonCenterX(worldZ)-((0.64+0.14*cos(4.7*key))*p.y-1.69+2.68*cos(key*4.7));
+        float width = 0.34+0.27*smoothstep(2.72,6.21,p.y);
+        float streak = 0.41+0.59*noise2(vec2(39.0*u+0.33*sin(t),key*6.2));
+        float band = exp(-sq(u/width))+0.52*exp(-sq((u-width)*6.35));
+        float fade = smoothstep(0.8,3.68,s)*(1.0-smoothstep(14.0,25.0,s));
+        fade *= smoothstep(-1.3,1.3,dist-s)*smoothstep(0.1,2.6,p.y)*(1.0-smoothstep(4.8,7.0,p.y));
+        amount += fade*band*streak;
     }
-    return outCol;
+    return result+vec3(0.276,0.222,0.139)*amount*sunbeams*(0.31+1.12*mist);
 }
 
-void main() {
-    vec2 res = max(resolution, vec2(1.0));
-    vec2 uv = (v_texCoord - vec2(0.5)) * res / min(res.y, res.x * 1.24);
-    float t = time * TAU;
-    float zScroll = fract(travel) * PERIOD_Z;
-
-    float swayX = (sat(drift) - 0.5) * 0.80 + 0.075 * sin(t);
-    float eyeY = 0.72 + (sat(altitude) - 0.5) * 0.42 + 0.024 * cos(2.0 * t);
-    vec3 eye = vec3(lagoonCenterX(zScroll) + swayX, eyeY, 0.0);
-    vec3 lookAt = vec3(lagoonCenterX(zScroll + 12.0) + swayX * 0.25, 1.38 + (sat(altitude) - 0.5) * 0.20, 14.0);
-    vec3 fwd = normalize(lookAt - eye);
-    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
-    vec3 up = cross(fwd, right);
-    vec3 ray = normalize(fwd * 0.86 + right * uv.x + up * uv.y);
-
-    vec3 sunDir = normalize(vec3(0.18, 0.48, 0.86));
-
-    float waterT = 36.0;
-    if (ray.y < -0.001 && eye.y > 0.0) {
-        waterT = -eye.y / ray.y;
+vec3 viewForest(vec3 eye, vec3 dir, vec4 hit, float t) {
+    vec3 col = vec3(0.0);
+    float depth = min(26.0,hit.w);
+    if (dot(hit.xyz,hit.xyz)>0.0 && hit.w<26.0) {
+        vec3 p = eye+dir*depth;
+        col = bark(p,normalize(hit.xyz),dir,depth,t);
+        if (depth>20.5) { col = mix(col,distantGrove(eye,dir,t),smoothstep(20.5,26.0,depth)); }
+    } else {
+        col = distantGrove(eye,dir,t);
     }
-
-    float worldDist;
-    vec3 col = traceMangroveWorld(eye, ray, min(waterT + 0.05, 30.0), zScroll, t, sunDir, false, worldDist);
-    float depth = worldDist;
-
-    if (waterT < worldDist && waterT < 30.0) {
-        depth = waterT;
-        col = shadeLagoonWater(eye + ray * waterT, ray, zScroll, t, sunDir);
-    }
-
-    col = applyLagoonAtmosphere(eye, ray, col, depth, zScroll, t, sunDir);
-    fragColor = vec4(max(col, vec3(0.0)), 1.0);
+    vec3 bg = crown(eye,dir,depth,col,t);
+    float nearLeaf = max(0.0,4.41-eye.y)/max(0.001,dir.y);
+    return humidAir(eye,dir,min(depth,nearLeaf+2.14),t,bg);
 }
+
+// The water and the mirrored camera share a horizontal projection.
+// Overscan admits rays bent past the film edge by the ripple normals.
+vec3 bankAxis(vec3 eye) {
+    return normalize(vec3(lagoonCenterX(eye.z+10.4)-eye.x,0.0,12.0));
+}
+
+vec2 lakeFilm() {
+    vec2 size = resolution/min(resolution.y,resolution.x*1.24);
+    return size*vec2(0.566,0.545)+vec2(0.032,0.021);
+}
+
+vec3 inWater(vec3 eye, vec3 reflected) {
+    vec3 front = bankAxis(eye);
+    vec3 side = vec3(front.z,0.0,-front.x);
+    vec2 q = vec2(dot(reflected,side),reflected.y)/max(0.01,dot(reflected,front))/lakeFilm();
+    vec2 uv = vec2(q.x*0.5+0.5,q.y);
+    vec2 dims = vec2(textureSize(mirrorTex,0));
+    vec2 pos = clamp(uv*dims-vec2(0.5),vec2(0.0),max(vec2(0.0),dims-vec2(1.0)));
+    ivec2 a = ivec2(floor(pos));
+    ivec2 b = ivec2(ceil(pos));
+    vec2 f = fract(pos);
+    vec3 lo = mix(texelFetch(mirrorTex,a,0).rgb,texelFetch(mirrorTex,ivec2(b.x,a.y),0).rgb,f.x);
+    vec3 hi = mix(texelFetch(mirrorTex,ivec2(a.x,b.y),0).rgb,texelFetch(mirrorTex,b,0).rgb,f.x);
+    return mix(lo,hi,f.y);
+}
+
+// Leaves ride the displaced water. Rotate the blade around its midrib,
+// taper the tip and keep the edge soft at grazing angles.
+vec3 floatingLeaves(vec3 p, float t, float depth, vec3 base) {
+    if (depth>10.0) { return base; }
+    vec2 q = p.xz*vec2(2.2,2.0);
+    vec2 id = vec2(floor(q.x),wrapMod(floor(q.y),48.0));
+    float h = hash21(id+vec2(31.0,17.0));
+    if (h<0.86) { return base; }
+    float k = hash21(id+vec2(9.0));
+    vec2 jitter = vec2(hash21(id+vec2(3.0)),k)-vec2(0.5);
+    vec2 d = fract(q)-vec2(0.5)-0.54*jitter-0.063*vec2(sin(t+6.0*h),cos(t+6.0*k));
+    float angle = 5.1*k+0.31*sin(t+3.26*h);
+    vec2 axis = vec2(cos(angle),sin(angle));
+    float u = dot(d,axis);
+    float v = dot(d,vec2(-axis.y,axis.x))+0.65*u*u;
+    float len = 0.087+0.052*k;
+    float aa = 0.0021*depth;
+    float edgeD = max(abs(u)-len,abs(v)-0.042*(1.0-sq(u/len)));
+    float cover = (1.0-smoothstep(-aa,aa,edgeD))*(1.0-smoothstep(5.6,10.0,depth));
+    float rib = 1.0-smoothstep(0.001,0.006+aa,abs(v));
+    vec3 blade = mix(vec3(0.045,0.026,0.008),vec3(0.38,0.23,0.025),k);
+    return mix(base,blade*(0.59+0.58*sunbeams)*(0.76+0.28*rib+1.78*v),cover);
+}
+
+// Intersect a periodic capillary wave field before tracing the reflected bank
+// and the refracted gravel. Derivatives come from the same displaced surface.
+vec3 rippleField(vec2 p, float t) {
+    float t1 = dot(vec2(1.43,TAU*0.5),p)-t;
+    float t2 = dot(vec2(-5.81,TAU*1.25),p)+t*2.0;
+    float t3 = dot(vec2(14.6,TAU*2.125),p)+t*3.0;
+    float t4 = dot(vec2(-9.2,TAU*3.625),p)-t*4.0;
+    vec4 phase = vec4(t1,t2,t3,t4);
+    vec4 a = vec4(0.0035,0.00081,0.00034,0.00029)*(0.18+1.00*ripples);
+    vec4 grad = a*cos(phase);
+    return vec3(dot(a,sin(phase)),dot(grad,vec4(1.43,-5.81,14.6,-9.2)),dot(grad,TAU*vec4(0.5,1.25,2.125,3.625)));
+}
+
+vec3 shadeMangroveWater(vec3 eye, vec3 dir, float water, vec3 ripple, float t) {
+    vec3 lake = eye + dir * water;
+    float turbulence = 0.22 + 0.52 * (1.0 - smoothstep(2.2, 14.0, water));
+    float swellA = mappedNoise(lake.xz * vec2(1.85, 3.25) + vec2(0.18 * cos(t), 0.26 * sin(t)), 78.0);
+    float swellB = mappedNoise(lake.xz * vec2(4.20, 164.0/PERIOD_Z) - vec2(0.24 * sin(t), 0.18 * cos(t)), 164.0);
+    float nx = -ripple.y * turbulence * 0.72 + (swellA - 0.5) * 0.022 * turbulence;
+    float nz = (-ripple.z * 0.82 + (swellB - 0.5) * 0.036) * turbulence;
+    vec3 normal = normalize(vec3(nx, 1.0, nz));
+    vec3 reflected = reflect(dir, normal);
+    vec3 env = inWater(eye,reflected);
+    float angular = pow(1.0 - sat(dot(-dir, normal)), 4.6);
+    vec3 body = mix(vec3(0.008, 0.005, 0.002), vec3(0.034, 0.019, 0.006), tannin);
+    float pool = exp(-sq((lake.x - lagoonCenterX(lake.z)) * 0.42)) * smoothstep(3.0, 14.0, water);
+    float sunSpot = mappedNoise(vec2(0.85 * lake.x + 0.35 * cos(t), (16.0/PERIOD_Z) * lake.z), 16.0);
+    vec3 amberPool = vec3(0.147, 0.098, 0.034) * smoothstep(0.45, 0.86, sunSpot) * pool * sunbeams;
+    vec3 c = amberPool + body * (0.90 - angular * 0.58) + env * vec3(0.84, 0.74, 0.56) * (0.62 + 0.52 * angular);
+    float flare = pow(sat(dot(reflected, normalize(vec3(0.28, 0.44, 0.87)))), 54.0);
+    c += vec3(0.62, 0.46, 0.24) * flare * sunbeams * (0.35 + 0.65 * smoothstep(0.08, 0.32, env.g));
+    float shadow = smoothstep(0.63,3.92,abs(lake.x-lagoonCenterX(lake.z)));
+    c *= 0.90-0.58*shadow;
+    c = floatingLeaves(lake, t, water, c);
+    if (water > 20.0) {
+        vec3 shore = viewForest(eye, dir, vec4(0.0, 0.0, 0.0, 26.0), t);
+        c = mix(c, shore, smoothstep(20.0, 25.9, water));
+    }
+    return max(c, vec3(0.0));
+}
+
+vec4 draw(vec2 uv) {
+    vec3 eye = boat();
+    float t = fract(time)*TAU;
+    vec3 look = vec3(lagoonCenterX(eye.z+10.4),2.14+(altitude-0.5)*0.24,eye.z+12.0);
+    vec3 front = normalize(look-eye);
+    vec3 right = normalize(cross(vec3(0.0,1.0,0.0),front));
+    vec3 up = cross(front,right);
+    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
+    vec3 dir = normalize(front*0.98+film.x*right+film.y*up);
+    float water = eye.y/max(0.0001,-dir.y);
+    vec3 ripple = vec3(0.0);
+    if (water<29.0) {
+        ripple = rippleField(eye.xz+dir.xz*water,t);
+        water = (eye.y-ripple.x)/max(-dir.y,0.001);
+    }
+    vec4 primary = rootTunnel(eye,dir,min(water,26.0),0);
+    if (primary.w<water || water>25.99) {
+        return vec4(viewForest(eye,dir,primary,t),1.0);
+    }
+    return vec4(shadeMangroveWater(eye,dir,water,ripple,t),1.0);
+}
+
+void main() { fragColor = draw(v_texCoord); }
