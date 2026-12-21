@@ -90,10 +90,40 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     return light*uniforms.motes*0.34;
 }
 
+
+// Gather a disk of confusion from reciprocal depth. Keep the distant
+// ridge readable and allow closer grains to spread over its silhouette.
+fn aperture(z: f32) -> f32 {
+    var focal: f32 = 0.483+0.671*uniforms.focus;
+    var frontBlur: f32 = 7.31*max(0.0,1.0/max(0.19,z)-1.0/focal);
+    var rearBlur: f32 = 0.91*max(0.0,1.0/focal-1.0/max(0.19,z));
+    return clamp(frontBlur+rearBlur-0.26,0.0,5.39)*uniforms.resolution.y/720.0;
+}
+fn defocus(center: vec2i, color: vec3f, z: f32, hi: vec2i) -> vec3f {
+    var coc: f32 = aperture(z);
+    if (coc<0.48) { return color; }
+    var sum: vec3f = color;
+    var weights: f32 = 1.0;
+    for (var i: i32 = 0; i<12; i++) {
+        var f: f32 = f32(i);
+        var a: f32 = f*2.399963;
+        var radius: f32 = sqrt((f+0.39)/12.0)*max(1.31,coc);
+        var offset: vec2i = vec2i(round(vec2f(cos(a),sin(a))*radius));
+        var tap: vec4f = textureLoad(worldTex,clamp(center+offset,vec2i(0),hi),0);
+        var blur: f32 = aperture(tap.w);
+        var span: f32 = mix(blur,coc,smoothstep(-0.019,0.016,tap.w-z));
+        var w: f32 = smoothstep(-0.62,0.54,span-radius);
+        w *= 1.0+0.091*min(5.0,tap.r);
+        sum += tap.rgb*w;
+        weights += w;
+    }
+    return mix(color,sum/weights,smoothstep(0.48,0.93,coc));
+}
 fn draw(uv: vec2f) -> vec4f {
     var pixel: vec2i = vec2i(uv*vec2f(textureDimensions(worldTex,0)));
     var sampleColor: vec4f = textureLoad(worldTex,pixel,0);
-    var recovered: vec3f = worldLinear(uv).rgb;
+    var bounds: vec2i = vec2i(textureDimensions(worldTex,0))-vec2i(1);
+    var recovered: vec3f = defocus(pixel,worldLinear(uv).rgb,sampleColor.a,bounds);
     var radiance: vec3f = recovered+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(uniforms.time));
     var halo: vec3f = vec3f(0.0);
     var hi: vec2i = vec2i(textureDimensions(worldTex,0))-vec2i(1);

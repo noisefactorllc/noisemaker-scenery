@@ -128,7 +128,7 @@
       "format": "rgba32f"
     },
     "_grains": {
-      "width": 144,
+      "width": 216,
       "height": 240,
       "format": "rgba32f"
     },
@@ -154,21 +154,51 @@
     },
     "_solar": {
       "width": {
-        "scale": 0.429
+        "scale": 0.602
       },
       "height": {
-        "scale": 0.429
+        "scale": 0.602
       },
       "format": "rgba16f"
     },
     "_world": {
       "width": {
-        "scale": 0.851
+        "scale": 0.788
       },
       "height": {
-        "scale": 0.851
+        "scale": 0.788
       },
       "format": "rgba16f"
+    },
+    "_scatter": {
+      "width": 1024,
+      "height": 1024,
+      "format": "rgba16f"
+    },
+    "_density": {
+      "width": 1024,
+      "height": 1024,
+      "format": "rgba16f"
+    },
+    "_crests": {
+      "width": 1280,
+      "height": 48,
+      "format": "rgba32f"
+    },
+    "_hills": {
+      "width": 1280,
+      "height": 192,
+      "format": "rgba32f"
+    },
+    "_clumps": {
+      "width": 1152,
+      "height": 480,
+      "format": "rgba32f"
+    },
+    "_bristles": {
+      "width": 72,
+      "height": 68,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -202,10 +232,32 @@
       "name": "bounds",
       "program": "bounds",
       "inputs": {
-        "poseTex": "_pose"
+        "poseTex": "_pose",
+        "grainsTex": "_grains"
       },
       "outputs": {
         "color": "_bounds"
+      }
+    },
+    {
+      "name": "bristles",
+      "program": "bristles",
+      "inputs": {
+        "grainsTex": "_grains"
+      },
+      "outputs": {
+        "color": "_bristles"
+      }
+    },
+    {
+      "name": "clumps",
+      "program": "clumps",
+      "inputs": {
+        "boundsTex": "_bounds",
+        "bristleTex": "_bristles"
+      },
+      "outputs": {
+        "color": "_clumps"
       }
     },
     {
@@ -235,14 +287,52 @@
       }
     },
     {
-      "name": "solar",
-      "program": "solar",
+      "name": "density",
+      "program": "density",
       "inputs": {
         "fieldTex": "_field",
         "lobesTex": "_lobes"
       },
       "outputs": {
+        "color": "_density"
+      }
+    },
+    {
+      "name": "scatter",
+      "program": "scatter",
+      "inputs": {
+        "densityTex": "_density"
+      },
+      "outputs": {
+        "color": "_scatter"
+      }
+    },
+    {
+      "name": "solar",
+      "program": "solar",
+      "inputs": {
+        "scatterTex": "_scatter"
+      },
+      "outputs": {
         "color": "_solar"
+      }
+    },
+    {
+      "name": "hills",
+      "program": "hills",
+      "inputs": {},
+      "outputs": {
+        "color": "_hills"
+      }
+    },
+    {
+      "name": "crests",
+      "program": "crests",
+      "inputs": {
+        "hillTex": "_hills"
+      },
+      "outputs": {
+        "color": "_crests"
       }
     },
     {
@@ -253,7 +343,10 @@
         "tilesTex": "_tiles",
         "grainsTex": "_grains",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "hillTex": "_hills",
+        "crestTex": "_crests",
+        "clumpTex": "_clumps"
       },
       "outputs": {
         "color": "_world"

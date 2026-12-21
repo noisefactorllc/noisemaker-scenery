@@ -14,8 +14,7 @@ uniform float motes;
 uniform float focus;
 uniform float wind;
 uniform float ember;
-uniform highp sampler2D fieldTex;
-uniform highp sampler2D lobesTex;
+uniform highp sampler2D scatterTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -69,89 +68,49 @@ vec3 viewRay(vec2 uv) {
 float bell(float x) { return exp(-x*x); }
 float tau() { return 6.28318530718*fract(time); }
 
-vec3 sundir() { return normalize(vec3(-0.032,0.366,1.0)); }
+vec3 sundir() { return normalize(vec3(-0.078,0.324,1.0)); }
 
-float cloudNoise(vec3 p) {
-    vec3 f = fract(p);
-    f = f*f*(vec3(3.0)-2.0*f);
-    vec2 cell = floor(p.xy)+floor(p.z)*vec2(17.0,7.0);
-    cell -= vec2(128.0,16.0)*floor(cell/vec2(128.0,16.0));
-    ivec2 i = ivec2(cell);
-    vec2 a = mix(texelFetch(fieldTex,i,0).xy,texelFetch(fieldTex,i+ivec2(1,0),0).xy,f.x);
-    vec2 b = mix(texelFetch(fieldTex,i+ivec2(0,1),0).xy,texelFetch(fieldTex,i+ivec2(1),0).xy,f.x);
-    vec2 pair = mix(a,b,f.y);
-    return mix(pair.x,pair.y,f.z);
-}
-float density(vec3 p, int level) {
-    float h = p.y-0.043;
-    float x = p.x-0.066-h*0.571-0.011*sin(16.0*h+tau());
-    float z = p.z-1.0+0.055*h;
-    float width = 0.082+0.49*h;
-    float r = length(vec2(0.83*x,1.127*z))/max(0.043,width);
-    if (r>1.54 || h< -0.032 || h>4.0) { return 0.0; }
-    // Rising lobes expand along a logarithmic path. The lower billows
-    // feed the shadowed core while the upper eddies roll into the wind.
-    float height = max(h,0.0)+0.143;
-    float cycle = 4.53*log(height/0.143)-3.0*fract(time);
-    float volume = 0.0;
-    int offset = int(floor(cycle))+6;
-    for (int l = -1; l<=2; l++) {
-        vec4 core = texelFetch(lobesTex,ivec2(offset+l,0),0);
-        vec3 d = (vec3(x,height,z)-core.xyz)*core.w;
-        float w = length(d*vec3(1.04,1.13,1.18));
-        float piece = 1.0-smoothstep(0.11,0.359,w);
-        vec3 fin = d-texelFetch(lobesTex,ivec2(offset+l,1),0).xyz;
-        float edge = 1.0-smoothstep(0.068,0.221,length(fin));
-        volume = max(volume,max(piece,edge));
-    }
-    vec3 q = vec3(14.0*(x+0.421*h),18.4*h-16.0*fract(time),13.2*z);
-    float billow = cloudNoise(q);
-    float coverage = 0.027+0.217*veil+0.691*volume-0.182*r+0.789*(billow-0.42);
-    if (level>0) {
-        vec3 roll = 2.0*q+vec3(6.7,8.51,5.31)+vec3(billow*1.83);
-        float tuft = cloudNoise(roll);
-        coverage += 0.389*(tuft-0.51);
-        if (level>1) {
-            vec3 fringe = 2.0*roll-vec3(2.0*tuft);
-            coverage += 0.204*(cloudNoise(fringe)-0.53)+0.093*(cloudNoise(fringe*2.0)-0.5);
-        }
-    }
-    return smoothstep(0.192,0.633,coverage)*smoothstep(-0.032,0.024,h)*(1.0-smoothstep(1.31,1.54,r));
-}
+
+// Composite the illuminated slices front to back. The integration step
+// follows the wind shear, keeping the column continuous under the dolly.
 vec4 draw(vec2 uv) {
     vec3 ray = viewRay(uv);
     vec3 eye = camera()/49.0;
     vec3 sun = sundir();
     float t = tau();
-    float cosine = sat(dot(ray,sun));
     float disk = length(ray-sun);
     float through = 1.0;
     vec3 smoke = vec3(0.0);
-    float z0 = 0.661;
-    float stepZ = 0.0176;
-    float jitter = 0.127+0.746*hashCell(floor(uv*resolution));
-    if (ray.y>0.0) {
-        for (int j = 0; j<38; j++) {
-            float z = z0+(float(j)+jitter)*stepZ;
-            vec3 p = eye+ray*((z-eye.z)/ray.z);
-            float d = density(p,2);
-            if (d<=0.0002) { continue; }
-            vec3 side = normalize(sun+vec3(-1.021,0.553,-0.891));
-            float shade = 1.09*density(p+side*0.025,1)+1.77*density(p+side*0.068,1)+1.31*density(p+side*0.163,0);
-            float sunward = exp(-0.874*shade)*(0.63+0.331*pow(cosine,11.0));
-            float scatter = 1.0-exp(-stepZ*93.0*d/ray.z);
-            vec3 cloud = vec3(0.089,0.09,0.112)*(0.41+0.74*d)+sunward*vec3(0.83,0.767,0.738)*(1.0-0.701*d);
-            cloud += vec3(0.626,0.101,0.013)*ember*bell(19.0*(p.y-0.054))*(1.0-d);
-            smoke += through*scatter*cloud;
-            through *= 1.0-scatter;
-            if (through<0.008) { break; }
+    vec3 slope = ray/max(ray.z,0.001);
+    float dy = eye.y-slope.y*eye.z-0.068;
+    float dx = eye.x-0.094-slope.x*eye.z-0.54*dy;
+    float stepX = slope.x-0.54*slope.y;
+    float left = dx+0.622*stepX;
+    float right = dx+1.378*stepX;
+    if (dy+1.378*slope.y>0.0 && min(left,right)<0.425 && max(left,right)>-0.425) {
+        for (int j = 0; j<64; j++) {
+            float z = 0.616+(float(j)+0.5)*0.012;
+            vec3 p = eye+slope*(z-eye.z);
+            float height = p.y-0.068;
+            vec2 q = vec2((p.x-0.094-0.54*height)/0.85+0.5,height/0.75);
+            if (q.x<=0.004 || q.y<=0.004 || q.x>=0.996 || q.y>=0.996) { continue; }
+            vec2 index = q*128.0-vec2(0.5);
+            ivec2 i = ivec2(j%8,j/8)*128+ivec2(index);
+            vec2 f = fract(index);
+            vec4 lo = mix(texelFetch(scatterTex,i,0),texelFetch(scatterTex,i+ivec2(1,0),0),f.x);
+            vec4 hi = mix(texelFetch(scatterTex,i+ivec2(0,1),0),texelFetch(scatterTex,i+ivec2(1),0),f.x);
+            vec4 cloud = mix(lo,hi,f.y);
+            smoke += through*cloud.rgb;
+            through *= 1.0-cloud.a;
+            if (through<0.006) { break; }
         }
     }
-    float wisp = fbm(ray.xy*6.71+vec2(cos(t)*0.213,sin(t)*0.167));
-    float haze = fbm(ray.xy*16.1+vec2(wisp)+vec2(cos(t),sin(t))*0.539);
-    vec3 sky = mix(vec3(0.087,0.104,0.127),vec3(0.639,0.654,0.68),sat(0.781*wisp+0.421*haze));
-    sky += vec3(1.0,0.818,0.704)*(0.26*exp(-4.81*disk)+0.63*exp(-22.0*disk)+2.71*(1.0-smoothstep(0.026,0.032,disk)));
-    sky *= 0.742+0.471*haze;
+    float wisp = fbm(ray.xy*5.17+vec2(cos(t)*0.126,sin(t)*0.219));
+    float haze = fbm(ray.xy*14.1+vec2(wisp)+vec2(cos(t),sin(t))*0.443);
+    float storm = smoothstep(0.23,0.94,0.749*wisp+0.46*haze);
+    vec3 sky = mix(vec3(0.148,0.154,0.169),vec3(0.413,0.415,0.424),storm);
+    sky += vec3(1.0,0.876,0.749)*(0.197*exp(-5.91*disk)+0.211*exp(-24.0*disk)+4.64*(1.0-smoothstep(0.026,0.030,disk)));
+    sky *= 0.736+0.513*haze;
     return vec4(smoke+sky*through,through);
 }
 

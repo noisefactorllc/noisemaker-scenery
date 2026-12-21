@@ -92,10 +92,40 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     return light*motes*0.34;
 }
 
+
+// Gather a disk of confusion from reciprocal depth. Keep the distant
+// ridge readable and allow closer grains to spread over its silhouette.
+float aperture(float z) {
+    float focal = 0.483+0.671*focus;
+    float frontBlur = 7.31*max(0.0,1.0/max(0.19,z)-1.0/focal);
+    float rearBlur = 0.91*max(0.0,1.0/focal-1.0/max(0.19,z));
+    return clamp(frontBlur+rearBlur-0.26,0.0,5.39)*resolution.y/720.0;
+}
+vec3 defocus(ivec2 center, vec3 color, float z, ivec2 hi) {
+    float coc = aperture(z);
+    if (coc<0.48) { return color; }
+    vec3 sum = color;
+    float weights = 1.0;
+    for (int i = 0; i<12; i++) {
+        float f = float(i);
+        float a = f*2.399963;
+        float radius = sqrt((f+0.39)/12.0)*max(1.31,coc);
+        ivec2 offset = ivec2(round(vec2(cos(a),sin(a))*radius));
+        vec4 tap = texelFetch(worldTex,clamp(center+offset,ivec2(0),hi),0);
+        float blur = aperture(tap.w);
+        float span = mix(blur,coc,smoothstep(-0.019,0.016,tap.w-z));
+        float w = smoothstep(-0.62,0.54,span-radius);
+        w *= 1.0+0.091*min(5.0,tap.r);
+        sum += tap.rgb*w;
+        weights += w;
+    }
+    return mix(color,sum/weights,smoothstep(0.48,0.93,coc));
+}
 vec4 draw(vec2 uv) {
     ivec2 pixel = ivec2(uv*vec2(textureSize(worldTex,0)));
     vec4 sampleColor = texelFetch(worldTex,pixel,0);
-    vec3 recovered = worldLinear(uv).rgb;
+    ivec2 bounds = ivec2(textureSize(worldTex,0))-ivec2(1);
+    vec3 recovered = defocus(pixel,worldLinear(uv).rgb,sampleColor.a,bounds);
     vec3 radiance = recovered+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
     vec3 halo = vec3(0.0);
     ivec2 hi = ivec2(textureSize(worldTex,0))-ivec2(1);

@@ -35,7 +35,7 @@ vec3 arch(vec3 a, vec3 b, vec3 c, float u) {
 // taper and projects a long fine awn beyond its seed.
 vec4 draw(vec2 pixel) {
     int i = int(pixel.y)*4+1;
-    float k = floor(pixel.x*0.5);
+    float k = floor(pixel.x/3.0);
     vec4 a = texelFetch(poseTex,ivec2(0,i),0);
     vec4 b = texelFetch(poseTex,ivec2(1,i),0);
     vec4 c = texelFetch(poseTex,ivec2(2,i),0);
@@ -49,8 +49,14 @@ vec4 draw(vec2 pixel) {
     vec3 radial = side*cos(angle)+cross(axis,side)*sin(angle);
     float r = a.w*(0.36+0.65*sqrt(sat(1.0-sq(2.0*u-1.0))))*(1.0-0.48*u*u);
     vec3 foot = p+0.26*r*radial;
-    vec3 end = foot+radial*r*(0.749+0.98*sq(turnKey))+axis*r*(1.16+1.23*seed);
-    if (int(pixel.x)%2==0) { return vec4(foot,r*(0.248+0.121*seed)); }
+    vec3 end = foot+radial*r*(0.817+0.884*sq(turnKey))+axis*r*(1.31+1.32*seed);
+    if (int(pixel.x)%3==2) {
+        float flex = 0.16*sin(12.56637*fract(time)+4.17*u+b.w);
+        vec3 sweep = axis*(0.51+0.79*seed)+radial*(0.06+0.43*turnKey);
+        vec3 whisker = mix(foot,end,0.87)+r*(sweep+vec3(0.0,flex*wind-0.18,0.0));
+        return vec4(whisker,seed);
+    }
+    if (int(pixel.x)%3==0) { return vec4(foot,r*(0.231+0.109*seed)); }
     return vec4(end,seed);
 }
 

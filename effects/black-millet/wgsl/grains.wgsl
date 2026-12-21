@@ -34,7 +34,7 @@ fn arch(a: vec3f, b: vec3f, c: vec3f, u: f32) -> vec3f {
 // taper and projects a long fine awn beyond its seed.
 fn draw(pixel: vec2f) -> vec4f {
     var i: i32 = i32(pixel.y)*4+1;
-    var k: f32 = floor(pixel.x*0.5);
+    var k: f32 = floor(pixel.x/3.0);
     var a: vec4f = textureLoad(poseTex,vec2i(0,i),0);
     var b: vec4f = textureLoad(poseTex,vec2i(1,i),0);
     var c: vec4f = textureLoad(poseTex,vec2i(2,i),0);
@@ -48,8 +48,14 @@ fn draw(pixel: vec2f) -> vec4f {
     var radial: vec3f = side*cos(angle)+cross(axis,side)*sin(angle);
     var r: f32 = a.w*(0.36+0.65*sqrt(sat(1.0-sq(2.0*u-1.0))))*(1.0-0.48*u*u);
     var foot: vec3f = p+0.26*r*radial;
-    var end: vec3f = foot+radial*r*(0.749+0.98*sq(turnKey))+axis*r*(1.16+1.23*seed);
-    if (i32(pixel.x)%2==0) { return vec4f(foot,r*(0.248+0.121*seed)); }
+    var end: vec3f = foot+radial*r*(0.817+0.884*sq(turnKey))+axis*r*(1.31+1.32*seed);
+    if (i32(pixel.x)%3==2) {
+        var flex: f32 = 0.16*sin(12.56637*fract(uniforms.time)+4.17*u+b.w);
+        var sweep: vec3f = axis*(0.51+0.79*seed)+radial*(0.06+0.43*turnKey);
+        var whisker: vec3f = mix(foot,end,0.87)+r*(sweep+vec3f(0.0,flex*uniforms.wind-0.18,0.0));
+        return vec4f(whisker,seed);
+    }
+    if (i32(pixel.x)%3==0) { return vec4f(foot,r*(0.231+0.109*seed)); }
     return vec4f(end,seed);
 }
 

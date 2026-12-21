@@ -19,6 +19,9 @@ uniform highp sampler2D tilesTex;
 uniform highp sampler2D grainsTex;
 uniform highp sampler2D solarTex;
 uniform highp sampler2D landTex;
+uniform highp sampler2D hillTex;
+uniform highp sampler2D crestTex;
+uniform highp sampler2D clumpTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -83,8 +86,27 @@ float tau() { return 6.28318530718*fract(time); }
 vec3 arch(vec3 a, vec3 b, vec3 c, float u) {
     return mix(mix(a,b,u),mix(b,c,u),u);
 }
-vec3 sundir() { return normalize(vec3(-0.032,0.366,1.0)); }
+vec3 sundir() { return normalize(vec3(-0.078,0.324,1.0)); }
 
+
+// Let the awn catch the wind independently of the kernel below it.
+// Its taper flattens toward a fine specular tip.
+vec4 filament(vec3 eye, vec3 ray, vec3 a, vec3 b, float pixel, vec4 current, int id, int tooth) {
+    vec3 q = a-eye;
+    vec3 v = b-a;
+    vec3 u = v-ray*dot(ray,v);
+    float f = sat(-dot(q,u)/max(0.00000001,dot(u,u)));
+    vec3 p = q+v*f;
+    float z = dot(p,ray);
+    if (z<=0.12 || z>current.x+0.001) { return current; }
+    vec3 e = p-ray*z;
+    float radius = max(0.00076*(1.0-0.84*f),0.521*pixel*z);
+    float disc = sq(radius)-dot(e,e);
+    if (disc<=0.0) { return current; }
+    float depth = z-sqrt(disc);
+    if (depth>=current.x) { return current; }
+    return vec4(depth,float(id),f,float(tooth)+82.0);
+}
 // Solve the closest approach to the arch in the plane normal to the ray.
 // Two subarcs keep both sides of the folded blades reachable.
 vec4 stalks(vec3 eye, vec3 ray, float depth) {
@@ -111,6 +133,37 @@ vec4 stalks(vec3 eye, vec3 ray, float depth) {
                 vec4 tip = texelFetch(poseTex,ivec2(2,id),0);
                 vec3 b = elbow.xyz-eye;
                 vec3 c = tip.xyz-eye;
+                if (organ==1 && id<273) {
+                    int stem = id/4;
+                    vec4 seeds = texelFetch(clumpTex,tile+ivec2((stem%12)*96,(stem/12)*80),0);
+                    for (int m = 0; m<3; m++) {
+                        uint word = uint(seeds[m]);
+                        for (int stepIndex = 0; stepIndex<24; stepIndex++) {
+                            if (word==0u) { break; }
+                            uint lsb = word & (~word+1u);
+                            int tooth = m*24+int(floatBitsToUint(float(lsb))>>23u)-127;
+                            word = word & (word-1u);
+                            vec4 baseSeed = texelFetch(grainsTex,ivec2(tooth*3,id/4),0);
+                            vec3 seg = texelFetch(grainsTex,ivec2(tooth*3+1,id/4),0).xyz-baseSeed.xyz;
+                            if (id<48) {
+                                vec3 spike = texelFetch(grainsTex,ivec2(tooth*3+2,id/4),0).xyz;
+                                hit = filament(eye,ray,baseSeed.xyz+0.517*seg,spike,pitch,hit,id,tooth);
+                            }
+                            vec3 offset = baseSeed.xyz-eye;
+                            vec3 proj = seg-ray*dot(ray,seg);
+                            float s = sat(-dot(offset,proj)/max(0.0000001,dot(proj,proj)));
+                            vec3 e = offset+seg*s;
+                            float drop = dot(e,ray);
+                            vec3 delta = e-drop*ray;
+                            float seedWidth = baseSeed.w*(0.043+0.89*sqrt(sat(1.0-sq(3.04*s-0.765))))*(1.0-0.731*s);
+                            float radius = max(seedWidth,pitch*drop*(0.36+0.17*(1.0-s)));
+                            float d2 = dot(delta,delta);
+                            if (drop<0.12 || d2>radius*radius) { continue; }
+                            float nearZ = drop-sqrt(max(0.0,radius*radius-d2));
+                            if (nearZ<hit.x) { hit = vec4(nearZ,float(id),s,float(tooth)+2.0); }
+                        }
+                    }
+                }
                 vec3 q = a-ray*dot(a,ray);
                 vec3 v = 2.0*(b-a);
                 vec3 w = a+c-2.0*b;
@@ -129,7 +182,7 @@ vec4 stalks(vec3 eye, vec3 ray, float depth) {
                     if (u==0.5 && dot(q+0.5*(qv+0.5*qw),qv+qw)*(float(h)-0.5)>0.0) { continue; }
                     vec3 p = a+u*(v+u*w);
                     float z = dot(p,ray);
-                    if (z<0.12 || z>hit.x+3.37*root.w) { continue; }
+                    if (z<0.12 || z>hit.x+4.78*root.w) { continue; }
                     vec3 diff = ray*z-p;
                     float width = root.w;
                     if (organ==0) { width *= 1.0-0.51*u; }
@@ -139,30 +192,8 @@ vec4 stalks(vec3 eye, vec3 ray, float depth) {
                     }
                     float distance2 = dot(diff,diff);
                     float bound = width*1.92;
-                    if (organ==1 && id<273) { bound = max(bound,root.w*(1.13+0.76*u)); }
+                    if (organ==1 && id<273) { width *= 0.51; }
                     if (distance2>sq(bound+pitch*z)) { continue; }
-                    if (organ==1 && id<273) {
-                        int base = int(floor(72.0*u));
-                        for (int si = -11; si<=4; si++) {
-                            int tooth = base+si;
-                            if (tooth<0 || tooth>71) { continue; }
-                            vec4 baseSeed = texelFetch(grainsTex,ivec2(tooth*2,id/4),0);
-                            vec3 seg = texelFetch(grainsTex,ivec2(tooth*2+1,id/4),0).xyz-baseSeed.xyz;
-                            vec3 offset = baseSeed.xyz-eye;
-                            vec3 proj = seg-ray*dot(ray,seg);
-                            float s = sat(-dot(offset,proj)/max(0.0000001,dot(proj,proj)));
-                            vec3 e = offset+seg*s;
-                            float drop = dot(e,ray);
-                            vec3 delta = e-drop*ray;
-                            float seedWidth = baseSeed.w*(0.074+0.931*sqrt(sat(1.0-sq(3.04*s-0.765))))*(1.0-0.731*s);
-                            float radius = max(seedWidth,pitch*drop*(0.36+0.17*(1.0-s)));
-                            float d2 = dot(delta,delta);
-                            if (d2>radius*radius) { continue; }
-                            float nearZ = drop-sqrt(max(0.0,radius*radius-d2));
-                            if (nearZ<hit.x) { hit = vec4(nearZ,float(id),s,float(tooth)+2.0); }
-                        }
-                        width *= 0.51;
-                    }
                     vec3 bt = normalize(cross(v+2.0*u*w,ray));
                     float across = dot(diff,bt)/max(width,pitch*z);
                     float form = 0.0;
@@ -223,42 +254,62 @@ vec3 cinder(vec3 p, vec3 ray) {
     vec3 n = normalize(vec3(dx+0.019*(grit-0.5),0.036,dz));
     float skylight = 0.046+0.331*sq(sat(dot(n,sundir())));
     float fleck = pow(sat(dot(reflect(ray,n),sundir())),13.0)*sq(grit);
-    vec3 ash = vec3(0.153,0.136,0.131)*(0.118+1.01*at.g*grit)*skylight;
-    return ash+vec3(0.4,0.313,0.26)*fleck+vec3(0.791,0.054,0.014)*ember*at.w;
+    vec3 ash = vec3(0.279,0.257,0.246)*(0.118+1.01*at.g*grit)*skylight;
+    return ash+vec3(0.54,0.426,0.321)*fleck+vec3(0.742,0.072,0.018)*ember*at.w;
 }
+// Intersect a sloping ray with the ridge profile before adding the
+// smoke layer. Reconstruct the cross-slope normal in physical units.
 vec3 frontier(vec3 eye, vec3 ray, vec2 uv) {
     vec3 sky = solarLinear(uv).rgb;
-    float t = tau();
     vec2 slope = ray.xy/ray.z;
-    if (slope.y>0.29) { return sky; }
-    for (int j = 2; j>=0; j--) {
-        float rank = float(j);
-        float z = 16.0+rank*18.0;
-        float x = (eye.x+(z-eye.z)*slope.x)/z;
-        float a = 21.13*rank+4.13*x;
-        float ridge = 0.065+0.024*rank+0.044*sin(3.1*x-0.91*rank)+0.021*cos(8.14*x+0.93*rank);
-        ridge += 0.036*noise2(vec2(a*1.8,rank))+0.009*noise2(vec2(a*12.1,rank));
-        float v = (eye.y+(z-eye.z)*slope.y)/z;
-        float grit = noise2(vec2(931.0*x,41.0*rank));
-        ridge += 0.005*sq(grit);
-        float below = ridge-v;
-        if (below< -0.049) { continue; }
-        float washed = noise2(vec2(a,31.0*v)+vec2(2.81*ridge));
-        float furrows = sq(noise2(vec2(98.0*x+53.0*v,84.0*v+10.71*washed)));
-        float streak = noise2(vec2(233.0*x,213.0*v));
-        vec3 slopeCol = vec3(0.074,0.069,0.065)*(0.143+0.691*washed+0.52*furrows+0.32*streak);
-        slopeCol += vec3(0.039,0.041,0.048)*(rank+0.46)*bell(9.0*below);
-        sky = mix(sky,slopeCol,smoothstep(-0.0012,0.0012,below));
-        if (j==1) {
-            float front = noise2(vec2(x*32.1,6.34))+0.3*noise2(vec2(129.0*x,1.9));
-            float flicker = noise2(vec2(x*166.0+0.296*cos(4.0*t),57.0*v+sin(3.0*t)));
-            float tongues = 0.016*sq(front)*smoothstep(0.51,0.73,front)*sq(flicker);
-            float flame = bell((below+0.27*tongues-0.003)/(0.001+0.78*tongues));
-            sky += vec3(4.91,0.587,0.036)*flame*ember*front*sq(grit+0.011);
-            sky += vec3(0.129,0.028,0.008)*ember*sq(front)*bell(below*27.0);
+    if (slope.y>0.349) { return sky; }
+    float t = tau();
+    float ix = clamp(slope.x*424.0+639.5,1.0,1277.99);
+    int col = int(ix);
+    float blend = fract(ix);
+    vec3 heat = vec3(0.0);
+    for (int j = 0; j<48; j++) {
+        vec4 h0 = texelFetch(crestTex,ivec2(col,j),0);
+        vec4 h1 = texelFetch(crestTex,ivec2(col+1,j),0);
+        vec4 z4 = vec4(8.5,8.83,9.16,9.49)+vec4(float(j)*1.32);
+        vec4 y4 = vec4(eye.y)+(z4-vec4(eye.z))*slope.y;
+        vec4 line = mix(h0,h1,blend)-y4;
+        if (max(max(line.x,line.y),max(line.z,line.w))<0.0) { continue; }
+        for (int k = 0; k<4; k++) {
+            if (line[k]<0.0) { continue; }
+            int row = 4*j+k;
+            ivec2 i = ivec2(col,row);
+            vec4 a = texelFetch(hillTex,i,0);
+            vec4 b = texelFetch(hillTex,i+ivec2(1,0),0);
+            vec4 survey = mix(a,b,blend);
+            float z = z4[k];
+            float x = eye.x+(z-eye.z)*slope.x;
+            float y = y4[k];
+            float rise = y-survey.x;
+            if (survey.y>0.001) {
+                float flame = noise2(vec2(6.83*x+0.71*sin(t*4.0+4.47*y),11.7*y+2.51*cos(t*2.0)));
+                float lick = noise2(vec2(18.0*x+0.36*cos(6.0*t+y),19.0*y-0.88*sin(4.0*t)));
+                float span = 0.69*survey.y*(0.28+0.72*sq(flame+0.173*lick));
+                float hot = smoothstep(-0.067,0.043,span-max(rise,0.0));
+                heat += ember*vec3(3.47,0.597,0.044)*sq(survey.y)*(0.08+sq(lick))*hot;
+            }
+            if (rise>0.0) { continue; }
+            float along = texelFetch(hillTex,ivec2(col,min(191,row+1)),0).x-texelFetch(hillTex,ivec2(col,max(0,row-1)),0).x;
+            float dx = (b.x-a.x)*424.0/max(z-eye.z,1.0);
+            vec3 n = normalize(vec3(-dx,1.0,dx*slope.x-along/0.66));
+            float key = sat(dot(n,normalize(vec3(-0.64,0.479,0.57))));
+            float grit = noise2(vec2(x*12.6+y*8.11,y*29.0));
+            float fold = sq(noise2(vec2(x*2.913-y*3.81+2.31*survey.z,y*6.4+z*0.22)));
+            vec3 stone = vec3(0.097,0.089,0.088)*(0.341+0.83*survey.z+0.87*fold)*(0.36+0.844*key)*(0.538+0.78*grit);
+            float breeze = noise2(vec2(0.57*x+0.43*sin(t)+0.42*survey.z,3.63*y+0.17*cos(t)));
+            float smoke = bell((y-1.21-1.19*survey.z)*1.69)*smoothstep(10.0,19.0,z)*(0.46+0.91*breeze);
+            float veilZ = sat(0.171+0.617*smoke+0.318*smoothstep(25.0,63.0,z));
+            vec3 col = mix(stone,vec3(0.311,0.314,0.339),veilZ);
+            col += vec3(0.135,0.035,0.016)*ember*exp(-0.45*abs(z-32.3));
+            return col+heat;
         }
     }
-    return sky;
+    return sky+heat;
 }
 vec3 husk(vec4 hit, vec3 eye, vec3 ray) {
     int id = int(hit.y);
@@ -273,13 +324,22 @@ vec3 husk(vec4 hit, vec3 eye, vec3 ray) {
     float kernel = hit.w;
     float bristle = 0.0;
     if (organ==1 && hit.w>1.5) {
+        bool silk = hit.w>=82.0;
         int tooth = int(hit.w)-2;
-        vec4 baseSeed = texelFetch(grainsTex,ivec2(tooth*2,id/4),0);
-        vec4 endSeed = texelFetch(grainsTex,ivec2(tooth*2+1,id/4),0);
+        if (silk) { tooth -= 80; }
+        vec4 baseSeed = texelFetch(grainsTex,ivec2(tooth*3,id/4),0);
+        vec4 endSeed = texelFetch(grainsTex,ivec2(tooth*3+1,id/4),0);
+        if (silk) {
+            vec3 spike = texelFetch(grainsTex,ivec2(tooth*3+2,id/4),0).xyz;
+            vec3 pivot = mix(baseSeed.xyz,endSeed.xyz,0.517);
+            baseSeed = vec4(pivot,baseSeed.w);
+            endSeed = vec4(spike,endSeed.w);
+        }
         center = mix(baseSeed.xyz,endSeed.xyz,u);
         axis = normalize(endSeed.xyz-baseSeed.xyz);
         kernel = endSeed.w;
         bristle = smoothstep(0.49,0.631,u);
+        if (silk) { bristle = 1.0; }
     }
     vec3 radial = normalize(p-center);
     vec3 n = radial;
@@ -294,26 +354,56 @@ vec3 husk(vec4 hit, vec3 eye, vec3 ray) {
     float edge = pow(1.0-sat(-dot(n,ray)),3.0);
     float gloss = 0.737*sheen+0.241*edge+0.179*pow(sat(n.y),4.0)*chop;
     // Lengthwise fire-polished fibers split the lobe along the stalk.
-    vec3 halfLight = normalize(sundir()-ray);
+    vec3 halfLight = normalize(sundir()-ray+vec3(0.00001,0.0,0.0));
     float ribbon = bell(dot(halfLight,axis)*5.3)*pow(sat(dot(n,halfLight)),4.0);
     gloss += (0.71+0.85*chop)*ribbon*(0.04+0.52*sq(fiber));
     float diffuse = 0.543+1.01*sat(dot(n,sundir()));
-    vec3 col = vec3(0.079,0.068,0.061)*(0.35+0.81*chop)*diffuse*(0.54+0.81*fiber);
-    col += vec3(0.683,0.481,0.433)*gloss*(0.31+1.4*grain);
+    vec3 col = vec3(0.107,0.092,0.084)*(0.35+0.81*chop)*diffuse*(0.54+0.81*fiber);
+    col += vec3(0.917,0.831,0.758)*gloss*(0.31+1.4*grain);
     float glow = 0.087*smoothstep(0.734,0.892,grain+0.171*chop)*fiber;
     if (organ==1) {
-        col += vec3(0.49,0.32,0.19)*grain*(0.19+0.74*kernel)*bristle;
+        col += vec3(0.658,0.46,0.32)*grain*(0.19+0.74*kernel)*bristle;
         float seam = sin(149.0*u+az*4.21+1.83*chop);
-        float hot = smoothstep(0.551,0.867,0.491*kernel+0.37*grain+0.22*chop+0.097*seam);
+        float hot = smoothstep(0.551,0.867,0.557*kernel+0.31*grain+0.221*chop+0.097*seam);
         float burn = 0.526+0.326*sin(3.0*tau()+float(id)*4.71-6.41*u);
         col *= vec3(0.93,0.803,0.747);
         float shell = smoothstep(0.11,0.71,dot(sundir(),n)+0.37)*kernel;
         col += vec3(0.369,0.062,0.017)*shell*(0.16+0.738*grain);
         col += vec3(0.327,0.019,0.007)*grain*(0.08+edge)*kernel;
-        glow += smoothstep(0.03,0.91,hot)*(0.137+1.57*sq(grain)+0.68*edge+0.38*bristle)*burn;
+        glow += smoothstep(0.03,0.91,hot)*(0.112+1.32*sq(grain)+0.71*edge+0.54*bristle)*burn;
     }
-    col += ember*vec3(1.931,0.073,0.017)*glow;
-    return col*(0.15+0.85*smoothstep(-0.03,0.68,p.y));
+    if (organ>=2) {
+        float rib = exp(-sq((az+0.17)*16.3));
+        float line = noise2(vec2(53.0*az,11.3*u));
+        col *= 0.41+0.79*line+0.42*rib;
+        col += vec3(0.178,0.135,0.127)*edge*line;
+    }
+    if (organ==1) {
+        col += vec3(1.81,1.13,0.766)*edge*sq(kernel)*pow(fiber,3.0);
+        glow += 0.43*sq(kernel)*bristle*edge;
+    }
+    if (organ==1 && bristle<0.529) {
+        float glint = smoothstep(0.61,0.907,0.46*fiber+0.41*grain+0.48*kernel);
+        col += vec3(0.991,0.593,0.372)*pow(sat(dot(halfLight,n)),5.71)*glint;
+        glow += 0.108*glint*sq(0.54+0.51*kernel);
+    }
+    if (organ==1 && hit.w>1.5) {
+        float stripe = 0.68+0.32*cos(az*11.76+1.69*u);
+        float scale = 0.33+0.64*stripe*sq(0.42+0.75*chop);
+        col *= scale;
+        glow *= (0.469+0.64*scale+0.37*bristle);
+        float rim = sat(0.35+dot(n,normalize(vec3(-0.429,0.75,0.43))));
+        col += vec3(0.471,0.184,0.043)*sq(rim)*grain;
+        if (hit.w>=82.0) {
+            col += vec3(0.414,0.213,0.082)*pow(fiber,3.0);
+            glow += 0.28*sq(kernel);
+            float taper = (0.26+0.89*kernel)*(1.0-0.65*u);
+            glow *= taper;
+            col *= 0.075+0.61*taper;
+        }
+    }
+    col += ember*vec3(2.161,0.093,0.027)*glow;
+    return col*(0.27+0.73*smoothstep(-0.03,0.68,p.y));
 }
 vec4 draw(vec2 uv) {
     vec3 eye = camera();
@@ -325,7 +415,7 @@ vec4 draw(vec2 uv) {
     else if (d<50.0) { color = cinder(eye+ray*d,ray); }
     else { color = frontier(eye,ray,uv); }
     if (hit.x<40.0) {
-        color = mix(color,vec3(0.224,0.206,0.223),veil*smoothstep(0.74,7.11,hit.x)*0.96);
+        color = mix(color,vec3(0.193,0.188,0.191),veil*smoothstep(0.74,7.11,hit.x)*0.96);
     }
     return vec4(color,hit.x);
 }

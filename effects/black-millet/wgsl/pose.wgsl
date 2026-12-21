@@ -46,16 +46,16 @@ fn draw(pixel: vec2f) -> vec4f {
     var x: f32 = ((i-16.0*rank+seed)/16.0-0.5)*(2.17*z+0.59)-0.426;
     var height: f32 = 0.643+0.43*id+0.176*spin;
     if (i<16.0) { height *= 0.589; }
-    if (i==4.0) { x = -1.923; height = 1.53; z = 1.214; }
-    if (i==7.0) { x = -1.001; height = 1.012; z = 0.759; }
+    if (i==4.0) { x = -1.979; height = 1.527; z = 1.214; }
+    if (i==7.0) { x = -1.213; height = 1.114; z = 0.759; }
     if (i==20.0) { x = -1.99; height = 1.473; z = 2.14; }
-    if (i==5.0) { x = -1.389; height = 1.104; z = 0.89; }
-    if (i==6.0) { x = -1.583; height = 1.132; z = 0.981; }
+    if (i==5.0) { x = -1.904; height = 1.129; z = 0.972; }
+    if (i==6.0) { x = -1.793; height = 1.151; z = 0.749; }
     if (i==3.0) { x = -1.859; height = 1.256; z = 1.19; }
     if (i==1.0) { x = -2.128; height = 1.658; z = 1.232; }
     if (i==19.0) { x = -2.36; height = 1.732; z = 1.919; }
     if (i==10.0) { x = -0.721; height = 1.055; z = 1.016; }
-    if (i==9.0) { x = 0.191; height = 1.11; z = 1.736; }
+    if (i==9.0) { x = -0.848; height = 1.123; z = 1.104; }
     if (i==25.0) { x = 0.041; height = 1.37; z = 2.41; }
     if (i==43.0) { x = 0.263; height = 1.139; z = 2.344; }
     var v: f32 = 2.0*t-1.43*x+0.791*z;
@@ -63,7 +63,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var lean: f32 = 0.121+0.283*spin+gust;
     if (i<21.0) { lean += 0.11; }
     var thick: f32 = 0.0061+0.0049*seed;
-    if (i<=7.0) { thick *= 1.46; }
+    if (i<=7.0 || i==9.0) { thick *= 1.46; }
     var root: vec3f = vec3f(x,heave(vec2f(x,z))-0.127,z);
     var elbow: vec3f = root+height*vec3f(0.043+0.209*lean,0.787,0.131*(seed-0.5));
     var joint: vec3f = root+height*vec3f(lean,1.02-0.193*gust,0.303*(spin-0.5));
@@ -74,12 +74,12 @@ fn draw(pixel: vec2f) -> vec4f {
         var under: f32 = 0.13+0.079*id+0.092*gust;
         var bow: f32 = 0.104+0.096*alpha;
         var span: f32 = 0.261+0.194*seed;
-        if (i<=7.0) { span += 0.171; }
+        if (i<=7.0 || i==9.0) { span += 0.171; }
         a = joint;
         b = a+height*vec3f(0.39*span,bow,0.118*(spin-0.5));
         c = a+height*vec3f(span,bow-under+0.047*uniforms.wind*sin(v-0.7),0.234*(alpha-0.5));
         thick = height*(0.016+0.012*id);
-        if (i<=7.0) { thick *= 1.43; }
+        if (i<=7.0 || i==9.0) { thick *= 1.62; }
     }
     if (organ>=2) {
         var dir: f32 = 1.0;
@@ -89,7 +89,19 @@ fn draw(pixel: vec2f) -> vec4f {
         a = arch(root,elbow,joint,h);
         b = a+height*vec3f(dir*0.233+0.109*gust,0.343+0.191*id,side*0.51);
         c = a+height*vec3f(dir*(0.474+0.148*seed)+0.22*gust,0.043+0.137*spin+0.089*sin(v+dir),side);
-        thick = height*(0.009+0.014*alpha);
+        thick = height*(0.011+0.021*alpha);
+        if (i==7.0 && organ==2) {
+            a = arch(root,elbow,joint,0.627);
+            b = a+vec3f(0.301,0.27,0.032);
+            c = a+vec3f(0.873,0.061,0.159);
+            thick = 0.024;
+        }
+        if (i==6.0 && organ==2) {
+            a = arch(root,elbow,joint,0.507);
+            b = a+vec3f(0.44,0.41,-0.04);
+            c = a+vec3f(0.917,0.119,0.063);
+            thick = 0.036;
+        }
     }
     if (pixel.x<1.0) { return vec4f(a,thick); }
     if (pixel.x<2.0) { return vec4f(b,seed); }
