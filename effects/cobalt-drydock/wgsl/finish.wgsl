@@ -46,14 +46,14 @@ fn cycle() -> f32 { return fract(uniforms.time)*6.28318530718; }
 fn bell(x: f32) -> f32 { return exp(-x*x); }
 fn camera() -> vec3f {
     var t: f32 = cycle();
-    return vec3f(0.631*(uniforms.travel-0.5),0.871+0.319*(uniforms.altitude-0.5)+0.027*sin(4.0*t),2.117*(uniforms.approach-0.5)+0.231*sin(2.0*t));
+    return vec3f(0.351+0.537*(uniforms.travel-0.5),0.871+0.319*(uniforms.altitude-0.5)+0.027*sin(4.0*t),2.117*(uniforms.approach-0.5)+0.231*sin(2.0*t));
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = cycle();
     var portrait: f32 = 1.0-smoothstep(0.67,1.511,uniforms.resolution.x/uniforms.resolution.y);
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.29);
-    var yz: vec2f = turn(vec2f(film.y,0.951-0.191*portrait),-0.187+0.013*cos(t));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.011+0.041*sin(t+0.13));
+    var yz: vec2f = turn(vec2f(film.y,0.979-0.213*portrait),-0.173+0.013*cos(t));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.051+0.027*sin(t+0.13));
     return normalize(vec3f(xz.x,yz.x,max(0.001,xz.y)));
 }
 // The inboard ends of the shores and the shell use this same quadratic section.
@@ -80,7 +80,7 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var a: f32 = bell(q.x/radius)*bell(q.y/(0.091+0.111*id));
         var local: f32 = bell(length(p-lamp(0.0))*0.297);
         var brightness: f32 = a*smoothstep(0.591,0.961,id)*smoothstep(0.0,0.31,depth-d);
-        c += brightness*(vec3f(0.051,0.071,0.111)+0.811*local*sodium())*(0.021/radius);
+        c += brightness*(vec3f(0.071,0.103,0.179)+1.49*local*sodium())*(0.021/radius);
     }
     return c*uniforms.rain;
 }

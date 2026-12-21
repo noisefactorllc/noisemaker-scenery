@@ -29,8 +29,22 @@ fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = cycle();
     var p: vec3f = vec3f(0.0);
     var r: f32 = 0.0;
-    if (groupId<4) {
-        var bay: f32 = min(6.0,2.0*g+floor(k/40.0));
+    // The last half of the ladder atlas wraps around the nearest
+    // ladder, with the upright rails meeting the hoops at their joints.
+    if (groupId==3 && i>=40) {
+        var h: f32 = k-40.0;
+        var row: f32 = floor(h/7.0);
+        var arc: f32 = h-7.0*row+v;
+        r = 0.019;
+        if (h>=35.0) {
+            arc = h-34.0;
+            row = 4.0*v;
+            r = 0.013;
+        }
+        var az: f32 = 3.14159265*arc/7.0;
+        p = vec3f(-3.891+0.493*sin(az),1.351+1.107*row,lamp(0.0).z+1.0065-0.2455*cos(az));
+    } else if (groupId<4) {
+        var bay: f32 = 2.0*g+floor(k/40.0);
         var z: f32 = lamp(bay).z;
         var j: f32 = k-40.0*floor(k/40.0);
         if (j<22.0) {
@@ -95,18 +109,26 @@ fn draw(pixel: vec2f) -> vec4f {
             }
         }
     } else {
-        // Interlocking chain. Alternate the planes about the tangent of the coil.
+        // Lay each link along the previous link's tangent. The chain
+        // wraps around the bitt before turning toward the camera.
         var link: f32 = (g-10.0)*5.0+floor(k/16.0);
         var phi: f32 = f32(i%16)*0.392699081699+v*0.392699081699;
-        var u: f32 = link*0.171;
-        var theta: f32 = -1.511+u/0.84;
-        var across: vec3f = vec3f(cos(theta),0.0,sin(theta));
+        var xy: vec2f = vec2f(-1.911,3.811)+vec2f(0.641,0.359);
+        var az: f32 = 0.493;
+        for (var j: i32 = 0; j<29; j++) {
+            if (f32(j)>=link) { break; }
+            var h: f32 = f32(j);
+            az = 0.493+0.229*min(h,20.0)-1.87*smoothstep(20.0,27.0,h)+0.093*sin(1.127*h);
+            xy += 0.166*vec2f(-sin(az),cos(az));
+        }
+        az += 0.117-0.313*smoothstep(20.0,24.0,link);
+        var across: vec3f = vec3f(cos(az),0.0,sin(az));
         var along: vec3f = vec3f(-across.z,0.0,across.x);
-        var twist: f32 = 0.293+0.21*sin(link*0.731)+1.57*f32(i32(link)%2);
+        var twist: f32 = 0.479+0.189*sin(link*0.731)+1.57*f32(i32(link)%2);
         var crossway: vec3f = cos(twist)*across+vec3f(0.0,sin(twist),0.0);
-        var origin: vec3f = vec3f(-1.573,0.092,3.811)+across*(0.841+0.061*sin(theta*3.0)+0.081*cos(theta));
-        p = origin+0.121*along*cos(phi)+0.069*crossway*sin(phi);
-        r = 0.023;
+        var origin: vec3f = vec3f(xy.x,0.024+0.067*abs(sin(twist)),xy.y);
+        p = origin+0.121*along*cos(phi)+0.067*crossway*sin(phi);
+        r = 0.024;
     }
     return vec4f(p,r);
 }

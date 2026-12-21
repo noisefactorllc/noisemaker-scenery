@@ -19,7 +19,7 @@ out vec4 fragColor;
 float cycle() { return fract(time)*6.28318530718; }
 vec3 camera() {
     float t = cycle();
-    return vec3(0.631*(travel-0.5),0.871+0.319*(altitude-0.5)+0.027*sin(4.0*t),2.117*(approach-0.5)+0.231*sin(2.0*t));
+    return vec3(0.351+0.537*(travel-0.5),0.871+0.319*(altitude-0.5)+0.027*sin(4.0*t),2.117*(approach-0.5)+0.231*sin(2.0*t));
 }
 // The inboard ends of the shores and the shell use this same quadratic section.
 

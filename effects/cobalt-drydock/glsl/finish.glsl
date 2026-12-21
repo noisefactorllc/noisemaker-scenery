@@ -48,14 +48,14 @@ float cycle() { return fract(time)*6.28318530718; }
 float bell(float x) { return exp(-x*x); }
 vec3 camera() {
     float t = cycle();
-    return vec3(0.631*(travel-0.5),0.871+0.319*(altitude-0.5)+0.027*sin(4.0*t),2.117*(approach-0.5)+0.231*sin(2.0*t));
+    return vec3(0.351+0.537*(travel-0.5),0.871+0.319*(altitude-0.5)+0.027*sin(4.0*t),2.117*(approach-0.5)+0.231*sin(2.0*t));
 }
 vec3 viewRay(vec2 uv) {
     float t = cycle();
     float portrait = 1.0-smoothstep(0.67,1.511,resolution.x/resolution.y);
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.29);
-    vec2 yz = turn(vec2(film.y,0.951-0.191*portrait),-0.187+0.013*cos(t));
-    vec2 xz = turn(vec2(film.x,yz.y),0.011+0.041*sin(t+0.13));
+    vec2 yz = turn(vec2(film.y,0.979-0.213*portrait),-0.173+0.013*cos(t));
+    vec2 xz = turn(vec2(film.x,yz.y),0.051+0.027*sin(t+0.13));
     return normalize(vec3(xz.x,yz.x,max(0.001,xz.y)));
 }
 // The inboard ends of the shores and the shell use this same quadratic section.
@@ -82,7 +82,7 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         float a = bell(q.x/radius)*bell(q.y/(0.091+0.111*id));
         float local = bell(length(p-lamp(0.0))*0.297);
         float brightness = a*smoothstep(0.591,0.961,id)*smoothstep(0.0,0.31,depth-d);
-        c += brightness*(vec3(0.051,0.071,0.111)+0.811*local*sodium())*(0.021/radius);
+        c += brightness*(vec3(0.071,0.103,0.179)+1.49*local*sodium())*(0.021/radius);
     }
     return c*rain;
 }

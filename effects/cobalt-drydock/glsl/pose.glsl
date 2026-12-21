@@ -33,21 +33,19 @@ float spacing(float i) { return 7.117+4.611*i; }
 vec3 lamp(float i) { return vec3(-3.611,4.731,spacing(i*2.0)+0.411); }
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
-    float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/8.0);
-    float j = floor(pixel.y)-g*8.0;
+    float g = floor(pixel.y/12.0);
+    float j = floor(pixel.y)-g*12.0;
+    if (pixel.y>=156.0) {
+        g = 13.0+floor((pixel.y-156.0)/8.0);
+        j = floor(pixel.y)-156.0-(g-13.0)*8.0;
+    }
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
-    float b = hashCell(vec2(g,j+23.0));
-    float c = hashCell(vec2(g,j+45.0));
-    float side = 1.0-4.0*fract(g*0.5);
-    float key = a;
-
+    float key = 1.0;
     vec3 center = vec3(0.0);
     vec3 direction = vec3(0.0,1.0,0.0);
     float yaw = 0.0;
     vec3 extent = vec3(0.0);
-    key = 1.0;
     if (g<13.0) {
         float z = spacing(g);
         float h = 4.897+0.157*cos(2.117*g);
@@ -76,19 +74,25 @@ vec4 draw(vec2 pixel) {
             direction = vec3(0.29,1.0,0.0);
             key = 2.0;
         } else if (j==5.0) {
-            center = vec3(3.031,0.361,z);
-            extent = vec3(1.211,0.369,0.471);
-            key = 3.0;
-        } else if (j==6.0) {
-            vec3 heel = vec3(2.391,0.689,z);
-            vec3 endP = vec3(skin(1.739,z)+0.061,1.739,z);
-            center = mix(heel,endP,0.5);
-            direction = endP-heel;
-            extent = vec3(0.237,length(direction)*0.593,0.231);
-            key = 2.0;
-        } else {
             center = base;
             extent = vec3(0.27,0.19,0.269);
+            key = 2.0;
+        } else if (j<11.0) {
+            // Cross-laid keel blocks follow the curved lower hull.
+            float tier = j-6.0;
+            float y = 0.149+0.297*tier;
+            float x = skin(y,z);
+            float along = 2.0*fract(tier*0.5);
+            center = vec3(x-0.207+0.103*(a-0.5)+0.153*(seed-0.5),y,z+0.179*(a-0.5));
+            extent = vec3(0.783-0.061*tier-0.213*along,0.151,0.39+0.137*along);
+            yaw = (a-0.5)*0.079;
+            key = 5.0;
+        } else {
+            // Seat the iron shoe in the matching curve.
+            float y = 1.587;
+            center = vec3(skin(y,z)-0.087,y,z);
+            direction = vec3(0.082*(y-7.919),1.0,0.0);
+            extent = vec3(0.137,0.263,0.297);
             key = 2.0;
         }
     } else if (g==13.0) {
@@ -122,6 +126,27 @@ vec4 draw(vec2 pixel) {
             extent = vec3(0.039,0.041,4.613);
         }
         if (key<3.0) { key=2.0; }
+    } else if (g==25.0) {
+        // The mitre gate and its iron cap sit beyond the last prop.
+        key = 2.0;
+        center = vec3(-3.781+1.26*j,0.597+0.051*a,70.0+0.61*abs(j-3.5));
+        extent = vec3(0.607,0.667,0.41);
+        if (j==7.0) {
+            center = vec3(0.0,1.291,70.9);
+            extent = vec3(5.231,0.073,1.117);
+        }
+    } else if (g==26.0) {
+        key = 2.0;
+        center = vec3(-3.991+2.311*j,4.571,75.7+2.431*a);
+        extent = vec3(0.097,4.571,0.089);
+        if (j==4.0) {
+            center = vec3(0.0,8.831,76.9);
+            extent = vec3(4.911,0.217,1.231);
+        } else if (j>4.0) {
+            key = 4.0;
+            center = vec3(-3.071+2.39*(j-5.0),1.439,70.0);
+            extent = vec3(0.121,0.151,0.127);
+        }
     } else {
         float id = g-22.0;
         vec3 origin = vec3(-6.39,9.731+1.317*id,18.311+17.719*id);

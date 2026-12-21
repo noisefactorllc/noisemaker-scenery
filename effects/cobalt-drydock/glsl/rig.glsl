@@ -30,8 +30,22 @@ vec4 draw(vec2 pixel) {
     float t = cycle();
     vec3 p = vec3(0.0);
     float r = 0.0;
-    if (groupId<4) {
-        float bay = min(6.0,2.0*g+floor(k/40.0));
+    // The last half of the ladder atlas wraps around the nearest
+    // ladder, with the upright rails meeting the hoops at their joints.
+    if (groupId==3 && i>=40) {
+        float h = k-40.0;
+        float row = floor(h/7.0);
+        float arc = h-7.0*row+v;
+        r = 0.019;
+        if (h>=35.0) {
+            arc = h-34.0;
+            row = 4.0*v;
+            r = 0.013;
+        }
+        float az = 3.14159265*arc/7.0;
+        p = vec3(-3.891+0.493*sin(az),1.351+1.107*row,lamp(0.0).z+1.0065-0.2455*cos(az));
+    } else if (groupId<4) {
+        float bay = 2.0*g+floor(k/40.0);
         float z = lamp(bay).z;
         float j = k-40.0*floor(k/40.0);
         if (j<22.0) {
@@ -96,18 +110,26 @@ vec4 draw(vec2 pixel) {
             }
         }
     } else {
-        // Interlocking chain. Alternate the planes about the tangent of the coil.
+        // Lay each link along the previous link's tangent. The chain
+        // wraps around the bitt before turning toward the camera.
         float link = (g-10.0)*5.0+floor(k/16.0);
         float phi = float(i%16)*0.392699081699+v*0.392699081699;
-        float u = link*0.171;
-        float theta = -1.511+u/0.84;
-        vec3 across = vec3(cos(theta),0.0,sin(theta));
+        vec2 xy = vec2(-1.911,3.811)+vec2(0.641,0.359);
+        float az = 0.493;
+        for (int j = 0; j<29; j++) {
+            if (float(j)>=link) { break; }
+            float h = float(j);
+            az = 0.493+0.229*min(h,20.0)-1.87*smoothstep(20.0,27.0,h)+0.093*sin(1.127*h);
+            xy += 0.166*vec2(-sin(az),cos(az));
+        }
+        az += 0.117-0.313*smoothstep(20.0,24.0,link);
+        vec3 across = vec3(cos(az),0.0,sin(az));
         vec3 along = vec3(-across.z,0.0,across.x);
-        float twist = 0.293+0.21*sin(link*0.731)+1.57*float(int(link)%2);
+        float twist = 0.479+0.189*sin(link*0.731)+1.57*float(int(link)%2);
         vec3 crossway = cos(twist)*across+vec3(0.0,sin(twist),0.0);
-        vec3 origin = vec3(-1.573,0.092,3.811)+across*(0.841+0.061*sin(theta*3.0)+0.081*cos(theta));
-        p = origin+0.121*along*cos(phi)+0.069*crossway*sin(phi);
-        r = 0.023;
+        vec3 origin = vec3(xy.x,0.024+0.067*abs(sin(twist)),xy.y);
+        p = origin+0.121*along*cos(phi)+0.067*crossway*sin(phi);
+        r = 0.024;
     }
     return vec4(p,r);
 }

@@ -18,10 +18,13 @@ out vec4 fragColor;
 
 // Cull each moving cluster as a unit. Include the full tilt of every member.
 vec4 draw(vec2 pixel) {
-    int first = int(pixel.y)*8;
+    int g = int(pixel.y);
+    int first = 12*g;
+    int count = 12;
+    if (g>=13) { first = 156+(g-13)*8; count = 8; }
     vec3 lo = vec3(10000.0);
     vec3 hi = vec3(-10000.0);
-    for (int j = 0; j < 8; j++) {
+    for (int j = 0; j < count; j++) {
         int i = first+j;
         vec3 p = texelFetch(poseTex,ivec2(0,i),0).xyz;
         vec4 u = texelFetch(poseTex,ivec2(1,i),0);
@@ -32,7 +35,7 @@ vec4 draw(vec2 pixel) {
         hi = max(hi,p+r);
     }
     if (pixel.x < 1.0) { return vec4(lo-vec3(0.002),float(first)); }
-    return vec4(hi+vec3(0.002),float(first+8));
+    return vec4(hi+vec3(0.002),float(first+count));
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

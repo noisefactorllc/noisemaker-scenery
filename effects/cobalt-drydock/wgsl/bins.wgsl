@@ -18,7 +18,7 @@ struct Uniforms {
 fn cycle() -> f32 { return fract(uniforms.time)*6.28318530718; }
 fn camera() -> vec3f {
     var t: f32 = cycle();
-    return vec3f(0.631*(uniforms.travel-0.5),0.871+0.319*(uniforms.altitude-0.5)+0.027*sin(4.0*t),2.117*(uniforms.approach-0.5)+0.231*sin(2.0*t));
+    return vec3f(0.351+0.537*(uniforms.travel-0.5),0.871+0.319*(uniforms.altitude-0.5)+0.027*sin(4.0*t),2.117*(uniforms.approach-0.5)+0.231*sin(2.0*t));
 }
 // The inboard ends of the shores and the shell use this same quadratic section.
 
