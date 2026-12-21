@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 precision highp float;
-
+precision highp int;
 uniform vec2 resolution;
 uniform float time;
 uniform float travel;
@@ -14,644 +14,708 @@ uniform float mist;
 uniform float sunbeams;
 uniform float leaves;
 uniform float warmth;
-
+uniform highp sampler2D branchTex;
+uniform highp sampler2D listTex;
+uniform highp sampler2D standTex;
+uniform highp sampler2D sectionTex;
+uniform highp sampler2D faceTex;
+uniform highp sampler2D wallTex;
+uniform highp sampler2D bedTex;
+uniform highp sampler2D flowTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 const float PERIOD_Z = 36.0;
-const float BAY_Z = 36.0;
 
 float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
 float wrapMod(float x, float m) { return x - m * floor(x / m); }
 
 float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+    uint h = (uint(int(floor(p.x*71.0+4.0)))*1597334677u) ^ (uint(int(floor(p.y*83.0+3.0)))*3812015801u);
+    h = (h^(h>>16u))*2246822519u;
+    h = (h^(h>>13u))*3266489917u;
+    return float(h^(h>>16u))*2.32830643654e-10;
+}
+float gorgeX(float z) {
+    float a = z*TAU/PERIOD_Z;
+    return 0.71*sin(a)-0.36*cos(2.0*a+0.35)+0.13*cos(4.0*a);
 }
 
-float noise2(vec2 p) {
+vec3 boat() {
+    float z = fract(travel)*PERIOD_Z;
+    float t = TAU*fract(time);
+    return vec3(gorgeX(z)+1.15*(sat(drift)-0.5)+0.091*sin(t),1.08+0.045*cos(2.0*t),z);
+}
+float mappedNoise(vec2 p, float period) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-        u.y
-    );
+    vec2 u = f*f*(vec2(3.0)-2.0*f);
+    float y0 = wrapMod(i.y,period);
+    float y1 = wrapMod(i.y+1.0,period);
+    return mix(mix(hash21(vec2(i.x,y0)),hash21(vec2(i.x+1.0,y0)),u.x),
+               mix(hash21(vec2(i.x,y1)),hash21(vec2(i.x+1.0,y1)),u.x),u.y);
 }
 
-float noise2Z(vec2 p, float repY) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    float y0 = wrapMod(i.y, repY);
-    float y1 = wrapMod(i.y + 1.0, repY);
-    return mix(
-        mix(hash21(vec2(i.x, y0)), hash21(vec2(i.x + 1.0, y0)), u.x),
-        mix(hash21(vec2(i.x, y1)), hash21(vec2(i.x + 1.0, y1)), u.x),
-        u.y
-    );
+vec4 readBed(vec2 p) {
+    vec2 q = vec2(clamp(p.x*32.0+223.5,0.0,446.999),clamp(wrapMod(p.y/0.045-0.5,800.0),0.0,799.9999));
+    ivec2 i = ivec2(q);
+    ivec2 j = ivec2(i.x,(i.y+1)%800);
+    vec2 f = fract(q);
+    return mix(mix(texelFetch(bedTex,i,0),texelFetch(bedTex,i+ivec2(1,0),0),f.x),
+               mix(texelFetch(bedTex,j,0),texelFetch(bedTex,j+ivec2(1,0),0),f.x),f.y);
 }
 
-float fbm3Z(vec2 p, float repY) {
-    float v = 0.0;
-    float a = 0.52;
-    vec2 q = p;
-    float r = repY;
-    for (int i = 0; i < 3; i++) {
-        v += a * noise2Z(q, r);
-        q = vec2(q.x * 2.0 + 7.13, q.y * 2.0);
-        r *= 2.0;
-        a *= 0.48;
-    }
-    return v;
+vec4 readFlow(vec2 p) {
+    vec2 q = vec2(clamp(p.x*32.0+223.5,0.0,446.999),clamp(wrapMod(p.y/0.045-0.5,800.0),0.0,799.9999));
+    ivec2 i = ivec2(q);
+    ivec2 j = ivec2(i.x,(i.y+1)%800);
+    vec2 f = fract(q);
+    return mix(mix(texelFetch(flowTex,i,0),texelFetch(flowTex,i+ivec2(1,0),0),f.x),
+               mix(texelFetch(flowTex,j,0),texelFetch(flowTex,j+ivec2(1,0),0),f.x),f.y);
 }
 
-float fbm4(vec2 p) {
-    float s = 0.0;
-    float a = 0.5;
-    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-    for (int i = 0; i < 4; i++) {
-        s += a * noise2(p);
-        p = rot * p * 2.03 + vec2(13.7, 9.3);
-        a *= 0.5;
-    }
-    return s;
+vec2 shell(vec2 p) {
+    return vec2(readBed(p).x,readFlow(p).x);
 }
 
-float sdBox(vec3 p, vec3 b) {
-    vec3 q = abs(p) - b;
-    return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+vec4 readWall(vec2 p) {
+    vec2 q = vec2(clamp(p.x/0.0375+223.5,0.0,446.999),clamp(wrapMod(p.y/0.045-0.5,800.0),0.0,799.9999));
+    ivec2 i = ivec2(q);
+    ivec2 j = ivec2(i.x,(i.y+1)%800);
+    vec2 f = fract(q);
+    return mix(mix(texelFetch(wallTex,i,0),texelFetch(wallTex,i+ivec2(1,0),0),f.x),
+               mix(texelFetch(wallTex,j,0),texelFetch(wallTex,j+ivec2(1,0),0),f.x),f.y);
 }
 
-float sdSegment(vec3 p, vec3 a, vec3 b, float ra, float rb) {
-    vec3 pa = p - a;
-    vec3 ba = b - a;
-    float h = sat(dot(pa, ba) / max(1e-5, dot(ba, ba)));
-    return length(pa - ba * h) - mix(ra, rb, h);
+vec2 wallSpace(vec3 p) {
+    return vec2(max(0.02,p.y)*(2.0*step(gorgeX(p.z),p.x)-1.0),p.z);
+}
+float cliffGap(vec3 p) {
+    vec2 q = wallSpace(p);
+    return (readWall(q).x-p.x)*sign(q.x);
+}
+float patchHeight(vec4 h, vec2 q) {
+    vec2 f = fract(q);
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+vec2 clearances(vec3 p) {
+    float v = clamp(wrapMod(p.z/0.045-0.5,800.0),0.0,799.9999);
+    vec2 xz = vec2(clamp(p.x*32.0+223.5,0.0,446.999),v);
+    float floorY = patchHeight(texelFetch(sectionTex,ivec2(xz),0),xz);
+    float s = 2.0*step(0.0,p.x)-1.0;
+    vec2 yz = vec2(clamp(s*max(0.02,p.y)/0.0375+223.5,0.0,446.999),v);
+    float x = patchHeight(texelFetch(faceTex,ivec2(yz),0),yz);
+    return vec2(p.y-floorY,(x-p.x)*s);
 }
 
-float gorgeCenterX(float pzLin) {
-    float a = pzLin * (TAU / PERIOD_Z);
-    return 0.72 * sin(a) - 0.28 * cos(2.0 * a + 0.35);
-}
-
-float riverBedY(vec2 xz, float zScroll) {
-    float pzLin = xz.y + zScroll;
-    float cx = gorgeCenterX(pzLin);
-    float ax = abs(xz.x - cx);
-    float channel = -0.36 + 0.10 * sin(pzLin * (6.0 * TAU / PERIOD_Z));
-    float bank = smoothstep(1.55, 3.25, ax) * 0.72;
-    float cobble = (noise2Z(vec2(xz.x * 2.6, pzLin * 2.5), 90.0) - 0.5) * 0.14;
-    return channel + bank + cobble;
-}
-
-// Sunlit golden autumn morning sky framed by overhanging crimson, tangerine, and gold Japanese maple canopies
-vec3 evalAutumnSky(vec3 rd, vec3 sunDir) {
-    float sb = 0.55 + 0.65 * sat(sunbeams);
-    float mAmt = sat(maple);
-    float up = sat(rd.y);
-    float az = atan(rd.x, max(rd.z, 0.001));
-    float sunDot = sat(dot(rd, sunDir));
-
-    vec3 skyGold = vec3(0.92, 0.80, 0.56) * sb;
-    vec3 skyPale = vec3(0.56, 0.66, 0.70);
-    vec3 sky = mix(skyGold, skyPale, smoothstep(0.08, 0.55, up));
-    sky += vec3(0.84, 0.68, 0.38) * pow(max(1e-4, sunDot), 9.0) * 0.44 * sb;
-
-    // Distant sunlit amber-crimson forested mountain gorge opening
-    float farHills = 0.24 + 0.16 * smoothstep(0.06, 0.48, abs(az)) + 0.04 * fbm4(vec2(az * 12.0, 2.5));
-    if (rd.y < farHills) {
-        float aaH = 1.0 - smoothstep(farHills - 0.004, farHills, rd.y);
-        float fTex = fbm4(vec2(az * 24.0, rd.y * 28.0));
-        vec3 amberTree = vec3(0.38, 0.24, 0.06) * sb;
-        vec3 crimsonTree = vec3(0.46, 0.10, 0.045) * (0.45 + 0.75 * mAmt);
-        vec3 deepPine = vec3(0.055, 0.075, 0.032);
-        vec3 hillCol = mix(deepPine, amberTree, smoothstep(0.24, 0.65, fTex));
-        hillCol = mix(hillCol, crimsonTree, smoothstep(0.55, 0.85, fTex) * 0.72);
-        float mistBand = exp(-sq(max(0.0, rd.y) * 14.0)) * (0.45 + 0.55 * sat(mist));
-        hillCol = mix(hillCol, vec3(0.76, 0.66, 0.50) * sb, sat(mistBand * 0.70));
-        sky = mix(sky, hillCol, aaH);
-    }
-
-    // Overarching crimson crimson, vermilion, and golden-amber maple boughs framing upper gorge walls
-    float archOpen = 0.28 - 0.16 * exp(-sq(az * 3.6));
-    if (rd.y > archOpen) {
-        vec2 cUV = rd.xz / (rd.y + 0.15);
-        float l1 = fbm4(cUV * 3.6 + vec2(1.7, -1.1));
-        float l2 = fbm4(cUV * 9.5 + vec2(l1 * 1.5, -l1 * 1.3));
-        float leafDens = smoothstep(0.20, 0.64, l1 * 0.54 + l2 * 0.46);
-        float archCov = sat(smoothstep(archOpen, archOpen + 0.20, rd.y) * (0.50 + 0.50 * smoothstep(0.08, 0.46, abs(az))));
-        vec3 darkBranch = vec3(0.045, 0.032, 0.022);
-        vec3 deepCrimson = vec3(0.36, 0.036, 0.022);
-        vec3 brightVermil = vec3(0.78, 0.14, 0.038) * (0.45 + 0.75 * mAmt);
-        vec3 goldMaple = vec3(0.86, 0.46, 0.075) * sb;
-        vec3 canCol = mix(deepCrimson, brightVermil, smoothstep(0.25, 0.62, l2));
-        canCol = mix(canCol, goldMaple, smoothstep(0.58, 0.88, l1 * 0.55 + l2 * 0.45) * (0.55 + 0.45 * pow(max(1e-4, sunDot), 1.6)));
-        canCol = mix(darkBranch, canCol, smoothstep(0.16, 0.42, l2));
-        float chink = smoothstep(0.76, 0.94, 1.0 - (l1 * 0.56 + l2 * 0.44));
-        sky = mix(sky, canCol, sat(archCov * (0.74 + 0.26 * leafDens) * (1.0 - chink * 0.56)));
-    }
-    return sky;
-}
-
-// Gorge fractured basalt walls, mossy rapids boulders, drooping Japanese maples & single signature arched footbridge
-// matId: 1 = fractured basalt rock & mossy boulders, 2 = vermilion lacquer footbridge, 3 = stone abutments & bronze finials, 4 = maple foliage, 5 = gnarled maple bark
-vec2 mapAutumnGorge(vec3 p, float zScroll) {
-    float pzLin = p.z + zScroll;
-    float cx = gorgeCenterX(pzLin);
-    float dx = p.x - cx;
-    float ax = abs(dx);
-    // Single signature Kyoto footbridge per 36m vista (iconic 10.5m centerpiece at t000, open misty gorge at t050)
-    float bz = wrapMod(pzLin - 28.5, BAY_Z) - 0.5 * BAY_Z;
-
-    float bY = (p.y < 1.1) ? riverBedY(p.xz, zScroll) : 0.45;
-    vec2 best = vec2(p.y - bY, 1.0);
-
-    // Sharp faceted angular fractured basalt river boulders creating whitewater rapids chutes
-    if (ax < 3.2 && p.y < 1.40) {
-        float bStep = 6.0;
-        float kIdx = floor(pzLin / bStep);
-        float kMod = wrapMod(kIdx, 6.0);
-        float kz = wrapMod(pzLin, bStep) - 0.5 * bStep;
-        for (int k = 0; k < 2; k++) {
-            float fk = float(k);
-            float h1 = hash21(vec2(kMod * 11.7 + fk * 7.3, 5.1));
-            float h2 = hash21(vec2(kMod * 17.1 + fk * 3.9, 19.7));
-            float bx = (h1 - 0.5) * 3.4;
-            float bzPos = (h2 - 0.5) * 3.8;
-            float rad = 0.54 + 0.32 * hash21(vec2(kMod * 5.9 + fk * 13.1, 11.3));
-            vec3 q = vec3(dx - bx, (p.y + 0.16) * 1.38, kz - bzPos);
-            float ang = (h1 + h2) * 3.1;
-            float ca = cos(ang); float sa = sin(ang);
-            vec3 qr = vec3(q.x * ca - q.z * sa, q.y, q.x * sa + q.z * ca);
-            float cutA = abs(qr.x * 0.78 + qr.y * 0.56) - rad * 0.72;
-            float cutB = abs(qr.z * 0.78 - qr.x * 0.42 + qr.y * 0.44) - rad * 0.74;
-            float cutC = qr.y - rad * 0.66 - 0.12 * sin(qr.x * 4.5 + qr.z * 3.8);
-            float bump = (1.0 - abs(noise2Z(vec2(p.x * 4.2, pzLin * 4.0), 144.0) * 2.0 - 1.0) - 0.5) * 0.16;
-            float dB = (max(length(qr) - rad, max(cutA, max(cutB, cutC))) + bump) * 0.76;
-            if (dB < best.x) { best = vec2(dB, 1.0); }
-        }
-    }
-
-    // Broken angular cleaved basalt gorge walls with blocky stepped cliff faces & sharp overhang ledges
-    float wallW = 3.05 + 0.56 * smoothstep(0.0, 3.8, p.y) + 0.36 * sin(pzLin * (3.0 * TAU / PERIOD_Z) + (dx > 0.0 ? 0.6 : -0.9));
-    float wallGap = wallW - ax;
-    float dCliff = (wallGap - 0.72) * 0.66;
-    if (wallGap < 1.45) {
-        // Sharp blocky basalt cleavage steps (vertical columnar ribs + horizontal stepped shelf breaks)
-        float colCell = fract(pzLin * 0.5 + 0.35 * sin(p.y * 0.9 + (dx > 0.0 ? 1.2 : -0.8)));
-        float colBlock = (smoothstep(0.06, 0.24, colCell) - smoothstep(0.76, 0.94, colCell) - 0.5) * 0.34;
-        float ySt = (p.y + 0.25) * 1.15 + 0.22 * sin(pzLin * (TAU / 9.0));
-        float rockStep = (floor(ySt) + smoothstep(0.06, 0.26, fract(ySt)) - 0.5) * 0.28;
-        float ridgeCrag = (1.0 - abs(noise2Z(vec2(p.y * 1.35 + p.x * 0.85, pzLin * 1.0), 36.0) * 2.0 - 1.0) - 0.5) * 0.62;
-        float ridgeCrag2 = (1.0 - abs(noise2Z(vec2(p.y * 3.8 - p.x * 2.6, pzLin * 3.0), 108.0) * 2.0 - 1.0) - 0.5) * 0.28;
-        float crag = (noise2Z(vec2(p.y * 0.85 + p.x * 0.55, pzLin * 0.75), 27.0) - 0.5) * 0.48 + ridgeCrag + ridgeCrag2;
-        dCliff = (wallGap + colBlock + crag + rockStep * 0.32) * 0.64;
-    }
-    if (dCliff < best.x) { best = vec2(dCliff, 1.0); }
-
-    // Gnarled dark-bark Japanese maple trunks & gracefully drooping layered Acer palmatum weeping bough sprays
-    float dMapleBound = max(0.75 - ax, max(0.75 - p.y, p.y - 5.25));
-    if (dMapleBound < 0.36) {
-        float tStep = 6.0;
-        float tIdx = floor(pzLin / tStep);
-        float tMod = wrapMod(tIdx, 6.0);
-        float tz = wrapMod(pzLin, tStep) - 0.5 * tStep;
-        float side = (dx >= 0.0) ? 1.0 : -1.0;
-        float th1 = hash21(vec2(tMod * 9.7 + side * 4.1, 7.3));
-        float th2 = hash21(vec2(tMod * 13.3 - side * 6.7, 17.9));
-        float treeZ = (th1 - 0.5) * 1.05;
-        float baseX = 3.55 + 0.30 * th2;
-        float crownY = 3.45 + 0.70 * th1;
-        float crownX = 1.65 + 0.52 * th2;
-
-        vec3 pTree = vec3(ax, p.y, tz);
-        vec3 trA = vec3(baseX + 1.65, 0.80, treeZ);
-        vec3 trMid = vec3(baseX - 0.18, 2.55 + 0.30 * th2, clamp(treeZ + (th2 - 0.5) * 0.30, -1.55, 1.55));
-        float zTip1 = clamp(treeZ + (th1 - 0.5) * 0.55, -1.50, 1.50);
-        float zTip2 = clamp(treeZ - (th2 - 0.5) * 0.85, -1.50, 1.50);
-        float zTip3 = clamp(treeZ + (th2 - 0.5) * 0.85, -1.50, 1.50);
-        vec3 trTip = vec3(crownX - 0.12, crownY + 0.14, zTip1);
-        vec3 br2Tip = vec3(crownX + 0.58, crownY + 0.68, zTip2);
-        vec3 br3Tip = vec3(crownX + 0.22, crownY - 0.26, zTip3);
-        // Solid graceful forked lower dark-bark branch silhouettes threading under the weeping maple sprays
-        vec3 br4Mid = vec3(crownX + 0.72, crownY - 0.24, clamp(treeZ + (th1 - 0.5) * 0.42, -1.50, 1.50));
-        vec3 br4Tip = vec3(crownX - 0.10, crownY - 0.42, clamp(zTip1 + 0.24, -1.55, 1.55));
-        vec3 br5Tip = vec3(crownX + 0.20, crownY - 0.62, clamp(zTip3 - 0.20, -1.55, 1.55));
-        float dTrunk = min(sdSegment(pTree, trA, trMid, 0.15, 0.088),
-                           min(sdSegment(pTree, trMid, trTip, 0.082, 0.032),
-                               min(sdSegment(pTree, trMid, br2Tip, 0.072, 0.030),
-                                   min(sdSegment(pTree, trMid, br3Tip, 0.064, 0.028),
-                                       min(sdSegment(pTree, trMid, br4Mid, 0.060, 0.040),
-                                           min(sdSegment(pTree, br4Mid, br4Tip, 0.040, 0.026),
-                                               sdSegment(pTree, br4Mid, br5Tip, 0.038, 0.025)))))));
-        if (dTrunk < best.x) { best = vec2(dTrunk, 5.0); }
-
-        // Drooping thin arched horizontal-fanning maple sprays curving softly down over the gorge
-        if (p.y > 2.10) {
-            float droop1 = 0.22 * sq(max(0.0, (crownX + 0.65) - ax));
-            vec3 pDroop = vec3(ax, p.y + droop1, tz);
-            vec3 c1 = vec3(crownX - 0.06, crownY + 0.20, zTip1);
-            vec3 c2 = vec3(crownX + 0.58, crownY + 0.72, zTip2);
-            vec3 c3 = vec3(crownX + 0.26, crownY - 0.12, zTip3);
-            float dFan1 = (length((pDroop - c1) / vec3(1.12, 0.26, 1.18)) - 1.0) * 0.36;
-            float dFan2 = (length((pDroop - c2) / vec3(1.18, 0.30, 1.22)) - 1.0) * 0.38;
-            float dFan3 = (length((pDroop - c3) / vec3(0.96, 0.24, 1.02)) - 1.0) * 0.34;
-            float dRaw = min(min(dFan1, dFan2), dFan3);
-            float dCrown = dRaw * 0.58;
-            if (dRaw < 0.22) {
-                // Inward-only laciniate foliage carving so noise scallops edges without spawning detached floating blobs
-                float leafCoarse = noise2Z(vec2((ax - p.y * 0.75) * 2.8, pzLin * 2.0), 72.0) * 0.16;
-                float leafLace = (1.0 - abs(noise2Z(vec2((ax + p.y * 1.2) * 8.2, pzLin * 6.0), 216.0) * 2.0 - 1.0)) * 0.13;
-                float leafCut = max(0.0, leafCoarse + leafLace - 0.06);
-                dCrown = min(min(dFan1 + leafCut, dFan2 + leafCut * 0.92), dFan3 + leafCut * 0.88) * 0.58;
+vec2 traceBanks(vec3 eye, vec3 ray, float limit) {
+    float t = 0.08;
+    float last = 0.0;
+    for (int i = 0; i<211; i++) {
+        if (t>=limit) { break; }
+        vec3 p = eye+t*ray;
+        if (abs(p.x)>6.96 || p.y>8.26) { break; }
+        vec2 gap = clearances(p);
+        if (min(gap.x,gap.y)<0.0) {
+            float a = last;
+            float b = t;
+            for (int j = 0; j<6; j++) {
+                float mid = 0.5*(a+b);
+                vec2 g = clearances(eye+mid*ray);
+                if (min(g.x,g.y)<0.0) { b = mid; gap = g; } else { a = mid; }
             }
-            dCrown = max(dCrown, 0.58 - ax);
-            if (dCrown < best.x) { best = vec2(dCrown, 4.0); }
+            if (gap.y<gap.x) { return vec2(b,5.0); }
+            vec2 height = shell(eye.xz+b*ray.xz);
+            return vec2(b,1.0+step(height.x,height.y));
         }
-    } else if (dMapleBound < best.x) {
-        best = vec2(dMapleBound, 4.0);
+        last = t;
+        float stepY = gap.x*0.39;
+        float stepX = gap.y*0.269;
+        // Increase the minimum stride only on grazing rays that have
+        // already spent the near part of the march along the river.
+        float reach = max(0.0,float(i)-89.0);
+        float stride = 0.013+0.0034*t+0.000039*reach*reach;
+        t += max(stride,min(stepX,stepY));
     }
-
-    // Single signature Kyoto arched vermilion wooden bridge with giboshi post finials & coursed stone abutments
-    float dBridgeBox = max(abs(bz) - 0.92, max(ax - 3.95, max(0.0 - p.y, p.y - 3.65)));
-    if (dBridgeBox < 0.45) {
-        float archY = 2.48 - 0.052 * dx * dx;
-        float dDeck = sdBox(vec3(dx, p.y - archY, bz), vec3(3.65, 0.13, 0.64));
-        float dGirder = sdBox(vec3(dx, p.y - (archY - 0.15), abs(bz) - 0.52), vec3(3.65, 0.09, 0.08));
-        float dRailTop = sdBox(vec3(dx, p.y - (archY + 0.60), abs(bz) - 0.56), vec3(3.65, 0.058, 0.058));
-        float dRailMid = sdBox(vec3(dx, p.y - (archY + 0.33), abs(bz) - 0.56), vec3(3.65, 0.042, 0.044));
-        float postCell = abs(fract(dx * 1.65 + 0.5) - 0.5) / 1.65;
-        float dBalust = sdBox(vec3(postCell, p.y - (archY + 0.31), abs(bz) - 0.56), vec3(0.045, 0.31, 0.045));
-        dBalust = max(dBalust, ax - 3.55);
-        float dNewel = sdBox(vec3(abs(dx) - 0.02, p.y - (archY + 0.44), abs(bz) - 0.56), vec3(0.082, 0.40, 0.082));
-        float dBridge = min(min(dDeck, dGirder), min(min(dRailTop, dRailMid), min(dBalust, dNewel))) * 0.68;
-        if (dBridge < best.x) { best = vec2(dBridge, 2.0); }
-
-        // Tapered bronze giboshi finial crowning the central arched newel posts
-        vec3 gq = vec3(abs(dx) - 0.02, p.y - (archY + 0.90), abs(bz) - 0.56);
-        float dFinial = (length(vec3(gq.x, gq.y * 0.72, gq.z)) - 0.072) * 0.78;
-        float dPier = sdBox(vec3(ax - 3.15, p.y - 1.05, bz), vec3(0.45, 1.25, 0.72));
-        float dStone = min(dPier, dFinial);
-        if (dStone < best.x) { best = vec2(dStone, 3.0); }
-    } else if (dBridgeBox < best.x) {
-        best = vec2(dBridgeBox, 2.0);
-    }
-
-    return best;
+    return vec2(limit,0.0);
 }
 
-// Surface obstacle proximity for rapids foam: exposed boulders and rocky canyon banks only (never submerged riverbed)
-float riverObstacleDist(vec3 p, float zScroll) {
-    float pzLin = p.z + zScroll;
-    float cx = gorgeCenterX(pzLin);
-    float dx = p.x - cx;
-    float ax = abs(dx);
+float mineralAt(vec3 p, float cycles) {
+    vec3 v = p*(cycles*64.0/PERIOD_Z);
+    float y = floor(v.y);
+    float f = fract(v.y);
+    vec2 q = vec2(v.x+113.0*y,v.z);
+    return mix(mappedNoise(q,cycles*64.0),mappedNoise(q+vec2(113.0,0.0),cycles*64.0),f*f*(3.0-2.0*f));
+}
 
-    float crag = (noise2Z(vec2(p.y * 0.85 + p.x * 0.55, pzLin * 0.75), 27.0) * 0.65
-                + noise2Z(vec2(p.y * 2.1 + p.x * 1.4, pzLin * 2.0), 72.0) * 0.35 - 0.5) * 0.86;
-    float wallW = 3.05 + 0.56 * smoothstep(0.0, 3.8, p.y) + 0.36 * sin(pzLin * (3.0 * TAU / PERIOD_Z) + (dx > 0.0 ? 0.6 : -0.9));
-    float dObs = ((wallW - ax) + crag) * 0.76;
+vec4 mapleHit(vec3 eye, vec3 d, vec3 top, float limit) {
+    vec3 scale = vec3(1.0,2.31,1.0);
+    if (top.y<2.64) { scale.y = 1.71; }
+    vec3 u = d*scale;
+    vec3 v = (eye-top)*scale;
+    float A = dot(u,u);
+    float B = dot(v,u);
+    float C = dot(v,v)-0.425;
+    float disc = B*B-A*C;
+    if (disc<=0.0) { return vec4(0.0,0.0,0.0,limit); }
+    float nearT = (-B-sqrt(disc))/A;
+    if (nearT>limit) { return vec4(0.0,0.0,0.0,limit); }
+    float farT = (-B+sqrt(disc))/A;
+    float wind = 0.27*sin(0.8*top.x+fract(time)*TAU+top.z*TAU/6.0);
+    for (int i = 0; i<3; i++) {
+        float dist = mix(nearT,farT,0.13+0.32*float(i));
+        if (dist>limit) { break; }
+        if (dist<0.03) { continue; }
+        vec3 p = eye+d*dist;
+        vec3 rel = v+u*dist;
+        float span = dot(rel,rel);
+        vec2 q = vec2(3.74*p.x-4.62*p.y,p.z*3.0+4.62*p.y);
+        float a = mappedNoise(q,108.0);
+        float b = mappedNoise(vec2(8.71*p.x+wind,9.0*p.z+6.71*p.y+a),324.0);
+        float leaf = mineralAt(p+vec3(0.071*wind,0.012*b,0.0),15.0);
+        float density = a*0.32+b*0.17+leaf*0.51;
+        if (density<0.488+0.49*span-0.01*maple) { continue; }
+        // A vector of length above two carries leaf radiance parameters.
+        return vec4(2.0+leaf,b,rel.y+0.4*a,dist);
+    }
+    return vec4(0.0,0.0,0.0,limit);
+}
 
-    if (ax < 3.2) {
-        float bStep = 6.0;
-        float kIdx = floor(pzLin / bStep);
-        float kMod = wrapMod(kIdx, 6.0);
-        float kz = wrapMod(pzLin, bStep) - 0.5 * bStep;
-        for (int k = 0; k < 2; k++) {
-            float fk = float(k);
-            float h1 = hash21(vec2(kMod * 11.7 + fk * 7.3, 5.1));
-            float h2 = hash21(vec2(kMod * 17.1 + fk * 3.9, 19.7));
-            float bx = (h1 - 0.5) * 3.4;
-            float bzPos = (h2 - 0.5) * 3.8;
-            float rad = 0.54 + 0.32 * hash21(vec2(kMod * 5.9 + fk * 13.1, 11.3));
-            vec3 q = vec3(dx - bx, (p.y + 0.16) * 1.38, kz - bzPos);
-            float bump = (noise2Z(vec2(p.x * 3.0, pzLin * 3.0), 108.0) - 0.5) * 0.16;
-            dObs = min(dObs, (length(q) - rad + bump) * 0.78);
+// Intersect a tapered circular frustum and close each end with a sphere.
+// Keep the normal in world coordinates for grazing and wet-bark highlights.
+vec4 limbHit(vec3 eye, vec3 ray, vec4 a, vec4 b, float clipDepth, float limit) {
+    vec3 axis = b.xyz-a.xyz;
+    float len = max(0.001,length(axis));
+    axis /= len;
+    vec3 q = eye-a.xyz;
+    float w = dot(axis,ray);
+    float s = dot(axis,q);
+    float slope = (b.w-a.w)/len;
+    vec3 delta = q-axis*s;
+    vec3 v = ray-axis*w;
+    float r = a.w+s*slope;
+    float k = w*slope;
+    float A = dot(v,v)-k*k;
+    float B = dot(v,delta)-k*r;
+    float C = dot(delta,delta)-r*r;
+    float disc = B*B-A*C;
+    float d = limit;
+    vec3 normal = vec3(0.0);
+    if (disc>0.0 && abs(A)>1e-7) {
+        float t = (-B-sqrt(disc))/A;
+        float h = s+t*w;
+        if (h>=0.0 && h<=len && t>clipDepth && t<d) {
+            d = t;
+            normal = (delta+t*v)-axis*(slope*(r+k*t));
         }
     }
-    return dObs;
-}
-
-// Shade fractured broken basalt cliffs, velvet moss margins, backlit maple foliage, lacquer bridge & bronze finials
-vec3 shadeAutumnSolid(vec3 p, vec3 nIn, float matId, vec3 ray, float zScroll, vec3 sunDir) {
-    float pzLin = p.z + zScroll;
-    float mAmt = sat(maple);
-    float lfAmt = sat(leaves);
-    float sb = 0.55 + 0.65 * sat(sunbeams);
-
-    float tex = fbm3Z(vec2((p.x + p.y) * 1.9, pzLin * 1.5), 54.0);
-    float fine = noise2Z(vec2(p.x * 11.0 + p.y * 9.0, pzLin * 10.0), 360.0);
-    float faultA = 1.0 - abs(noise2Z(vec2(p.y * 4.2 + p.x * 3.2, pzLin * 3.5), 126.0) * 2.0 - 1.0);
-    float faultB = 1.0 - abs(noise2Z(vec2(p.y * 10.5 - p.x * 7.2, pzLin * 8.0), 288.0) * 2.0 - 1.0);
-    float rockAO = smoothstep(0.06, 0.50, faultA) * mix(0.50, 1.0, smoothstep(0.08, 0.56, faultB));
-    vec3 n = normalize(nIn + vec3((fine - 0.5) * 0.46 + (faultB - 0.5) * 0.56, (tex - 0.5) * 0.28 + (faultA - 0.5) * 0.40, (fine - 0.5) * 0.46));
-    vec3 albedo = vec3(0.2);
-    float roughness = 0.86;
-    float sssLeaf = 0.0;
-    float cavAO = 1.0;
-
-    if (matId < 1.5) {
-        // Broken fractured dark basalt at dry/wet waterline & moss margins (sharp crystalline facets + dark fissures)
-        float wetBand = 1.0 - smoothstep(-0.10, 0.54, p.y);
-        float cleave = smoothstep(0.18, 0.64, abs(fract(p.y * 2.4 + faultA * 0.85) - 0.5) * 2.0);
-        float fissureDark = 1.0 - smoothstep(0.04, 0.22, min(faultA, faultB));
-        vec3 basaltDark = vec3(0.015, 0.018, 0.022);
-        vec3 basaltWarm = vec3(0.155, 0.152, 0.138);
-        vec3 rock = mix(basaltDark, basaltWarm, sat(tex * 0.34 + cleave * 0.28 + faultA * 0.38));
-        rock *= mix(0.32, 1.08, rockAO) * (1.0 - fissureDark * 0.55);
-        rock = mix(rock, rock * 0.38, wetBand);
-        // Velvety dark-emerald moss with crisp exposed dark basalt seams along steep rock breaks
-        float mossEdge = smoothstep(0.42, 0.80, n.y + (tex - 0.48) * 0.34 - (1.0 - rockAO) * 0.52 - fissureDark * 0.45);
-        float mossMask = mossEdge * smoothstep(0.10, 0.44, p.y) * (0.42 + 0.58 * fine);
-        float mossRimBreak = exp(-sq((mossEdge - 0.26) * 5.8)) * smoothstep(0.08, 0.36, p.y);
-        vec3 mossCol = mix(vec3(0.020, 0.072, 0.010), vec3(0.175, 0.275, 0.028), sat(fine * 0.58 + tex * 0.42));
-        albedo = mix(rock, mossCol, sat(mossMask * 0.88)) * (1.0 - mossRimBreak * 0.46);
-        roughness = mix(mix(0.76, 0.94, mossMask), 0.14, wetBand * (1.0 - mossMask * 0.72));
-        cavAO = mix(0.48, 1.0, rockAO) * (1.0 - fissureDark * 0.32);
-
-        // Crisp fallen crimson maple leaves resting naturally on upward-facing mossy boulder tops & ledges
-        if (lfAmt > 0.02) {
-            float leafPatch = fbm3Z(vec2(p.x * 2.8 + 1.4, pzLin * 2.5), 90.0);
-            float leafDot = noise2Z(vec2(p.x * 28.0 + leafPatch * 2.0, pzLin * 28.0), 1008.0);
-            float leafDot2 = noise2Z(vec2(p.x * 58.0 - leafPatch * 1.6, pzLin * 56.0), 2016.0);
-            float onFlatTop = smoothstep(0.60, 0.86, nIn.y) * smoothstep(0.04, 0.24, p.y) * (1.0 - smoothstep(1.30, 2.2, p.y));
-            float leafMask = smoothstep(0.83 - 0.18 * lfAmt, 0.91 - 0.14 * lfAmt, leafDot * 0.42 + leafDot2 * 0.58) * onFlatTop;
-            vec3 leafCol = mix(vec3(0.56, 0.044, 0.020), vec3(0.90, 0.22, 0.034), leafDot2) * (0.55 + 0.65 * mAmt);
-            albedo = mix(albedo, leafCol, sat(leafMask * 0.94));
-        }
-    } else if (matId < 2.5) {
-        // Weathered vermilion lacquer Japanese arched wooden footbridge with cedar grain & satin sheen
-        float grain = noise2Z(vec2(p.x * 20.0, p.y * 8.0 + pzLin * 4.0), 144.0);
-        vec3 vermDark = vec3(0.22, 0.040, 0.028);
-        vec3 vermMid = vec3(0.60, 0.125, 0.072);
-        albedo = mix(vermDark, vermMid, sat(tex * 0.46 + grain * 0.54));
-        albedo *= (0.76 + 0.28 * sat(nIn.y * 0.5 + 0.5));
-        n = normalize(nIn + vec3((grain - 0.5) * 0.16, 0.0, (grain - 0.5) * 0.16));
-        roughness = 0.44;
-    } else if (matId < 3.5) {
-        if (p.y > 2.8) {
-            // Patinated dark bronze giboshi finial crowning the central arched newel posts
-            albedo = mix(vec3(0.06, 0.07, 0.055), vec3(0.24, 0.19, 0.11), sat(fine * 0.6 + 0.2));
-            roughness = 0.26;
-        } else {
-            // Dressed granite bridge abutment masonry blocks with horizontal mortar seams & mossy shoulder
-            float courseY = fract(p.y * 4.5);
-            float mortar = 1.0 - smoothstep(0.04, 0.14, min(courseY, 1.0 - courseY));
-            vec3 stone = mix(vec3(0.075, 0.075, 0.070), vec3(0.22, 0.20, 0.18), sat(tex * 0.58 + fine * 0.42)) * (1.0 - mortar * 0.36);
-            albedo = mix(stone, vec3(0.045, 0.12, 0.020), smoothstep(0.45, 0.82, tex) * 0.52);
-            cavAO = 1.0 - mortar * 0.32;
-        }
-    } else if (matId < 4.5) {
-        // Translucent sunlit fiery crimson, scarlet, and golden-amber Japanese maple foliage sprays
-        float axM = abs(p.x - gorgeCenterX(pzLin));
-        float leafA = fbm3Z(vec2((axM - p.y) * 2.6, pzLin * 2.5), 90.0);
-        float leafB = noise2Z(vec2((axM - p.y * 1.3) * 9.5, pzLin * 9.0), 324.0);
-        float leafC = noise2Z(vec2(p.y * 18.0 - axM * 14.0, pzLin * 17.0), 612.0);
-        vec3 deepCrim = vec3(0.12, 0.010, 0.008);
-        vec3 scarlet = vec3(0.78, 0.052, 0.020) * (0.60 + 0.65 * mAmt);
-        vec3 goldLeaf = vec3(0.94, 0.44, 0.052) * sb;
-        albedo = mix(deepCrim, scarlet, smoothstep(0.16, 0.62, leafA * 0.54 + leafB * 0.46));
-        albedo = mix(albedo, goldLeaf, smoothstep(0.60, 0.88, leafB * 0.46 + leafC * 0.54) * 0.62);
-        n = normalize(nIn + vec3((leafC - 0.5) * 0.60, (leafB - 0.5) * 0.48, (leafA - 0.5) * 0.56));
-        sssLeaf = (0.35 + 0.65 * leafC) * pow(max(1e-4, sat(dot(ray, sunDir) * 0.5 + 0.5)), 1.8) * sb;
-        roughness = 0.70;
-    } else {
-        // Dark furrowed gnarled Japanese maple bark & mossy upper branch crust
-        float barkRidge = 1.0 - abs(noise2Z(vec2(p.y * 14.0 + p.x * 8.0, pzLin * 8.0), 288.0) * 2.0 - 1.0);
-        albedo = mix(vec3(0.022, 0.016, 0.012), vec3(0.090, 0.068, 0.050), sat(tex * 0.45 + barkRidge * 0.55));
-        albedo = mix(albedo, vec3(0.036, 0.084, 0.018), smoothstep(0.46, 0.84, nIn.y + barkRidge * 0.35) * 0.50);
-        n = normalize(nIn + vec3((barkRidge - 0.5) * 0.38, 0.0, (fine - 0.5) * 0.32));
-        roughness = 0.90;
+    float nearT = -dot(q,ray);
+    vec3 da = q+ray*nearT;
+    float da2 = a.w*a.w-dot(da,da);
+    if (da2>0.0) {
+        float t = nearT-sqrt(da2);
+        if (t>clipDepth && t<d) { d = t; normal = q+t*ray; }
     }
-
-    float dap = fbm3Z(vec2((p.x - p.y * 0.4) * 1.5, pzLin * 1.25), 45.0);
-    float sunPatch = smoothstep(0.34, 0.72, dap);
-    float ndl = sat(dot(n, sunDir));
-    vec3 hVec = normalize(sunDir - ray);
-    float specPow = mix(54.0, 8.0, roughness);
-    float spec = pow(max(1e-4, sat(dot(n, hVec))), specPow) * sq(1.0 - roughness) * 0.62 * sb;
-    vec3 amb = mix(vec3(0.072, 0.068, 0.064), vec3(0.24, 0.20, 0.14), sat(n.y * 0.5 + 0.5)) * cavAO;
-    vec3 sunLit = vec3(1.52, 1.20, 0.72) * ndl * (0.28 + 0.72 * sunPatch) * sb * mix(0.62, 1.0, cavAO);
-    vec3 leafGlow = vec3(0.94, 0.20, 0.04) * sssLeaf * 0.48 * (0.58 + 0.62 * mAmt);
-    return albedo * (amb + sunLit) + leafGlow + vec3(0.95, 0.84, 0.62) * spec;
+    vec3 db = da-axis*len+ray*(w*len);
+    float db2 = b.w*b.w-dot(db,db);
+    if (db2>0.0) {
+        float t = nearT+w*len-sqrt(db2);
+        if (t>clipDepth && t<d) { d = t; normal = q-axis*len+t*ray; }
+    }
+    return vec4(normal,d);
 }
 
-// Foaming turquoise-amber mountain rapids with crisp upstream boulder spill micro-normals & maple reflections
-vec3 shadeRapids(vec3 p, vec3 ray, float zScroll, float t, vec3 sunDir) {
-    float pzLin = p.z + zScroll;
-    float rapAmt = sat(rapids);
-    float sb = 0.55 + 0.65 * sat(sunbeams);
-
-    // Obstacle distance & asymmetric upstream-face surge (current flows toward camera: +z -> -z, so upstream face is p.z + delta)
-    float rockDist = riverObstacleDist(vec3(p.x, 0.04, p.z), zScroll);
-    float upDist1 = riverObstacleDist(vec3(p.x, 0.04, p.z + 0.65), zScroll);
-    float upDist2 = riverObstacleDist(vec3(p.x, 0.04, p.z + 1.45), zScroll);
-    float downDist = riverObstacleDist(vec3(p.x, 0.04, p.z - 0.55), zScroll);
-    float rockChurn = 1.0 - smoothstep(0.0, 0.38, rockDist);
-    float upstreamSurge = (1.0 - smoothstep(0.0, 0.32, downDist)) * smoothstep(0.02, 0.42, rockDist);
-    float wakeTrail = sat((1.0 - smoothstep(0.0, 0.36, upDist1)) * 0.72 + (1.0 - smoothstep(0.0, 0.30, upDist2)) * 0.46);
-
-    float rA = sin(pzLin * (9.0 * TAU / PERIOD_Z) - t * 3.0 + sin(p.x * 2.6) * 1.1) * 0.42;
-    float rB = noise2Z(vec2(p.x * 4.8 + 0.25 * sin(t), pzLin * 5.0 - 0.4 * sin(t)), 180.0) - 0.5;
-    float rC = noise2Z(vec2(p.x * 14.5 - 0.22 * cos(t), pzLin * 12.0), 432.0) - 0.5;
-    // High-frequency crisp upstream-face pillow boil & spillover micro-normals
-    float microBoil = (noise2Z(vec2(p.x * 26.0 + 0.35 * sin(t), pzLin * 20.0), 720.0) - 0.5) * (0.45 + 1.15 * sat(rockChurn + upstreamSurge));
-    float amp = 0.065 + 0.11 * rapAmt;
-    vec3 wn = normalize(vec3(
-        (rA * 0.25 + rB * 0.62 + rC * 0.44 + microBoil * 0.55) * amp,
-        1.0,
-        (rA * 0.42 - rB * 0.55 + rC * 0.46 + microBoil * 0.65) * amp + upstreamSurge * 0.14
-    ));
-
-    vec3 deepRiver = vec3(0.009, 0.048, 0.044);
-    vec3 shallowAmber = vec3(0.068, 0.070, 0.032);
-    vec3 waterBody = mix(deepRiver, shallowAmber, sat(rockChurn * 0.55 + (rB + 0.5) * 0.22));
-
-    vec3 reflDir = reflect(ray, wn);
-    reflDir.y = max(0.015, reflDir.y);
-    vec3 reflSky = evalAutumnSky(normalize(reflDir), sunDir);
-    float bankShade = smoothstep(0.10, 0.65, reflDir.y);
-    vec3 reflCol = mix(vec3(0.024, 0.040, 0.020), reflSky * 0.62, bankShade);
-    float fres = mix(0.10, 0.80, pow(max(1e-4, 1.0 - sat(dot(wn, -ray))), 3.2));
-    vec3 col = mix(waterBody, reflCol, fres);
-
-    vec3 hVec = normalize(sunDir - ray);
-    float glint = pow(max(1e-4, sat(dot(wn, hVec))), 62.0) * 0.84 * sb;
-    col += vec3(1.08, 0.88, 0.52) * glint;
-
-    float laceA = fbm3Z(vec2(p.x * 4.4 + 0.22 * sin(t), pzLin * 2.5), 90.0);
-    float laceB = noise2Z(vec2(p.x * 16.5 + laceA * 2.6, pzLin * 6.0), 216.0);
-    float laceC = noise2Z(vec2(p.x * 31.0 - laceA * 3.0 + 0.30 * sin(t), pzLin * 11.0), 396.0);
-    float fleckTex = smoothstep(0.36, 0.84, laceB * 0.52 + laceC * 0.48);
-    float tightRibbon = pow(max(1e-4, smoothstep(0.46, 0.88, laceB * 0.58 + laceC * 0.42)), 1.45);
-    float boulderFoam = sat(rockChurn + upstreamSurge * 0.90) * (0.22 + 0.88 * fleckTex) * (0.64 + 0.48 * rapAmt);
-    float trailStreak = wakeTrail * tightRibbon * (0.58 + 0.56 * rapAmt);
-    float fineCurrent = pow(max(1e-4, smoothstep(0.76 - 0.08 * rapAmt, 0.95 - 0.04 * rapAmt, laceC * 0.52 + laceB * 0.36 + laceA * 0.12 + rA * 0.12)), 1.35) * (0.26 + 0.38 * rapAmt);
-    float foamMask = sat(max(max(boulderFoam * 1.12, trailStreak * 0.88), fineCurrent * 0.58));
-    vec3 foamCol = mix(vec3(0.56, 0.64, 0.62), vec3(0.95, 0.93, 0.87), sat(sb * 0.55 + 0.35 + upstreamSurge * 0.24));
-    col = mix(col, foamCol, foamMask * 0.88);
-    return col;
-}
-
-// Sunlit golden gorge mist drifting under bridges, sunbeams, and drifting crimson maple leaves
-vec3 applyAutumnAtmosphere(vec3 eye, vec3 ray, vec3 col, float depth, float zScroll, float t) {
-    float mAmt = sat(mist);
-    float sb = sat(sunbeams);
-    float lfAmt = sat(leaves);
-    vec3 outCol = col;
-    if (ray.z <= 0.12) { return outCol; }
-
-    // Swirling sunlit river mist hugging the gorge water & drifting under the vermilion footbridges
-    if (mAmt > 0.02 || sb > 0.02) {
-        vec3 mistAcc = vec3(0.0);
-        float sStep = 6.0;
-        float k0 = floor((eye.z + zScroll) / sStep);
-        for (int k = 0; k < 4; k++) {
-            float idx = k0 + float(k);
-            float mMod = wrapMod(idx, 6.0);
-            float sz = (idx + 0.5) * sStep - zScroll;
-            float st = (sz - eye.z) / ray.z;
-            if (st <= 2.2 || st >= depth || st > 28.0) { continue; }
-            vec3 sp = eye + ray * st;
-            if (sp.y < -0.1 || sp.y > 4.6) { continue; }
-            float cx = gorgeCenterX(sz + zScroll);
-            float rangeFade = smoothstep(2.4, 6.2, st) * (1.0 - smoothstep(18.0, 27.0, st));
-
-            if (mAmt > 0.02 && sp.y < 2.6) {
-                float wisp = fbm4(vec2((sp.x - cx) * 0.95 + 0.25 * sin(t + mMod), sp.y * 1.35 - 0.20 * cos(t)));
-                float mEnv = exp(-sq((sp.x - cx) * 0.42)) * exp(-sq((sp.y - 0.75) * 0.95));
-                mistAcc += vec3(0.86, 0.74, 0.52) * mEnv * smoothstep(0.32, 0.78, wisp) * rangeFade * mAmt * 0.22;
-            }
-            if (sb > 0.02) {
-                float beamX = cx + 0.55 - (4.4 - sp.y) * 0.52 + 0.30 * sin(mMod * 2.1);
-                float bEnv = exp(-sq((sp.x - beamX) * 0.92)) * smoothstep(0.0, 0.85, sp.y) * (1.0 - smoothstep(3.2, 4.5, sp.y));
-                float rayStripe = 0.45 + 0.55 * sin((sp.x - beamX) * 5.2 + 0.22 * sin(t + mMod * 1.6));
-                mistAcc += vec3(1.04, 0.82, 0.46) * bEnv * rayStripe * rangeFade * sb * 0.14;
+vec4 trees(vec3 eye, vec3 ray, float limit) {
+    float clipDepth = 0.025;
+    vec2 uv = ray.xy/max(ray.z,0.001)*vec2(0.3125,0.45)+vec2(0.5);
+    ivec2 tile = ivec2(clamp(uv,vec2(0.0),vec2(0.99999))*vec2(72.0,48.0));
+    vec4 closest = vec4(0.0,0.0,0.0,limit);
+    vec4 jump = texelFetch(standTex,tile,0);
+    for (int block = 0; block<2; block++) {
+        uint activeSet = uint(jump[block]);
+        for (int j = 0; j<14; j++) {
+            if (activeSet==0u) { break; }
+            uint lowest = activeSet & (~activeSet+1u);
+            int col = int(floatBitsToUint(float(lowest)) >> 23u)-127;
+            activeSet = activeSet & (activeSet-1u);
+            int groupId = block*14+col;
+            // Include the two rear stands, cell phase and full branch reach.
+            if (float(groupId/2)*3.0-13.4>closest.w*ray.z) { return closest; }
+            vec4 bits = texelFetch(listTex,tile+ivec2(groupId*72,0),0);
+            uint left = uint(bits.x) | (uint(bits.y)<<16u);
+            uint right = uint(bits.z) | (uint(bits.w)<<16u);
+            for (int i = 0; i<64; i++) {
+                uint mask = left;
+                int offset = 0;
+                if (left==0u) { mask = right; offset = 32; }
+                if (mask==0u) { break; }
+                uint lowBit = mask & (~mask+1u);
+                int index = int(floatBitsToUint(float(lowBit)) >> 23u)-127;
+                if (offset==0) { left = left & (left-1u); }
+                else { right = right & (right-1u); }
+                int id = groupId*64+offset+index;
+                vec4 a = texelFetch(branchTex,ivec2(id,0),0);
+                vec4 b = texelFetch(branchTex,ivec2(id,1),0);
+                if (id%64>=32 || id%64==3) {
+                    vec4 leaf = mapleHit(eye,ray,b.xyz,closest.w);
+                    if (leaf.w<closest.w) { closest = leaf; }
+                }
+                vec4 hit = limbHit(eye,ray,a,b,clipDepth,closest.w);
+                if (hit.w<closest.w) { closest = hit; }
             }
         }
-        outCol += mistAcc;
     }
+    return closest;
+}
 
-    // Gently drifting crimson-orange autumn maple leaves floating down through the sunlit gorge
-    if (lfAmt > 0.02) {
-        float lStep = 4.0;
-        float k0 = floor((eye.z + zScroll) / lStep);
-        for (int k = 0; k < 4; k++) {
-            float idx = k0 + float(k);
-            float lMod = wrapMod(idx, 9.0);
-            float lz = (idx + 0.45) * lStep - zScroll;
-            float lt = (lz - eye.z) / ray.z;
-            if (lt <= 1.4 || lt >= depth || lt > 16.0) { continue; }
-            vec3 lp = eye + ray * lt;
-            if (lp.y < 0.15 || lp.y > 3.6) { continue; }
-            float cx = gorgeCenterX(lz + zScroll);
-            vec2 loc = vec2(lp.x - cx + 0.32 * sin(t + lMod * 1.4), lp.y + 0.28 * cos(t + lMod)) * 2.0;
-            vec2 cell = floor(loc);
-            vec2 cf = fract(loc) - 0.5;
-            float lh = hash21(cell + vec2(lMod * 13.0, 29.0));
-            if (lh > 0.90 - 0.09 * lfAmt) {
-                vec2 jc = (vec2(hash21(cell + 3.7), hash21(cell + 8.3)) - 0.5) * 0.55;
-                vec2 q = cf - jc;
-                float a = t + lh * TAU;
-                vec2 qr = vec2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
-                float leafDot = exp(-sq(qr.x * 16.0) - sq(qr.y * 24.0));
-                if (leafDot > 0.08) {
-                    float rangeFade = smoothstep(1.5, 3.0, lt) * (1.0 - smoothstep(11.0, 15.5, lt));
-                    vec3 lCol = mix(vec3(0.76, 0.12, 0.04), vec3(0.96, 0.48, 0.08), hash21(cell + 15.1));
-                    outCol = mix(outCol, lCol, sat(leafDot * rangeFade * 0.92 * lfAmt));
+float boxDistance(vec3 p, vec3 b) {
+    vec3 q = abs(p)-b;
+    return length(max(q,vec3(0.0)))+min(max(q.x,max(q.y,q.z)),0.0);
+}
+
+// The abutments spread toward the riverbed. Each stone sits on a
+// wavy bed joint, with recessed mortar and a staggered vertical joint.
+vec2 pierJoint(vec3 p) {
+    float run = p.x+p.z;
+    float lift = p.y+0.016*sin(5.27*run+0.38*p.y)+0.012*cos(7.71*p.y-3.9*run);
+    float row = floor(lift*3.45);
+    return vec2(run*1.85+0.43*row+0.083*sin(7.13*p.y+1.14*run)+0.19*cos(4.27*row),lift*3.45);
+}
+
+float pierStone(vec3 p) {
+    float apron = 1.0-smoothstep(0.03,1.83,p.y);
+    vec3 d = vec3(abs(p.x)-3.44,p.y-0.86,p.z);
+    float stone = boxDistance(d,vec3(0.401+0.124*apron,1.009,0.671+0.042*apron))-0.081;
+    if (stone>0.08) { return stone; }
+    vec2 joint = vec2(0.5)-abs(fract(pierJoint(p))-vec2(0.5));
+    float bed = max(0.0,0.026-joint.y*0.29);
+    float head = max(0.0,0.017-joint.x*0.54);
+    float notch = min(head,joint.y*0.24);
+    float chip = 0.0026*sin(33.0*d.x+27.0*d.z-41.0*d.y);
+    return stone+0.65*max(bed,notch)+chip;
+}
+
+vec2 bridge(vec3 p) {
+    float x = abs(p.x);
+    float z = abs(p.z)-0.574;
+    float y = p.y-2.86+0.071*x*x;
+    float plank = boxDistance(vec3(x,y,p.z),vec3(4.27,0.103,0.652));
+    float rib = boxDistance(vec3(x,y+0.16,z),vec3(4.14,0.117,0.060));
+    float rail = boxDistance(vec3(x,y-0.68,z),vec3(4.16,0.039,0.056));
+    float trim = boxDistance(vec3(x,abs(y-0.381)-0.106,z),vec3(4.16,0.021,0.038));
+    float pitch = abs(fract(x*2.0+0.5)-0.5)*0.5;
+    float post = boxDistance(vec3(pitch,y-0.41,z),vec3(0.028,0.32,0.039));
+    float large = abs(fract(x*0.5+0.5)-0.5)*2.0;
+    float newel = boxDistance(vec3(large,y-0.456,z),vec3(0.058,0.436,0.057));
+    float cap = length(vec3(large,(y-0.952)*0.72,z))-0.071;
+    float railings = max(min(min(rail,trim),min(post,newel)),x-4.14);
+    float stone = pierStone(p);
+    float wood = min(min(plank,rib),railings);
+    float metal = min(stone,max(x-4.11,cap));
+    if (metal<wood) { return vec2(metal,4.0); }
+    return vec2(wood,3.0);
+}
+vec3 localBridge(vec3 p) {
+    return vec3(p.x-gorgeX(14.0),p.y,wrapMod(p.z+4.0,36.0)-18.0);
+}
+
+vec2 findBridge(vec3 eye, vec3 ray, float limit) {
+    float front = 14.0+36.0*ceil((eye.z-14.82)/36.0);
+    float t = max(0.0,(front-eye.z-0.83)/ray.z);
+    float end = min(limit,(front-eye.z+0.83)/ray.z);
+    if (t>=end || (eye+ray*t).y>4.12) { return vec2(limit,0.0); }
+    float prevT = t;
+    for (int k = 0; k<100; k++) {
+        if (t>=end) { break; }
+        vec2 h = bridge(localBridge(eye+t*ray));
+        if (h.x<0.0012+0.00034*t) {
+            if (h.x<0.0) {
+                for (int i = 0; i<5; i++) {
+                    float mid = 0.5*(prevT+t);
+                    vec2 sampleHit = bridge(localBridge(eye+mid*ray));
+                    if (sampleHit.x>0.0) { prevT = mid; }
+                    else { t = mid; h = sampleHit; }
                 }
             }
+            return vec2(t,h.y);
         }
+        prevT = t;
+        float bound = 0.814;
+        if (h.y>3.5 && h.x<0.11) { bound = 0.628; }
+        t += max(0.016,bound*h.x);
     }
-    return outCol;
+    return vec2(limit,0.0);
 }
 
-void main() {
-    vec2 res = max(resolution, vec2(1.0));
-    vec2 uv = (v_texCoord - vec2(0.5)) * res / min(res.y, res.x * 1.24);
-    float t = time * TAU;
-    float zScroll = fract(travel) * PERIOD_Z;
+vec3 bridgeLight(vec3 p, vec3 ray, float id) {
+    vec3 u = localBridge(p);
+    float y = u.y - 2.86 + 0.071 * u.x * u.x;
+    float g = mappedNoise(vec2(2.7 * u.x + 5.0 * u.z, y * 66.0), 128.0);
+    vec2 e = vec2(0.004, 0.0);
+    float h = bridge(u).x;
+    vec3 normal = normalize(vec3(bridge(u + e.xyy).x, bridge(u + e.yxy).x, bridge(u + e.yyx).x) - vec3(h) + vec3(0.000001));
+    float shine = pow(sat(dot(reflect(ray, normal), normalize(vec3(0.56, 0.6, 0.92)))), 24.0);
+    float rim = pow(1.0 - sat(-dot(ray, normal)), 3.0);
+    float amount = 0.35 + 0.92 * sat(normal.y) + 0.22 * g + 0.30 * mineralAt(p, 21.0);
+    if (id > 3.5 && y < 0.82) {
 
-    float swayX = (sat(drift) - 0.5) * 1.25 + 0.10 * sin(t);
-    float eyeX = gorgeCenterX(zScroll) + swayX;
-    float eyeY = 1.22 + 0.025 * cos(2.0 * t);
-    vec3 eye = vec3(eyeX, eyeY, 0.0);
-    vec3 lookAt = vec3(gorgeCenterX(zScroll + 12.0) + swayX * 0.22, 1.48, 12.0);
-    vec3 fwd = normalize(lookAt - eye);
-    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
-    vec3 up = cross(fwd, right);
-    vec3 ray = normalize(fwd * 0.80 + right * uv.x + up * uv.y);
-
-    vec3 sunDir = normalize(vec3(0.32, 0.64, 0.70));
-
-    float maxDist = 42.0;
-    vec3 skyCol = evalAutumnSky(ray, sunDir);
-    vec3 col = skyCol;
-    float bestT = maxDist;
-
-    float waterT = maxDist;
-    if (ray.y < -0.001 && eye.y > 0.0) {
-        waterT = -eye.y / ray.y;
+        vec2 block = pierJoint(u);
+        float rowId = floor(block.y);
+        float jx = min(fract(block.x), 1.0 - fract(block.x));
+        float jy = min(fract(block.y), 1.0 - fract(block.y));
+        float seam = smoothstep(0.015, 0.092, min(jx, jy));
+        float chip = mappedNoise(block * 5.8, 64.0);
+        float weather = mappedNoise(block * 24.0, 128.0);
+        float stoneVar = 0.38 * hash21(vec2(floor(block.x), rowId)) + 0.30 * chip + 0.32 * weather;
+        vec3 rockCol = mix(vec3(0.018, 0.017, 0.016), vec3(0.118, 0.106, 0.088), seam * stoneVar);
+        float mossNoise = mappedNoise(vec2((u.x + u.z) * 3.6, u.y * 3.2), 48.0);
+        float mossMask = sat((1.0 - smoothstep(0.25, 2.25, p.y)) * 0.72 + (1.0 - seam) * 0.55) * smoothstep(0.19, 0.65, 0.71*mossNoise+0.29*weather);
+        vec3 mossCol = mix(vec3(0.022, 0.044, 0.012), vec3(0.068, 0.096, 0.022), weather);
+        rockCol = mix(rockCol, mossCol, mossMask * 0.88);
+        float wetBand = 1.0 - smoothstep(0.05, 0.68, p.y);
+        rockCol *= (1.0 - 0.46 * wetBand);
+        return rockCol * amount + vec3(0.45, 0.38, 0.28) * wetBand * shine * 0.18;
     }
-
-    float tm = 0.24;
-    float prevT = tm;
-    bool hitSolid = false;
-    vec3 hp = eye;
-    float matId = 1.0;
-    float solidMax = min(maxDist - 1.0, 38.0);
-    for (int i = 0; i < 42; i++) {
-        if (tm >= solidMax) { break; }
-        vec3 p = eye + ray * tm;
-        if (p.y > 5.8 && ray.y > 0.0) { break; }
-        vec2 m = mapAutumnGorge(p, zScroll);
-        float eps = 0.012 + 0.0013 * tm;
-        if (m.x < eps) {
-            float lo = prevT;
-            float hi = tm;
-            for (int b = 0; b < 2; b++) {
-                float mid = 0.5 * (lo + hi);
-                if (mapAutumnGorge(eye + ray * mid, zScroll).x < 0.012 + 0.0013 * mid) { hi = mid; } else { lo = mid; }
-            }
-            hp = eye + ray * hi;
-            matId = mapAutumnGorge(hp, zScroll).y;
-            bestT = hi;
-            hitSolid = true;
-            break;
-        }
-        prevT = tm;
-        tm += max(0.035 + 0.013 * tm, m.x * 0.82);
-    }
-
-    if (waterT < bestT && waterT < maxDist - 1.0) {
-        bestT = waterT;
-        col = shadeRapids(eye + ray * waterT, ray, zScroll, t, sunDir);
-    } else if (hitSolid) {
-        float e = 0.018;
-        float d0 = mapAutumnGorge(hp, zScroll).x;
-        vec3 n = normalize(vec3(
-            mapAutumnGorge(hp + vec3(e, 0.0, 0.0), zScroll).x - d0,
-            mapAutumnGorge(hp + vec3(0.0, e, 0.0), zScroll).x - d0,
-            mapAutumnGorge(hp + vec3(0.0, 0.0, e), zScroll).x - d0
-        ) + vec3(1e-6));
-        col = shadeAutumnSolid(hp, n, matId, ray, zScroll, sunDir);
-    }
-
-    if (bestT < maxDist - 0.5) {
-        float mistAmt = sat(mist);
-        float fog = 1.0 - exp(-max(0.0, bestT - 6.0) * (0.024 + 0.032 * mistAmt));
-        float farFade = smoothstep(19.5, 31.5, bestT);
-        vec3 hazeCol = mix(vec3(0.24, 0.22, 0.18), vec3(0.70, 0.58, 0.42), sat(sunbeams * 0.65 + 0.25));
-        col = mix(col, hazeCol, sat(fog * 0.62));
-        col = mix(col, skyCol, farFade);
-    }
-
-    col = applyAutumnAtmosphere(eye, ray, col, bestT, zScroll, t);
-    fragColor = vec4(max(col, vec3(0.0)), 1.0);
+    float joints = abs(fract(4.41 * u.x) - 0.5);
+    vec3 varnish = mix(vec3(0.115, 0.010, 0.005), vec3(0.32, 0.042, 0.014), g);
+    varnish *= 0.28 + 0.72 * smoothstep(-0.21, 0.036, y);
+    if (y < 0.108 && abs(u.z) < 0.61) { varnish *= 1.0 - 0.40 * smoothstep(0.42, 0.5, joints); }
+    if (y > 0.699 || id > 3.5) { varnish = vec3(0.045, 0.028, 0.018); }
+    return varnish * amount + vec3(0.96, 0.68, 0.34) * (0.11 * rim + 0.48 * shine);
 }
+
+// Wet cambium and flecks of lichen wrap around the lifted roots.
+vec3 bark(vec3 p, vec3 n, vec3 d, float depth, float t) {
+    float x = p.x+0.21*p.y;
+    float y = p.y;
+    float r = mappedNoise(vec2(x*8.4-4.28*y,p.z*7.0+2.87*y),252.0);
+    float fissure = mappedNoise(vec2(x*24.3+9.6*y+0.65*r,p.z*24.0-9.35*y+1.46*r),864.0);
+    float lichen = mappedNoise(vec2(11.4*p.x+16.61*y,p.z*21.0-12.7*p.x),756.0);
+    float scale = mappedNoise(vec2(57.8*p.x+41.4*y,p.z*53.0+28.0*y),1908.0);
+    float footprint = smoothstep(6.0,16.5,depth);
+    scale = mix(scale,0.5,0.84*footprint);
+    float groove = smoothstep(0.008,0.135,abs(fissure-0.60));
+    float dry = smoothstep(0.13,0.74,y+0.36*r-0.12);
+    float canopyShade = mappedNoise(vec2(p.x*1.9-0.61*y+0.14*cos(t),p.z*1.5-0.28*y),54.0);
+    float sun = smoothstep(0.32,0.72,canopyShade+0.25*(lichen-0.50));
+    vec3 light = normalize(vec3(0.35,0.56,0.63));
+    vec3 perturbed = normalize(n+vec3(fissure-0.42,scale-0.5,lichen-0.50)*(0.32+0.19*r));
+    float lambert = sat(dot(perturbed,light));
+    float rim = pow(1.0-sat(dot(-d,perturbed)),3.0);
+    float moist = pow(sat(dot(reflect(d,perturbed),light)),18.0);
+    vec3 wood = mix(vec3(0.073,0.054,0.041),vec3(0.209,0.150,0.106),0.41*scale+0.59*r);
+    vec3 shell = mix(wood,vec3(0.221,0.206,0.181),smoothstep(0.67,0.85,lichen+0.13*scale));
+    float mottled = (0.62+0.73*scale)*(0.62+0.38*groove);
+    vec3 base = shell*mottled*(0.18+0.82*dry);
+    vec3 indirect = vec3(0.124,0.136,0.148)*(0.55+0.45*perturbed.y);
+    vec3 key = vec3(1.06,0.87,0.68)*(0.11+1.11*sun*sunbeams)*(lambert*0.75+0.74*rim);
+    vec3 sideFill = vec3(0.161,0.149,0.129)*sat(dot(perturbed,normalize(vec3(gorgeX(p.z)-p.x,1.9,1.8))))*dry;
+    vec3 wet = vec3(0.84,0.72,0.61)*(sun+0.10)*(0.013*rim+moist*(0.116-0.097*dry));
+    float caustic = sq(sat(0.65-0.5*cos(10.0*y+1.64*sin(4.0*p.x+t)+0.71*r)));
+    float bounce = smoothstep(0.35,0.92,r+0.42*scale)*caustic;
+    vec3 waterFill = vec3(0.098,0.054,0.014)*bounce*sat(1.25-y)*sat(0.37-perturbed.y);
+    float cavity = smoothstep(0.02,0.72,y)*0.49+0.51;
+    return base*(indirect+key+sideFill)*cavity+wet+waterFill;
+}
+vec3 fallColor(vec3 p, vec3 m, vec3 d) {
+    float leaf = m.x - 2.0;
+    float fleck = m.y;
+    float vein = mineralAt(p, 24.0);
+    float cluster = mappedNoise(vec2(p.x * 1.55 + 0.38 * p.y, p.z * 1.0), 36.0);
+    float tone = mappedNoise(vec2(0.62 * p.x, p.z * 0.5 + p.y * 0.64), 18.0);
+    float scarletMix = smoothstep(0.30, 0.72, 0.52 * tone + 0.30 * cluster + 0.18 * vein);
+    float goldMix = smoothstep(0.56, 0.84, 0.60 * tone + 0.25 * vein + 0.15 * fleck);
+    vec3 deepCrimson = vec3(0.185, 0.018, 0.007);
+    vec3 brightScarlet = vec3(0.521, 0.083, 0.021);
+    vec3 flameGold = vec3(0.62, 0.255, 0.022);
+    vec3 base = mix(deepCrimson, brightScarlet, scarletMix);
+    base = mix(base, flameGold, goldMix * (0.55 + 0.45 * warmth));
+    base = mix(vec3(0.038, 0.054, 0.010), base, smoothstep(0.37, 0.835, maple * 0.56 + 0.64 * cluster));
+    float sapling = smoothstep(1.45, 3.35, p.y);
+    base = mix(vec3(0.062, 0.088, 0.014) * cluster, base, 0.18 + 0.82 * sapling);
+    float sun = pow(sat(dot(d, normalize(vec3(0.24, 0.22, 0.96)))), 7.0);
+    float glow = sat(0.38 + m.z * 0.54 + 0.42 * fleck + 0.56 * leaf - 0.72 * cluster);
+    float rear = sat(1.42 - 0.22 * abs(p.x - gorgeX(p.z)));
+    float light = (0.09 + 0.78 * glow * glow + 0.22 * vein) * (0.34 + 0.82 * rear);
+    light *= (0.24 + 0.96 * vein) * (0.40 + 0.60 * leaf) * (0.81 + 1.84 * sun * sunbeams);
+    vec3 trans = mix(vec3(0.95, 0.24, 0.035), vec3(1.12, 0.56, 0.10), goldMix);
+    return base * light + vec3(0.014, 0.008, 0.005) + trans * smoothstep(0.66, 0.96, vein * 0.65 + glow * 0.35) * glow * rear * 0.78;
+}
+
+vec3 rockLight(vec3 p, vec3 dir, float dist, bool cliff) {
+    vec4 layer = readBed(p.xz);
+    float epsilon = min(0.136,0.016+0.0021*dist);
+    vec2 edge = vec2(epsilon,0.0);
+    vec3 n = normalize(vec3(readBed(p.xz-edge).x-readBed(p.xz+edge).x,2.0*epsilon,
+                           readBed(p.xz-edge.yx).x-readBed(p.xz+edge.yx).x));
+    if (cliff) {
+        vec2 u = wallSpace(p);
+        layer = readWall(u);
+        n = normalize(vec3(-1.0,(readWall(u+edge).x-readWall(u-edge).x)*sign(u.x)/(2.0*epsilon),
+                          (readWall(u+edge.yx).x-readWall(u-edge.yx).x)/(2.0*epsilon)))*sign(u.x);
+    }
+    vec2 q = vec2(3.82*p.x+3.38*p.y,p.z*3.0-2.11*p.y);
+    if (cliff) { q = vec2(p.y*4.23+p.x*0.68,p.z*3.0+0.47*p.y); }
+    float salt = mineralAt(p,18.0);
+    float mica = mineralAt(p+vec3(1.32,0.0,0.0),47.0);
+    float grain = mineralAt(p,7.0);
+    float fissure = mappedNoise(q*vec2(2.6,0.5)+vec2(0.28*grain,0.0),54.0);
+    float dust = mineralAt(p,76.0);
+    float quartz = mineralAt(p,31.0);
+    // Fade unresolved grit into the mean albedo as the viewing footprint grows.
+    float footprint = dist/(max(1.0,min(resolution.x,resolution.y))*max(0.22,abs(dot(dir,n))));
+    dust = mix(dust,0.5,smoothstep(0.004,0.025,footprint));
+    mica = mix(mica,0.5,smoothstep(0.008,0.027,footprint));
+    quartz = mix(quartz,0.5,smoothstep(0.014,0.047,footprint));
+    salt = mix(salt,0.5,smoothstep(0.022,0.063,footprint));
+    float joint = abs(2.0*mineralAt(p*vec3(1.1,1.83,1.0)+vec3(0.047*grain),3.0)-1.0);
+    float mineral = (0.48+0.70*grain+0.56*salt)*(0.39+0.74*mica+0.43*dust);
+    float tone = (0.35+layer.y*0.42+0.36*quartz)*min(1.58,mineral);
+    float crack = mix(0.28,1.0,smoothstep(0.015,0.12,joint));
+    tone *= crack;
+    float inclusion = smoothstep(0.72,0.93,0.85*mica+0.15*grain);
+    float band = 1.0-smoothstep(0.01,0.10,abs(fissure-0.62));
+
+    float moisture = 1.0-smoothstep(0.0,0.27+0.083*grain,p.y-readFlow(p.xz).x);
+    float moss = smoothstep(0.36,0.68,0.59*layer.z+0.45*grain+0.33*n.y+0.26*quartz-0.38)*(1.0-moisture);
+    vec3 stone = mix(vec3(0.052,0.052,0.065),vec3(0.23,0.214,0.179),layer.y);
+    stone *= tone*(0.67+0.68*grain+0.65*inclusion+0.36*band);
+    float pad = smoothstep(0.44,0.79,n.y)*smoothstep(0.47,0.74,0.45*grain+0.26*layer.z+0.39*salt);
+    moss = max(0.72*moss,pad*(1.0-moisture));
+    vec3 velvet = mix(vec3(0.018,0.038,0.014),vec3(0.201,0.249,0.029),smoothstep(0.30,0.80,0.61*grain+0.39*dust));
+    stone = mix(stone,velvet*mineral,moss);
+    vec3 lightDir = normalize(vec3(0.43,0.51,0.82));
+    float ao = smoothstep(0.0,0.09,layer.w)*0.68+0.32;
+    float concavity = 0.25*(readBed(p.xz+vec2(0.085,0.0)).x+readBed(p.xz-vec2(0.085,0.0)).x+
+                            readBed(p.xz+vec2(0.0,0.085)).x+readBed(p.xz-vec2(0.0,0.085)).x)-p.y;
+    if (cliff) {
+        concavity = -0.25*(cliffGap(p+vec3(0.0,0.095,0.0))+cliffGap(p-vec3(0.0,0.095,0.0))+
+                           cliffGap(p+vec3(0.0,0.0,0.095))+cliffGap(p-vec3(0.0,0.0,0.095)));
+    }
+    ao *= 0.46+0.54*(1.0-smoothstep(-0.034,0.024,concavity));
+    float over = readBed(p.xz+lightDir.xz*0.39).x-p.y-0.39*lightDir.y;
+    if (cliff) { over = max(over,-cliffGap(p+lightDir*0.39)); }
+    ao *= 0.44+0.56*(1.0-smoothstep(-0.13,0.15,over));
+    vec3 micro = normalize(n+vec3(salt-0.5,grain-0.5,mica-0.5)*(0.48-0.22*moisture));
+    float lambert = sat(dot(micro,lightDir));
+
+    float sun = smoothstep(0.35,0.81,mappedNoise(vec2(p.x*1.27-p.y*1.06,p.z*0.75-1.02*p.y),27.0)+salt*0.14);
+    vec3 fill = vec3(0.405,0.47,0.537)*(0.65+0.35*sat(micro.y));
+    vec3 col = stone*(fill+vec3(1.15,0.72,0.36)*lambert*(sun*1.58*sunbeams+0.12))*ao;
+    float rim = 0.02+0.73*pow(1.0-sat(dot(micro,-dir)),4.0);
+    vec3 sky = vec3(0.38,0.49,0.72)*smoothstep(-0.1,0.58,reflect(dir,micro).y);
+    float glint = pow(sat(dot(reflect(dir,micro),lightDir)),33.0);
+    float polish = pow(sat(dot(reflect(dir,micro),normalize(vec3(0.17,0.35,0.93)))),57.0);
+    col = mix(col*(1.0-0.64*moisture),sky,moisture*(0.036+rim));
+    col += vec3(1.03,0.79,0.43)*moisture*(0.09+0.91*sun)*polish*ao;
+    float grains = mineralAt(p+vec3(0.0,0.51,0.13),36.0);
+    float lichen = mineralAt(p,15.0);
+    float aggregate = 0.059+1.45*grains+0.49*lichen;
+    col *= mix(aggregate,1.0,smoothstep(5.0,15.0,dist));
+    // A narrow hollow along each stone catches fallen maple leaves.
+    if (!cliff && dist<13.0 && n.y>0.48 && p.y>0.021) {
+        vec2 group = vec2(p.x*4.0,p.z*4.25);
+        vec2 cell = floor(group);
+        vec2 key = vec2(cell.x,wrapMod(cell.y,153.0));
+        float a = hash21(key);
+        vec2 offset = vec2(hash21(key+vec2(21.73)),hash21(key+vec2(63.81)))-vec2(0.5);
+        vec2 point = fract(group)-vec2(0.5)-0.413*offset;
+        float phi = 6.28*a;
+        vec2 rot = point*cos(phi)+vec2(-point.y,point.x)*sin(phi);
+        float blade = abs(atan(abs(rot.x),rot.y+0.000001));
+        float shape = 0.159+0.079*cos(8.0*blade)+0.033*cos(16.0*blade);
+        float size = shape*(1.0-smoothstep(1.69,2.89,blade));
+        float lamina = 1.0-smoothstep(size-0.043,size+0.038,length(rot));
+        float gather = smoothstep(0.65,0.89,0.39*a+0.45*grain+0.29*moss+0.19*leaves);
+        float lit = (0.431+0.79*sun+0.417*lambert)*(0.8+0.25*sign(rot.x));
+        vec3 amber = mix(vec3(0.29,0.011,0.001),vec3(0.59,0.181,0.011),a*a);
+        col = mix(col,amber*lit*ao,lamina*gather*(1.0-smoothstep(6.0,13.0,dist))*smoothstep(0.021,0.17,p.y)*smoothstep(0.48,0.70,n.y)*leaves);
+    }
+    return col+vec3(1.2,0.81,0.41)*sun*(glint*(0.15+1.71*moisture)+rim*0.13)*ao;
+}
+vec3 water(vec3 p, vec3 ray, float dist) {
+    vec4 bed = readBed(p.xz);
+    vec4 flow = readFlow(p.xz);
+    vec2 off = vec2(0.028 + 0.0014 * dist, 0.0);
+    vec3 n = normalize(vec3(readFlow(p.xz - off).x - readFlow(p.xz + off).x, 2.0 * off.x,
+                            readFlow(p.xz - off.yx).x - readFlow(p.xz + off.yx).x));
+    float x = p.x - gorgeX(p.z);
+    // Advect the foam with the surface. Long streamwise cells keep the
+    // fine strands attached to their wakes as the boat heads upstream.
+    vec2 u = vec2(x, p.z + 18.0 * fract(time));
+    u.x += 0.013 * flow.w + 0.046 * flow.z + 0.024 * sin(12.0 * x + u.y * TAU / 3.0);
+    float streakA = mappedNoise(u * vec2(11.0, 2.0), 36.0);
+    float streakB = mappedNoise(u * vec2(23.0, 3.5) + vec2(0.65 * streakA, 0.0), 63.0);
+    float bubble = mappedNoise(u * vec2(37.0, 4.5) + vec2(0.39 * streakB, 0.0), 81.0);
+    float footprint = smoothstep(1.8, 10.0, dist);
+    bubble = mix(bubble, 0.5, 0.96 * footprint);
+    n = normalize(n + vec3(streakB - 0.5, 0.35 * (bubble - 0.5), streakA - 0.5) * (0.20 + 0.18 * flow.y));
+
+    // Carry fine breaking curls over slower, oblique standing ripples.
+    // The long axis of each curl follows the local channel bend.
+    float stamp = TAU*fract(time);
+    float fold = x+0.019*flow.z+0.027*streakA;
+    float driftWave = mappedNoise(vec2(9.4*fold+0.64*streakB,4.75*p.z+0.32*cos(stamp)),171.0);
+    float cap0 = TAU*(0.94*streakB+1.08*bubble+0.32*driftWave);
+    float cap1 = TAU*(1.19*driftWave+1.28*flow.w+0.79*bubble);
+    float flank = 0.5-0.5*cos(cap1+sin(cap0));
+    float micro = (sin(cap0)+0.61*sin(cap1+1.7*flank))*0.052;
+    float small = (sin(cap1)+0.47*sin(cap0+cap1))*0.064;
+    float freshet = (1.0-footprint)*(0.53+0.38*rapids+0.81*flow.y);
+    n = normalize(n+vec3(micro,0.0,small)*freshet);
+    float grit = mappedNoise(vec2(67.0*fold+0.56*driftWave,(174.0/PERIOD_Z)*p.z+0.35*sin(stamp)),174.0);
+    float tick = (grit-0.5)*(1.0-footprint);
+    n = normalize(n+vec3(0.174,0.0,0.118)*tick);
+    vec3 dir = reflect(ray, n);
+    float sky = smoothstep(0.10, 0.52, dir.y - 0.48 * abs(dir.x) - 0.068 * abs(p.x));
+    vec3 mapleRefl = mix(vec3(0.042, 0.046, 0.032), vec3(0.16, 0.081, 0.044), smoothstep(-0.10, 0.44, dir.y + 0.34 * dir.x + 0.36 * flow.w));
+    vec3 env = mix(mapleRefl, vec3(0.68, 0.78, 0.81), sky * 0.82);
+    float fres = 0.045 + 0.54 * pow(1.0 - sat(-dot(n, ray)), 3.8);
+    float shallow = smoothstep(-0.38, -0.02, bed.x);
+    vec3 body = mix(vec3(0.019, 0.089, 0.103), vec3(0.043, 0.128, 0.115) * (0.45 + 0.55 * bed.y), shallow);
+    float stone = smoothstep(0.17,0.91,bed.y+0.29*driftWave);
+    body *= (0.54+0.63*stone+0.33*grit);
+    vec3 col = mix(body, env, fres);
+    float underBridge = abs(wrapMod(p.z+4.0,36.0)-18.0);
+    float vault = smoothstep(0.62,1.26,underBridge);
+    float coast = 1.0-smoothstep(1.9,3.7,abs(x)+0.33*streakA);
+    col *= (0.48+0.52*coast)*(0.42+0.58*vault);
+    float glint = pow(sat(dot(dir, normalize(vec3(0.22, 0.34, 0.90)))), 92.0);
+    col += vec3(0.54, 0.46, 0.30) * glint * (0.38 + sunbeams) * (0.17+0.83*vault);
+
+    float rockWake = sat(flow.y * 0.95 + 0.20 * smoothstep(-0.08, 0.01, bed.x));
+    float braid = sat(streakA * 0.44 + streakB * 0.38 + flow.z * 0.18);
+    float crest = sat(flow.z * 0.35 + flow.w * 0.25 + streakB * 0.25 + bubble * 0.15);
+    float laceWeb = smoothstep(0.38, 0.785, braid * 0.62 + rockWake * (0.46 + 0.26 * rapids) - 0.14);
+    float fineThreads = smoothstep(0.56, 0.88, streakB * 0.52 + bubble * 0.28 + rockWake * 0.38);
+    float aerated = sat(laceWeb * (0.38 + 0.48 * crest) + fineThreads * 0.36 * rockWake);
+
+    // Isolate folds along the ridges of turbulent water. Let deep water
+    // show through between pearly crests instead of painting the bank white.
+    float filament = 1.0-smoothstep(0.006,0.065+footprint*0.09,abs(0.37*streakB+0.35*flow.z+0.28*bubble-0.56));
+    float cont = smoothstep(0.02,0.50,flow.y+flow.z*0.13);
+    float tendril = (0.42+0.41*flank)*(1.0-footprint)*filament;
+    float stream = (0.04+cont*0.37)*tendril+0.12*cont*streakB;
+    aerated = sat(aerated*(0.74+0.32*bubble)+stream);
+    vec3 aquaChurn = mix(vec3(0.14, 0.28, 0.28), vec3(0.68, 0.76, 0.78), sat(0.35 + 0.45 * braid + 0.20 * n.y));
+    vec3 foamCrest = vec3(0.88, 0.90, 0.89) * (0.72 + 0.28 * bubble);
+    vec3 foamCol = mix(aquaChurn, foamCrest, smoothstep(0.38, 0.84, aerated * (0.68 + 0.42 * bubble)));
+    float wash = (0.11+0.89*cont)*smoothstep(0.46,0.66,0.34*braid+0.31*streakB+0.35*grit);
+    float glimmer = smoothstep(0.69,0.96,0.56*flank+0.44*bubble)*(1.0-footprint);
+    col += vec3(0.48,0.49,0.44)*glimmer*(0.14+0.58*glint)*coast;
+    col *= 0.915+0.38*tick;
+    float drop = smoothstep(0.015,0.167,flow.x)*smoothstep(0.03,0.31,flow.y);
+    float spiral = smoothstep(0.25,0.81,0.28*streakB+0.39*flank+0.41*grit);
+    float jets = drop*(0.61*spiral+0.29*filament);
+    float streamers = cont*(1.0-smoothstep(0.005,0.096,abs(fold*0.035+streakB-0.49)));
+    float foam = aerated*(0.31+0.20*tick+0.21*spiral)+0.27*wash+0.43*jets+0.25*streamers;
+    return mix(col,foamCol,sat(foam)*(0.64+0.36*coast));
+}
+
+vec3 background(vec3 ray) {
+    float yUp = sat(ray.y);
+    vec3 skyLow = vec3(0.84, 0.78, 0.64);
+    vec3 skyHigh = vec3(0.64, 0.72, 0.78);
+    vec3 col = mix(skyLow, skyHigh, smoothstep(0.08, 0.58, yUp));
+    float glow = pow(sat(dot(ray, normalize(vec3(0.18, 0.32, 0.93)))), 14.0);
+    col += glow * vec3(0.24, 0.16, 0.08) * (0.55 + 0.45 * sunbeams);
+
+    for (int i = 0; i < 3; i++) {
+        float idx = float(i);
+        vec3 p = boat() + (48.0 - 6.0 * idx) * ray;
+        vec2 uv = vec2(p.x + 0.20 * p.y, p.y);
+        float height = 12.2 - 3.29 * idx + 0.46 * abs(p.x);
+        float large = mineralAt(p + vec3(11.26 * idx), 1.0);
+        float group = mappedNoise(uv * vec2(0.38, 0.46) + vec2(idx * 25.0), 256.0);
+        float brush = mappedNoise(uv * vec2(2.45, 2.40) + vec2(3.7 * idx), 256.0);
+        float fleck = mappedNoise(uv * 6.8 + vec2(17.0 * idx), 128.0);
+        float edge = height + 3.4 * group + 1.55 * large + 0.78 * brush + 0.38 * fleck;
+        float cover = smoothstep(-0.22, 0.45, edge - p.y);
+        vec3 mistBase = mix(vec3(0.39, 0.353, 0.301), vec3(0.055, 0.071, 0.102), idx * 0.46);
+        vec3 autumnWash = mix(vec3(0.12, 0.134, 0.093), vec3(0.27, 0.118, 0.038), smoothstep(0.32, 0.78, group * 0.65 + brush * 0.35));
+        vec3 treesFar = mistBase + autumnWash * (0.125 + 0.68 * sq(0.40 * brush + 0.40 * group + 0.20 * fleck));
+        treesFar *= 0.583+0.36*group+0.47*brush+0.14*fleck;
+        col = mix(col, treesFar, cover);
+    }
+    return min(col, vec3(0.96, 0.93, 0.86));
+}
+
+vec3 airLight(vec3 eye, vec3 ray, float depth, vec3 col, float t) {
+    float horizon = smoothstep(17.0,25.5,depth);
+    float low = 1.0-smoothstep(0.024,0.42,abs(ray.y));
+    float haze = 1.0-exp(-max(0.0,depth-3.72)*(0.007+0.009*mist));
+    vec3 sun = normalize(vec3(0.31,0.35,0.93));
+    float glare = pow(sat(dot(ray,sun)),11.0);
+    vec3 fog = vec3(0.431,0.398,0.351)+vec3(0.62,0.367,0.111)*glare;
+    vec3 color = mix(col,fog,haze*haze);
+    if (horizon>0.0) { color = mix(color,background(ray),horizon); }
+    float beam = 0.0;
+    float vapor = 0.0;
+    for (int i = 0; i<7; i++) {
+        float z = (floor(eye.z/3.0)+float(i)+0.5)*3.0;
+        float d = (z-eye.z)/ray.z;
+        if (d<0.08 || d>=depth) { continue; }
+        vec3 p = eye+ray*d;
+        float fade = smoothstep(0.32,2.7,d)*smoothstep(0.0,1.96,depth-d)*(1.0-smoothstep(13.0,18.0,d));
+        vec2 q = p.xz-p.y*sun.xz/sun.y;
+        float a = mappedNoise(q*vec2(0.96,0.5),18.0);
+        float b = mappedNoise(q*vec2(5.7,3.0)+vec2(0.17*sin(t),0.0),108.0);
+        beam += smoothstep(0.57,0.82,0.76*a+0.24*b)*fade;
+        vapor += a*exp(-sq((p.y-0.42)*1.72))*fade;
+    }
+    color += vec3(0.067,0.057,0.044)*mist*low*vapor+vec3(0.101,0.074,0.042)*beam*(0.16+glare)*sunbeams;
+    if (leaves>0.0) {
+        for (int j = 4; j>=0; j--) {
+            float iz = floor(eye.z/3.0)+float(j);
+            float z = (iz+0.34)*3.0;
+            float d = (z-eye.z)/ray.z;
+            if (d<0.9 || d>=depth || d>12.0) { continue; }
+            vec2 p = (eye+d*ray).xy;
+            float phase = t+wrapMod(iz,12.0)*1.276;
+            vec2 uv = (p+vec2(0.26*sin(phase),t*3.0/TAU+0.16*cos(phase)))*2.0;
+            vec2 c = floor(uv);
+            vec2 cell = vec2(c.x+wrapMod(iz,12.0)*9.0,wrapMod(c.y,6.0));
+            float a = hash21(cell);
+            if (a<0.839) { continue; }
+            float b = hash21(cell+vec2(3.6,2.1));
+            vec2 q = fract(uv)-vec2(0.16+0.68*b,0.21+0.57*hash21(cell+vec2(7.2)));
+            float r = phase+7.93*b;
+            vec2 blade = vec2(q.x*cos(r)-q.y*sin(r),q.y*cos(r)+q.x*sin(r));
+            blade.x *= 1.12+1.94*sq(sin(r+t));
+            float lobe = cos(5.0*atan(blade.x,blade.y+0.000001));
+            float opacity = 1.0-smoothstep(0.038,0.056+0.002*d,length(blade)-0.017*lobe);
+            float fade = smoothstep(0.13,0.43,p.y)*smoothstep(0.9,2.1,d)*(1.0-smoothstep(9.0,12.0,d));
+            color = mix(color,vec3(0.55,0.034+0.21*b,0.009),opacity*fade*sat(1.51*leaves));
+        }
+    }
+    return color;
+}
+
+vec4 draw(vec2 uv) {
+    vec3 eye = boat();
+    vec2 film = (uv-vec2(0.5))*resolution/max(1.0,min(resolution.y,1.26*resolution.x));
+    vec3 aim = vec3(gorgeX(eye.z+13.5),1.43,eye.z+13.5);
+    vec3 f = normalize(aim-eye);
+    vec3 r = normalize(cross(vec3(0.0,1.0,0.0),f));
+    vec3 ray = normalize(0.956*f+film.x*r+film.y*cross(f,r));
+    float t = TAU*fract(time);
+    vec2 span = findBridge(eye,ray,28.0);
+    vec2 ground = traceBanks(eye,ray,span.x);
+    if (ground.x<span.x) { span = ground; }
+    vec4 branch = trees(eye,ray,span.x);
+    float depth = branch.w;
+    vec3 p = eye+depth*ray;
+    vec3 col = vec3(0.0);
+    if (branch.w<span.x) {
+        if (branch.x>1.9) { col = fallColor(p,branch.xyz,ray); }
+        else { col = bark(p,normalize(branch.xyz+vec3(0.000001)),ray,depth,t); }
+    } else if (span.y==1.0 || span.y==5.0) { col = rockLight(p,ray,depth,span.y==5.0); }
+    else if (span.y==2.0) { col = water(p,ray,depth); }
+    else if (span.y>2.0) { col = bridgeLight(p,ray,span.y); }
+    col = airLight(eye,ray,depth,col,t);
+    return vec4(max(col,vec3(0.0)),1.0);
+}
+
+void main() { fragColor = draw(v_texCoord); }
