@@ -59,14 +59,17 @@ fn draw(pixel: vec2f) -> vec4f {
     var seed: f32 = hashCell(id);
     var hue: f32 = hashCell(id+vec2f(60.0));
     var z: f32 = (row+0.53*tier+0.31*side+0.72*seed)*1.125;
-    var x: f32 = bend(z)+side*(1.469+0.626*tier+0.316*hashCell(id+vec2f(16.0)));
+    var x: f32 = bend(z)+side*(1.479+0.616*tier+0.316*hashCell(id+vec2f(16.0)));
     var y: f32 = bedAt(vec2f(x,z)).x;
     var size: f32 = (0.449+0.322*hashCell(id+vec2f(24.0)))*(0.65+0.48*uniforms.coral);
     var kind: f32 = hashCell(id+vec2f(72.0));
     if (tier<0.5 && kind<0.235) { size *= 0.819; }
+    size *= 1.0+0.071*tier;
+    if (tier<0.5 && kind>=0.235 && kind<0.394) { kind = 0.531+0.36*seed; }
+    if (tier>0.5 && tier<1.5 && seed<0.313) { kind = 0.131; }
     var dz: f32 = wrapMod(z-camera().z+1.34,18.0)-1.34;
     if (pixel.x<1.0) {
-        return vec4f(x,y-0.085,camera().z+dz,size);
+        return vec4f(x,y-0.121,camera().z+dz,size);
     }
     return vec4f(seed,hue,kind,side);
 }

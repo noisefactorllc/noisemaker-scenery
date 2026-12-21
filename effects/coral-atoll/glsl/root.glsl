@@ -60,14 +60,17 @@ vec4 draw(vec2 pixel) {
     float seed = hashCell(id);
     float hue = hashCell(id+vec2(60.0));
     float z = (row+0.53*tier+0.31*side+0.72*seed)*1.125;
-    float x = bend(z)+side*(1.469+0.626*tier+0.316*hashCell(id+vec2(16.0)));
+    float x = bend(z)+side*(1.479+0.616*tier+0.316*hashCell(id+vec2(16.0)));
     float y = bedAt(vec2(x,z)).x;
     float size = (0.449+0.322*hashCell(id+vec2(24.0)))*(0.65+0.48*coral);
     float kind = hashCell(id+vec2(72.0));
     if (tier<0.5 && kind<0.235) { size *= 0.819; }
+    size *= 1.0+0.071*tier;
+    if (tier<0.5 && kind>=0.235 && kind<0.394) { kind = 0.531+0.36*seed; }
+    if (tier>0.5 && tier<1.5 && seed<0.313) { kind = 0.131; }
     float dz = wrapMod(z-camera().z+1.34,18.0)-1.34;
     if (pixel.x<1.0) {
-        return vec4(x,y-0.085,camera().z+dz,size);
+        return vec4(x,y-0.121,camera().z+dz,size);
     }
     return vec4(seed,hue,kind,side);
 }

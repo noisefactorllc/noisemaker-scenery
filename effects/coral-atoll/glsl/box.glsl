@@ -40,7 +40,7 @@ vec4 draw(vec2 pixel) {
         vec3 b = texelFetch(stemTex,ivec2(ix+1,i),0).xyz;
         vec3 r = vec3(a.w);
         if (gene.z<0.235 && arm>0) {
-            r.y *= 0.136;
+            r.y *= 0.22;
             a = vec4(b,a.w);
         }
         vec3 lo = min(a.xyz,b)-r-eye;
@@ -48,7 +48,7 @@ vec4 draw(vec2 pixel) {
         float z0 = max(0.001,lo.z);
         float z1 = max(0.001,hi.z);
         lohi = vec4(min(lohi.xy,min(lo.xy/z0,lo.xy/z1)),max(lohi.zw,max(hi.xy/z0,hi.xy/z1)));
-        if (gene.z<0.235) { break; }
+        if (gene.z<0.394 && arm>0) { break; }
     }
     return lohi;
 }

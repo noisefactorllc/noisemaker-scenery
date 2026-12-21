@@ -121,10 +121,10 @@
   "textures": {
     "_world": {
       "width": {
-        "scale": 0.839
+        "scale": 0.879
       },
       "height": {
-        "scale": 0.839
+        "scale": 0.879
       },
       "format": "rgba16f"
     },
@@ -200,6 +200,21 @@
       "width": 2,
       "height": 132,
       "format": "rgba32f"
+    },
+    "_crease": {
+      "width": 194,
+      "height": 290,
+      "format": "rgba16f"
+    },
+    "_crest": {
+      "width": 48,
+      "height": 90,
+      "format": "rgba32f"
+    },
+    "_cell": {
+      "width": 577,
+      "height": 1081,
+      "format": "rgba16f"
     }
   },
   "passes": [
@@ -209,6 +224,26 @@
       "inputs": {},
       "outputs": {
         "color": "_bed"
+      }
+    },
+    {
+      "name": "crest",
+      "program": "crest",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_crest"
+      }
+    },
+    {
+      "name": "cell",
+      "program": "cell",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_cell"
       }
     },
     {
@@ -301,10 +336,20 @@
       }
     },
     {
+      "name": "crease",
+      "program": "crease",
+      "inputs": {
+        "beamFlux": "_flux"
+      },
+      "outputs": {
+        "color": "_crease"
+      }
+    },
+    {
       "name": "rays",
       "program": "rays",
       "inputs": {
-        "fluxTex": "_flux"
+        "fluxTex": "_crease"
       },
       "outputs": {
         "color": "_rays"
@@ -330,8 +375,10 @@
         "tileTex": "_tile",
         "shadeTex": "_shade",
         "schoolTex": "_school",
-        "fluxTex": "_flux",
-        "raysTex": "_rays"
+        "fluxTex": "_crease",
+        "raysTex": "_rays",
+        "crestTex": "_crest",
+        "cellTex": "_cell"
       },
       "outputs": {
         "color": "_world"

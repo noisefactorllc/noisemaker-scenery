@@ -24,6 +24,8 @@ uniform highp sampler2D shadeTex;
 uniform highp sampler2D schoolTex;
 uniform highp sampler2D fluxTex;
 uniform highp sampler2D raysTex;
+uniform highp sampler2D crestTex;
+uniform highp sampler2D cellTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -146,27 +148,57 @@ vec4 bedAt(vec2 p) {
     return bedLinear(vec2(clamp(0.5+p.x/9.6,0.001,0.999),(fract(p.y/18.0)*1080.0+1.0)/1082.0));
 }
 
+// Traverse the conservative height envelope first. Only occupied
+// sections need sub-texel tests against individual corallites.
 float terrain(vec3 eye, vec3 ray) {
+    vec2 v = ray.xz*5.0;
+    vec2 dir = step(vec2(0.0),v);
+    vec2 delta = vec2(1.0)/max(abs(v),vec2(0.000001));
+    vec2 slope = dir*2.0-vec2(1.0);
     float d = 0.15;
-    float h = 1.0;
-    float ox = max(0.0,abs(ray.x));
-    for (int j = 0; j<94; j++) {
-        vec3 p = eye+d*ray;
-        if (p.y>2.71 || abs(p.x)>4.79 || d>16.0) { break; }
-        float y = p.y-bedAt(p.xz).x;
-        if (y<0.0) {
-            float a = d-h;
-            float b = d;
-            for (int k = 0; k<5; k++) {
-                float m = 0.5*(a+b);
-                vec3 at = eye+m*ray;
-                if (at.y<bedAt(at.xz).x) { b = m; } else { a = m; }
+    vec2 origin = vec2(24.0,0.0)+eye.xz*5.0+d*v;
+    vec2 cell = floor(origin);
+    vec2 edge = vec2(d)+abs(dir-fract(origin))*delta;
+    vec2 speed = 12.0*v;
+    vec2 stepT = delta/12.0;
+    float crossRate = speed.x*speed.y;
+    for (int j = 0; j<119; j++) {
+        if (d>14.1 || eye.y+d*ray.y>2.55 || cell.x<0.0 || cell.x>=48.0) { break; }
+        float endT = min(edge.x,edge.y);
+        ivec2 index = ivec2(int(cell.x),int(cell.y)%90);
+        float peak = texelFetch(crestTex,index,0).x;
+        if (min(d*ray.y,endT*ray.y)+eye.y <= peak+0.0001) {
+            // On each bilinear patch the signed clearance is quadratic.
+            // Find the ascending root even when both ends are in water.
+            vec2 pos = (origin+v*(d-0.15)-cell)*12.0+vec2(0.5);
+            vec2 ij = floor(pos);
+            vec2 nextD = vec2(d)+abs(dir-fract(pos))*stepT;
+            float inner = d;
+            for (int k = 0; k<27; k++) {
+                ivec2 at = index*12+ivec2(ij);
+                vec4 coeff = texelFetch(cellTex,at,0);
+                float stop = min(endT,min(nextD.x,nextD.y));
+                vec2 f = pos+(inner-d)*speed-ij;
+                float c = coeff.x+dot(coeff.yz,f)+coeff.w*f.x*f.y-(eye.y+inner*ray.y);
+                if (c>=0.0) { return inner; }
+                float b = dot(coeff.yz+coeff.w*f.yx,speed)-ray.y;
+                float a = coeff.w*crossRate;
+                float det = b*b-4.0*a*c;
+                if (det>=0.0 && (b>0.0 || a>0.0)) {
+                    float root = 0.0;
+                    if (b<0.0) { root=(sqrt(det)-b)/(2.0*a); }
+                    else { root=-2.0*c/(b+sqrt(det)); }
+                    if (root<=stop-inner) { return inner+root; }
+                }
+                if (stop>=endT) { break; }
+                if (nextD.x<nextD.y) { nextD.x+=stepT.x; ij.x+=slope.x; }
+                else { nextD.y+=stepT.y; ij.y+=slope.y; }
+                inner=stop;
             }
-            return b;
         }
-        h = 0.024+d*0.003+max(0.0,y-0.119)*0.338;
-        if (abs(p.x)<0.71) { h = max(h,min((0.71-abs(p.x))/max(0.001,ox),max(0.0,p.y-0.53))); }
-        d += h;
+        if (edge.x<edge.y) { edge.x+=delta.x; cell.x+=slope.x; }
+        else { edge.y+=delta.y; cell.y+=slope.y; }
+        d = endT;
     }
     return 24.0;
 }
@@ -184,7 +216,7 @@ vec4 garden(vec3 eye, vec3 ray, vec2 uv, float d) {
             int i = group*24+int(floatBitsToUint(float(first))>>23u)-127;
             mask = mask&(mask-1u);
             vec4 base = texelFetch(rootTex,ivec2(0,i),0);
-            if (base.z-eye.z>ray.z*best.x+1.5*base.w) { continue; }
+            if (base.z-eye.z>ray.z*best.x+1.61*base.w) { continue; }
             float kind = texelFetch(rootTex,ivec2(1,i),0).z;
             for (int arm = 0; arm<12; arm++) {
                 vec4 box = texelFetch(boxTex,ivec2(arm,i),0);
@@ -194,9 +226,10 @@ vec4 garden(vec3 eye, vec3 ray, vec2 uv, float d) {
                     vec4 a = texelFetch(stemTex,ivec2(ix,i),0);
                     vec3 b = texelFetch(stemTex,ivec2(ix+1,i),0).xyz;
                     if (kind<0.235 && arm>0) {
-                        vec3 aspect = vec3(1.0,7.56,1.0);
-                        vec3 local = (eye-b)*aspect;
-                        vec3 r = ray*aspect;
+                        vec2 tilt = (texelFetch(rootTex,ivec2(1,i),0).xy-vec2(0.5))*0.243;
+                        vec3 local = eye-b;
+                        local.y = (local.y-dot(local.xz,tilt))*7.56;
+                        vec3 r = vec3(ray.x,(ray.y-dot(ray.xz,tilt))*7.56,ray.z);
                         float dotR = dot(r,r);
                         float t = -dot(local,r)/dotR;
                         vec3 closest = local+r*t;
@@ -223,7 +256,7 @@ vec4 garden(vec3 eye, vec3 ray, vec2 uv, float d) {
                         float h = dot(ray,w+v*u)-sqrt(max(0.0,a.w*a.w-dot(dx,dx)));
                         if (h>0.0 && h<best.x) { best = vec4(h,float(i),float(ix),u); }
                     }
-                    if (kind<0.235) { break; }
+                    if (kind<0.394 && arm>0) { break; }
                 }
             }
         }
@@ -245,24 +278,32 @@ vec4 waveAt(vec2 p) { return waveLinear(seaUV(p)); }
 float causticAt(vec2 p, float depth) {
     vec2 uv = (fract(p/vec2(6.0,9.0))*vec2(192.0,288.0)+vec2(1.0))/vec2(194.0,290.0);
     vec2 flux = fluxLinear(uv).xy;
-    return mix(flux.x,flux.y,smoothstep(1.29,3.227,depth));
+    return mix(flux.x,flux.y,smoothstep(1.38,3.20,depth));
 }
 
 // Search across the visible displacement interval before refining the
 // first crossing. A nearer crest can hide the underside of the next one.
 float seaHit(vec3 eye, vec3 ray) {
     if (ray.y<0.035) { return 25.0; }
-    float nearD = (3.456-0.322-eye.y)/ray.y;
-    float farD = min(14.1,(3.456+0.322-eye.y)/ray.y);
+    float extent = 0.308*(0.48+0.82*surface);
+    float nearD = (3.456-extent-eye.y)/ray.y;
+    float farD = min(14.1,(3.456+extent-eye.y)/ray.y);
     if (nearD>farD) { return 25.0; }
     float a = nearD;
     float b = nearD;
     bool found = false;
-    for (int j = 1; j<=18; j++) {
-        b = mix(nearD,farD,float(j)/18.0);
+    // The swell spectrum bounds curvature even at maximum surface height.
+    // Limit each advance by the local slope and worst intervening crest.
+    for (int j = 0; j<192; j++) {
         vec3 p = eye+ray*b;
-        if (p.y>3.456+waveAt(p.xz).x) { found = true; break; }
+        vec3 g = waveAt(p.xz).xyz;
+        float gap = 3.456+g.x-p.y;
+        if (gap<0.0) { found = true; break; }
+        if (b>=farD) { break; }
+        float closing = ray.y-dot(g.yz,ray.xz);
+        float reach = (sqrt(closing*closing+21.4*max(0.0,gap-0.0014))-closing)/10.7;
         a = b;
+        b = min(farD,b+max(0.0032,reach));
     }
     if (!found) { return 25.0; }
     for (int j = 0; j<6; j++) {
@@ -275,7 +316,7 @@ float seaHit(vec3 eye, vec3 ray) {
 
 vec3 seaColor(vec3 ray) {
     float sun = sat(dot(ray,sunlight()));
-    return vec3(0.00053,0.117,0.209)*(0.30+0.98*sat(2.6*ray.y+0.39))+vec3(0.0041,0.12,0.168)*sunbeams*pow(sun,5.0);
+    return vec3(0.002,0.171,0.333)*(0.38+0.87*sat(2.6*ray.y+0.39))+vec3(0.0041,0.12,0.168)*sunbeams*pow(sun,5.0);
 }
 
 vec3 seaRoof(vec3 p, vec3 ray) {
@@ -285,7 +326,7 @@ vec3 seaRoof(vec3 p, vec3 ray) {
     vec4 cap = waveAt(p.xz*4.0+vec2(0.131,-0.074));
     vec4 micro = waveAt(p.xz*11.0+vec2(1.18,0.057));
     float grazing = smoothstep(0.14,0.57,ray.y);
-    vec2 slope = g.yz+0.279*cap.yz+(0.047+0.12*grazing)*micro.yz;
+    vec2 slope = g.yz+0.436*cap.yz+(0.181+0.18*grazing)*micro.yz;
     vec3 down = normalize(vec3(slope.x,-1.0,slope.y));
     vec3 reflection = reflect(ray,down);
     float back = sat(-dot(down,ray));
@@ -309,19 +350,23 @@ vec3 seaRoof(vec3 p, vec3 ray) {
     returns += vec3(0.39,0.79,0.84)*(0.039+0.253*sheen)*sq(1.0-back);
     float sparkle = bell((8.6+3.7*grazing)*(dot(slope,ray.xz)+0.298));
     float glint = sat(dot(ray,normalize(vec3(0.447,0.542,1.0))));
-    returns += vec3(0.94,0.92,0.83)*sunbeams*(0.048+0.78*pow(glint,12.0))*sparkle*(0.41+1.49*cap.w);
+    returns += vec3(0.94,0.92,0.83)*sunbeams*(0.062+0.76*pow(glint,11.0))*sparkle*(0.41+1.49*cap.w);
+    float flash = pow(sat(1.0-abs(dot(ray.xz,cap.yz)+0.131)),26.0);
+    float caustic = pow(sat(0.5+dot(ray.xz,micro.yz)),4.0);
+    returns += vec3(0.73,0.847,0.931)*flash*caustic*(0.46+1.07*sheen);
     return mix(returns,incoming*(0.28+0.86*sunbeams),skyView*(1.0-fresnel));
 }
 vec3 waterPath(vec3 rgb, vec2 uv, vec3 ray, float depth) {
-    float dist = depth*smoothstep(0.74,7.3,depth)*(1.46-0.93*clarity);
+    float dist = depth*smoothstep(1.25,8.8,depth)*(1.31-0.89*clarity);
     dist *= 1.0-0.81*smoothstep(0.124,0.317,ray.y);
-    vec3 trans = exp(-dist*vec3(0.229,0.152,0.143))*(1.0-smoothstep(10.1,14.1,depth));
+    vec3 trans = exp(-dist*vec3(0.185,0.134,0.121))*(1.0-smoothstep(10.1,14.1,depth));
     vec3 sun = sunlight();
     vec4 light = raysLinear(uv);
     vec4 segment = (vec4(depth)-vec4(0.0,1.875,4.3125,7.3125))/vec4(1.875,2.4375,3.0,3.5625);
-    float scatter = dot(light,clamp(segment,vec4(0.0),vec4(1.0)))*sunbeams*(0.009+0.439*pow(sat(dot(ray,sun)),4.0));
+    float scatter = dot(light,clamp(segment,vec4(0.0),vec4(1.0)))*sunbeams*(0.003+0.374*pow(sat(dot(ray,sun)),4.0));
     return rgb*trans+seaColor(ray)*(vec3(1.0)-trans)+vec3(0.5,0.79,0.85)*scatter;
 }
+
 
 vec4 shoal(vec3 eye, vec3 ray, float depth) {
     vec4 fish = vec4(0.0,0.0,0.0,depth);
@@ -352,10 +397,12 @@ vec4 shoal(vec3 eye, vec3 ray, float depth) {
             bool fin = x< -0.64 && x> -1.29-abs(y)*0.74 && tail<0.02 && abs(z)<0.22;
             if (r<1.0 || fin) {
                 float h = sqrt(max(0.0,1.0-r));
-                vec3 body = vec3(0.012,0.132,0.329);
-                if (ff.w>0.812) { body = vec3(0.281,0.136,0.049); }
+                vec3 body = vec3(0.021,0.201,0.331);
+                if (ff.w>0.812) { body = vec3(0.267,0.137,0.043); }
                 vec3 tint = body*(0.13+0.65*h)+vec3(0.126,0.183,0.191)*bell((y+0.16)*12.0)*h;
                 if (sq(x-0.64)+sq(y-0.069)<0.006) { tint = vec3(0.005); }
+                tint *= 0.49+0.61*smoothstep(-0.17,0.19,-y)+0.14*cos(31.0*x);
+                tint += vec3(0.11,0.21,0.177)*bell(22.0*(y-0.13))*h;
                 fish = vec4(tint,d);
             }
         }
@@ -385,15 +432,15 @@ vec3 bubbles(vec3 eye, vec3 ray, float depth) {
         vec2 u = vec2(x,y)*9.0;
         vec2 id = floor(u);
         float seed = hashCell(vec2(id.x,key));
-        u.y -= 22.0*fract(time+seed);
+        u.y -= 22.0*fract(fract(time)+seed);
         id = floor(u);
         id.y = wrapMod(id.y,22.0)+22.0*key;
         float rnd = hashCell(id);
         vec2 local = (fract(u)-vec2(0.5)-0.534*vec2(fract(83.0*rnd)-0.5,fract(121.0*rnd)-0.5))/9.0;
         float uSlope = 0.31155*cos(at.y*4.65+t+key)+0.30831*cos(7.17*at.y+key-2.0*t);
         local.x -= uSlope*local.y;
-        float size = 0.0009+0.0053*sq(rnd);
-        float blur = 0.00083*d+0.00032;
+        float size = 0.0007+0.0043*sq(rnd);
+        float blur = 0.00073*d+0.00032;
         float l = length(local);
         float halo = bell((l-size)/blur);
         float gleam = bell(length(local-vec2(0.21,0.61)*size)/(0.61*size+blur));
@@ -419,32 +466,54 @@ vec3 lightSurface(vec3 p, vec3 n, vec3 ray, vec3 color, float ao, float rough) {
     vec4 oc = shadeLinear(at);
     float cover = oc.w*smoothstep(0.013,0.26,oc.y-p.y);
     float diff = sat(dot(n,sun)*0.74+0.29);
-    float f = causticAt(p.xz+(3.456-p.y)*slopeSun(),3.456-p.y);
+    float depth = 3.456-p.y;
+    vec2 focusUV = (fract((p.xz+depth*slopeSun())/vec2(6.0,9.0))*vec2(192.0,288.0)+vec2(1.0))/vec2(194.0,290.0);
+    vec2 gain = fluxLinear(focusUV).xy;
+    float f = mix(gain.x,gain.y,smoothstep(1.38,3.20,depth));
     float spec = pow(sat(dot(n,normalize(sun-ray))),mix(68.0,7.0,rough));
-    float caustic = caustics*(0.091+0.46*f+0.411*min(f*f,13.0));
-    vec3 light = (0.12+0.88*ao)*(0.132+0.993*diff)*(0.372+caustic)*vec3(1.02,1.0,0.92);
-    vec3 ambient = vec3(0.018,0.042,0.064)*(0.45+0.55*n.y)*ao;
-    return color*(ambient+(1.0-0.588*cover)*light)+vec3(spec*ao*0.17*(1.0-rough)*(1.0-cover));
+    f = f*0.83+gain.x*0.21;
+    float focusGain = smoothstep(0.79,2.57,f);
+    float caustic = caustics*(0.127+0.126*f+0.157*pow(min(3.51,f),2.41)*focusGain);
+    vec3 light = (0.12+0.88*ao)*(0.132+0.993*diff)*(0.34+caustic)*mix(vec3(1.19,1.0,0.91),vec3(0.829,1.018,1.061),focusGain);
+    vec3 ambient = vec3(0.044,0.097,0.137)*(0.61+0.39*n.y)*ao;
+    return color*(ambient+(1.0-0.51*cover)*light)+vec3(spec*ao*0.17*(1.0-rough)*(1.0-cover));
 }
+
 vec3 reefColor(vec3 p, vec3 ray, float t) {
     vec4 data = bedAt(p.xz);
     float eps = 0.008+0.0016*t;
     vec2 off = vec2(eps,0.0);
     vec3 n = normalize(vec3(bedAt(p.xz-off.xy).x-bedAt(p.xz+off.xy).x,2.0*eps,bedAt(p.xz-off.yx).x-bedAt(p.xz+off.yx).x));
-    vec2 q = vec2(p.x+0.46*p.y,p.z+0.72*p.y);
+    vec2 q = vec2(p.x+0.381*p.y,p.z+0.698*p.y);
     float pores = noise2Z(q*98.0,1764.0);
     float grit = noise2Z(q*219.0,3942.0);
     float bio = fbm3Z(q*10.0,180.0);
-    float cover = smoothstep(0.07,0.94,data.g);
-    vec3 sand = vec3(0.484,0.583,0.492)*(0.63+0.42*grit);
-    vec3 rock = mix(vec3(0.077,0.063,0.086),vec3(0.469,0.394,0.251),sat(0.26+bio-0.45))*(0.44+1.1*pores);
-    vec3 tissue = mix(vec3(0.388,0.148,0.135),vec3(0.537,0.387,0.173),smoothstep(0.378,0.58,bio));
-    rock = mix(rock,tissue*(0.42+1.25*data.w)*(0.67+0.66*grit),data.b);
-    vec3 color = mix(sand,rock,cover);
-    n = normalize(n+vec3(pores-0.49,0.0,grit-0.5)*(0.12+0.64*cover));
-    float occlusion = mix(0.82,0.38+0.56*data.w,cover);
+    // Blend another projection on steep rock to keep pore size in world space.
+    float flankWeight = smoothstep(0.13,0.57,abs(dot(n,normalize(vec3(-0.381,1.0,-0.698)))));
+    vec2 side = vec2(p.x-p.y*0.74,p.z-p.y*0.89);
+    float rockGrit = noise2Z(side*87.0,1566.0);
+    pores = mix(pores,rockGrit,0.81*(1.0-flankWeight));
+    float cover = smoothstep(0.047, 0.841, max(data.g,0.9*smoothstep(0.031,0.139,p.y)));
+    vec3 coralSand = vec3(0.841,0.894,0.832) * (0.84 + 0.34 * grit);
+    vec3 darkReef = vec3(0.11, 0.10, 0.11);
+    vec3 warmLimestone = vec3(0.54, 0.46, 0.32);
+    vec3 corallinePink = vec3(0.57, 0.371, 0.341);
+    vec3 rock = mix(darkReef, warmLimestone, clamp(0.30 + bio * 0.78, 0.0, 1.0)) * (0.52 + 0.92 * pores);
+    rock = mix(rock, corallinePink * (0.58 + 0.85 * data.w), data.b * smoothstep(0.32, 0.74, bio) * 0.75);
+    float grain = noise2Z(q*72.0,1296.0);
+    float stain = smoothstep(0.37,0.72,bio+0.21*(pores-0.5));
+    float chip = smoothstep(0.583,0.75,grain)*smoothstep(0.39,0.76,0.3*pores+0.71*bio);
+    coralSand *= 0.630+0.26*grit+0.16*pores+0.134*bio;
+    coralSand = mix(coralSand,vec3(0.341,0.276,0.21),0.51*chip);
+    rock *= (0.38+1.27*grain)*(0.72+0.36*stain);
+    float flank = noise2Z(vec2(p.x+0.83*p.y,p.z-0.37*p.y)*38.0,684.0);
+    rock = mix(rock,rock*vec3(1.17,0.821,0.66),smoothstep(0.43,0.61,flank));
+    vec3 color = mix(coralSand,rock,cover);
+    n = normalize(n+vec3(pores-0.49,0.0,grit-0.5)*(0.063+0.77*cover));
+    float occlusion = mix(0.83,0.53+0.47*data.w,cover);
     return lightSurface(p,n,ray,color,occlusion,0.94-0.26*pores);
 }
+
 vec3 bloomColor(vec3 p, vec3 ray, vec4 hit) {
     int i = int(hit.y);
     int j = int(hit.z);
@@ -454,33 +523,75 @@ vec3 bloomColor(vec3 p, vec3 ray, vec4 hit) {
     vec4 gene = texelFetch(rootTex,ivec2(1,i),0);
     vec3 dp = (p-root.xyz)/root.w;
     vec3 n = normalize(p-mix(a.xyz,b.xyz,hit.w));
-    vec3 color = vec3(0.96,0.485,0.182);
-    if (gene.y>0.22) { color = vec3(0.406,0.179,0.773); }
-    if (gene.y>0.48) { color = vec3(0.925,0.268,0.279); }
-    if (gene.y>0.67) { color = vec3(0.821,0.602,0.389); }
-    if (gene.y>0.874) { color = vec3(0.228,0.369,0.25); }
-    float h = sat(dp.y*1.37);
-    float cap = pow(hit.w,4.0)*step(0.34,b.w);
-    float outer = sat(length(dp.xz)*0.95+dp.y*0.68);
-    if (gene.z<0.235 && j>0) {
-        n = normalize((p-b.xyz)*vec3(1.0,57.1536,1.0));
-        h = sat(0.41+n.y*0.62);
-        vec3 bump = papilla(dp.xz-0.022*ray.xz*(1.0-n.y),36.0);
-        n = normalize(n+vec3(bump.x,0.0,bump.y)*bump.z*10.7);
-        cap = bump.z*h;
-        color = mix(color,vec3(0.369,0.245,0.179),0.79)*(0.24+1.26*bump.z);
-    }
     vec2 s = vec2(dp.x+dp.z*0.67,dp.y+dp.z*0.59);
     float polyp = noise2(s*88.0+vec2(0.3*noise2(dp.zy*24.0)));
     float ridge = noise2(dp.zy*77.0);
     polyp = mix(polyp,ridge,0.41);
     float toe = noise2(s*31.0);
-    n = normalize(n+vec3(polyp-0.5,toe-0.5,0.0)*0.55);
-    float ao = (0.19+0.81*h)*(0.32+0.68*outer);
-    color = mix(color,vec3(1.0,0.846,0.736),0.51*cap+0.043*h);
-    color *= (0.316+1.09*polyp)*(0.36+0.91*h);
-    return lightSurface(p,n,ray,color,ao,0.63+0.22*toe);
+    vec3 parent = vec3(0.971,0.649,0.227);
+    if (gene.y>0.279) { parent=vec3(0.691,0.41,0.879); }
+    if (gene.y>0.509) { parent=vec3(0.96,0.366,0.35); }
+    if (gene.y>0.744) { parent=vec3(0.891,0.57,0.218); }
+    if (gene.y>0.927) { parent=vec3(0.58,0.73,0.461); }
+    if (j<16 && (gene.z>=0.235 || j>0)) {
+        vec3 head = normalize(p-b.xyz);
+        vec2 cells = vec2(head.x+0.53*head.z,head.y-0.36*head.z);
+        vec3 bump = papilla(cells,18.0);
+        float fold = 0.5+0.5*sin(24.0*noise2(cells*6.23)+8.83*noise2(cells*11.81));
+        float growth = smoothstep(0.083,0.4,bump.z);
+        vec3 stone = mix(vec3(0.221,0.171,0.149),vec3(0.617,0.517,0.393),gene.x);
+        stone = mix(stone,parent,0.194)*(0.41+0.47*polyp+0.31*fold+0.27*growth);
+        n = normalize(n+vec3(bump.x,0.0,bump.y)*bump.z*6.1+vec3(toe-0.5,polyp-0.5,fold-0.5)*0.46);
+        return lightSurface(p,n,ray,stone,0.61+0.39*sat(n.y),0.83);
+    }
+    if (gene.z>=0.235 && gene.z<0.394) {
+        vec2 st = vec2(dp.x+0.61*dp.y,dp.z-0.71*dp.y);
+        float maze = noise2(st*8.5)+0.4*noise2(st*17.0);
+        float flow = 22.0*maze+14.0*noise2(st*12.0+vec2(maze*2.4));
+        float ridgeH = smoothstep(0.09,0.91,0.5+0.5*cos(flow));
+        vec3 tissue = mix(vec3(0.317,0.23,0.137),vec3(0.816,0.63,0.297),ridgeH);
+        tissue = mix(tissue,tissue*vec3(1.271,0.811,1.083),gene.y);
+        n = normalize(n+vec3(sin(flow),0.0,cos(flow))*(0.21+0.57*polyp));
+        return lightSurface(p,n,ray,tissue*(0.54+0.91*polyp),0.49+0.45*sat(dp.y),0.721);
+    }
+    vec3 col = parent;
+    float h = clamp(dp.y * 1.38, 0.0, 1.0);
+    float outer = clamp(length(dp.xz) * 0.94 + dp.y * 0.65, 0.0, 1.0);
+    float cap = pow(clamp(hit.w, 0.0, 1.0), 3.4) * step(0.34,b.w);
+    if (gene.z<0.235 && j>=16) {
+        vec2 tilt = (gene.xy-vec2(0.5))*0.243;
+        vec3 off = p-b.xyz;
+        float dy = (off.y-dot(off.xz,tilt))*57.1536;
+        n = normalize(vec3(off.x-dy*tilt.x,dy,off.z-dy*tilt.y));
+        vec3 bump = papilla(dp.xz-0.022*ray.xz*(1.0-n.y),36.0);
+        float rad = length(dp.xz);
+        float rings = 0.5 + 0.5 * sin(rad * 42.0 + polyp * 3.5);
+        float rimEdge = smoothstep(0.631,0.931,rad+0.071*toe);
+        n = normalize(n + vec3(bump.x, 0.0, bump.y) * bump.z * 9.5);
+        vec3 plateBase = mix(col, vec3(0.76, 0.394, 0.267), 0.55);
+        plateBase *= (0.21 + 1.29 * bump.z) * (0.84 + 0.24 * rings);
+        col = mix(plateBase, vec3(1.0, 0.894, 0.701), rimEdge * 0.62 + bump.z * 0.22);
+        h = clamp(0.45 + n.y * 0.55, 0.0, 1.0);
+    } else {
+        n = normalize(n + vec3(polyp - 0.5, toe - 0.5, 0.0) * 0.52);
+        vec3 paleTip = mix(vec3(0.98, 0.90, 0.80), vec3(0.88, 0.84, 0.98), step(0.22, gene.y) * (1.0 - step(0.48, gene.y)));
+        col = mix(col, paleTip, clamp(0.52 * cap + 0.06 * h, 0.0, 0.82));
+        col *= (0.34 + 1.12 * polyp) * (0.44 + 0.78 * h);
+    }
+
+    float ao = (0.31+0.69*h)*(0.49+0.51*outer);
+    if (gene.z>=0.235) {
+        vec3 uvw = (p-a.xyz)/a.w;
+        vec2 skin = vec2(uvw.x+0.37*uvw.z,uvw.y+0.83*uvw.z);
+        vec3 cup = papilla(skin,1.87);
+        col *= 0.71+0.96*cup.z;
+        n = normalize(n+vec3(cup.xy,0.0)*cup.z*4.71);
+    }
+    vec3 light = lightSurface(p,n,ray,col,ao,0.63+0.22*toe);
+    vec3 scatter = col*ao*sq(1.0-abs(dot(n,ray)))*0.163;
+    return light*vec3(1.29,1.03,0.903)+scatter;
 }
+
 vec4 draw(vec2 uv) {
     vec3 eye = camera();
     vec3 ray = sight(uv);

@@ -47,7 +47,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var offset: f32 = t+6.28*rnd;
     var seed: f32 = hashCell(vec2f(id,bank+4.0));
     var a: f32 = offset+0.17*sin(3.0*t+seed*6.28);
-    var p: vec3f = vec3f(side*(1.51+0.46*sin(a)),1.13+1.31*hashCell(key+vec2f(12.0))+0.25*cos(2.0*a),1.5*bank+0.46*cos(a));
+    var p: vec3f = vec3f(side*(1.37+0.42*sin(a)),1.29+1.21*hashCell(key+vec2f(12.0))+0.25*cos(2.0*a),1.5*bank+0.46*cos(a));
     var r: f32 = 0.043+0.048*seed;
     if (id==0.0) { r = 1.58; }
     if (id>0.0) {

@@ -91,20 +91,21 @@ fn draw(pixel: vec2f) -> vec4f {
     var x: f32 = abs(p.x-bend(p.y));
     var grains: f32 = noise2Z(p*29.0,522.0);
     var f: f32 = fbm3Z(p*(16.0/18.0),16.0);
-    var surf: f32 = 0.008*sin(p.x*17.0+2.443461*p.y+f*6.2)+0.008*grains;
-    var edge: f32 = x+0.83*(f-0.49);
-    var ledge: f32 = smoothstep(0.926,3.18,edge);
+    var surf: f32 = 0.011*sin(p.x*17.0+2.443461*p.y+f*6.2)+0.004*grains;
+    var edge: f32 = x+1.11*(f-0.49);
+    var ledge: f32 = smoothstep(0.91,3.21,edge);
     var b: vec3f = outcrop(p,29.0);
     var c: vec3f = outcrop(p,83.0);
+    var d: vec3f = outcrop(p,107.0);
     var mixin: f32 = smoothstep(0.61,1.44,edge+0.31*(b.y-0.5));
-    var reef: f32 = 1.591*ledge+(0.09+0.46*ledge)*(fbm3Z(p*2.0,36.0)-0.44);
-    var g: f32 = b.x*(0.53+0.67*mixin)+c.x*0.87;
-    var shell: f32 = (g-0.057+0.061*(grains-0.37))*mixin+max(0.0,c.x-0.054)*0.31;
+    var reef: f32 = 1.611*ledge+(0.09+0.46*ledge)*(fbm3Z(p*2.0,36.0)-0.44);
+    var g: f32 = b.x*(0.67+0.66*mixin)+c.x*0.97+d.x*0.93;
+    var shell: f32 = (g-0.026+0.046*(grains-0.37))*mixin+max(0.0,c.x-0.032)*0.51+0.59*max(0.0,d.x-0.046);
     // Small corallites thicken the shallow flanks. Corrugated folds
     // emerge only at the crowns of larger boulder corals.
     var tissue: f32 = smoothstep(0.21,0.81,b.y+0.48*c.y-0.13)*smoothstep(0.07,0.62,b.z)*mixin;
     var flute: f32 = sq(cos(fbm3Z(p*7.0,126.0)*14.0+p.x*17.0));
-    var relief: f32 = (0.019+0.066*flute+0.16*b.z)*tissue;
+    var relief: f32 = (0.019+0.043*flute+0.101*b.z)*tissue;
     return vec4f(reef+surf*(1.0-ledge)+shell+relief, max(mixin,0.43*smoothstep(0.052,0.11,c.x)), tissue, mix(mix(c.z,b.z,0.41),flute,tissue));
 }
 

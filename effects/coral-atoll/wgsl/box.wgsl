@@ -39,7 +39,7 @@ fn draw(pixel: vec2f) -> vec4f {
         var b: vec3f = textureLoad(stemTex,vec2i(ix+1,i),0).xyz;
         var r: vec3f = vec3f(a.w);
         if (gene.z<0.235 && arm>0) {
-            r.y *= 0.136;
+            r.y *= 0.22;
             a = vec4f(b,a.w);
         }
         var lo: vec3f = min(a.xyz,b)-r-eye;
@@ -47,7 +47,7 @@ fn draw(pixel: vec2f) -> vec4f {
         var z0: f32 = max(0.001,lo.z);
         var z1: f32 = max(0.001,hi.z);
         lohi = vec4f(min(lohi.xy,min(lo.xy/z0,lo.xy/z1)),max(lohi.zw,max(hi.xy/z0,hi.xy/z1)));
-        if (gene.z<0.235) { break; }
+        if (gene.z<0.394 && arm>0) { break; }
     }
     return lohi;
 }

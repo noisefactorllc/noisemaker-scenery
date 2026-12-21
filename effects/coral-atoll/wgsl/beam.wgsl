@@ -43,28 +43,28 @@ fn waveAt(p: vec2f) -> vec4f { return waveLinear(seaUV(p)); }
 // a conic. Light intensifies where a wave compresses the cross section.
 fn landing(p: vec2f, depth: f32) -> vec3f {
     var wave: vec3f = waveAt(p).xyz;
-    // The finite emitter filters steep specular facets out of the focused lobe.
-    wave *= vec3f(0.58,0.57,0.57);
-    var n: vec3f = normalize(vec3f(-wave.y,1.0,-wave.z));
-    var r: vec3f = refract(-airSun(),n,0.75);
-    var shift: vec2f = depth*slopeSun()+(depth+wave.x)*r.xz/max(0.21,-r.y);
-    return vec3f(shift,smoothstep(0.0,0.31,dot(airSun(),n)));
+    wave *= vec3f(0.566, 0.541, 0.541);
+    var n: vec3f = normalize(vec3f(-wave.y, 1.0, -wave.z));
+    var r: vec3f = refract(-airSun(), n, 0.75);
+    var shift: vec2f = depth * slopeSun() + (depth + wave.x) * r.xz / max(0.21, -r.y);
+    return vec3f(shift, smoothstep(0.0, 0.28, dot(airSun(), n)));
 }
+
 fn draw(pixel: vec2f) -> vec4f {
-    var level: f32 = floor(pixel.y/86.0);
-    var p: vec2f = vec2f(pixel.x-62.0*floor(pixel.x/62.0)-7.0,pixel.y-86.0*level-7.0)*0.125;
-    var h: f32 = 1.419+level*1.81;
-    var center: vec3f = landing(p,h);
-    var x: vec2f = vec2f(0.032,0.0);
+    var level: f32 = floor(pixel.y / 86.0);
+    var p: vec2f = vec2f(pixel.x - 62.0 * floor(pixel.x / 62.0) - 7.0, pixel.y - 86.0 * level - 7.0) * 0.125;
+    var h: f32 = 1.38 + level * 1.82;
+    var center: vec3f = landing(p, h);
+    var x: vec2f = vec2f(0.028, 0.0);
     var y: vec2f = x.yx;
-    var a: vec2f = (landing(p+x,h).xy-landing(p-x,h).xy)/0.064+vec2f(1.0,0.0);
-    var b: vec2f = (landing(p+y,h).xy-landing(p-y,h).xy)/0.064+vec2f(0.0,1.0);
-    var xx: f32 = 0.0091+0.225*(a.x*a.x+b.x*b.x);
-    var yy: f32 = 0.0091+0.225*(a.y*a.y+b.y*b.y);
-    var xy: f32 = 0.225*(a.x*a.y+b.x*b.y);
-    var det: f32 = max(0.00016,xx*yy-xy*xy);
-    if (pixel.x<62.0) { return vec4f(8.0*center.xy,center.z*0.15915494*inverseSqrt(det),0.0); }
-    return vec4f(vec3f(yy,-2.0*xy,xx)*(-0.5/det),1.0);
+    var a: vec2f = (landing(p + x, h).xy - landing(p - x, h).xy) / 0.056 + vec2f(1.0, 0.0);
+    var b: vec2f = (landing(p + y, h).xy - landing(p - y, h).xy) / 0.056 + vec2f(0.0, 1.0);
+    var xx: f32 = 0.0091 + 0.217 * (a.x * a.x + b.x * b.x);
+    var yy: f32 = 0.0091 + 0.217 * (a.y * a.y + b.y * b.y);
+    var xy: f32 = 0.217 * (a.x * a.y + b.x * b.y);
+    var det: f32 = max(0.00008, xx * yy - xy * xy);
+    if (pixel.x < 62.0) { return vec4f(8.0 * center.xy, center.z * 0.15915494 * inverseSqrt(det), 0.0); }
+    return vec4f(vec3f(yy, -2.0 * xy, xx) * (-0.5 / det), 1.0);
 }
 
 @fragment

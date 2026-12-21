@@ -57,7 +57,7 @@ fn slopeSun() -> vec2f { return sunlight().xz/sunlight().y; }
 fn causticAt(p: vec2f, depth: f32) -> f32 {
     var uv: vec2f = (fract(p/vec2f(6.0,9.0))*vec2f(192.0,288.0)+vec2f(1.0))/vec2f(194.0,290.0);
     var flux: vec2f = fluxLinear(uv).xy;
-    return mix(flux.x,flux.y,smoothstep(1.29,3.227,depth));
+    return mix(flux.x,flux.y,smoothstep(1.38,3.20,depth));
 }
 
 // Integrate the backlit water column in intervals. The receiver selects
@@ -65,44 +65,44 @@ fn causticAt(p: vec2f, depth: f32) -> f32 {
 fn draw(uv: vec2f) -> vec4f {
     var eye: vec3f = camera();
     var ray: vec3f = sight(uv);
-    var origin: vec2f = eye.xz+(3.456-eye.y)*slopeSun();
-    var slope: vec2f = ray.xz-ray.y*slopeSun();
+    var origin: vec2f = eye.xz + (3.456 - eye.y) * slopeSun();
+    var slope: vec2f = ray.xz - ray.y * slopeSun();
     var result: vec4f = vec4f(0.0);
     var startD: f32 = 0.0;
-    var shift: f32 = 0.5+0.392*(fract(52.982*fract(dot(floor(uv*uniforms.resolution),vec2f(0.06711,0.00583))))-0.5);
-    for (var i: i32 = 0; i<4; i++) {
-        var stepD: f32 = 0.15625+0.046875*f32(i);
-        for (var j: i32 = 0; j<12; j++) {
-            var d: f32 = startD+stepD*(f32(j)+shift);
-            var h: f32 = 3.456-eye.y-ray.y*d;
-            if (h< -0.29) { break; }
-            var q: vec2f = origin+d*slope;
-            var light: f32 = causticAt(q,h);
-            var power: f32 = min(0.33*light*light,5.0);
-            var aperture: f32 = bell(0.822*(q.x-0.688));
-            result[i] += (0.092+aperture)*power*smoothstep(0.59,1.43,d)*exp(-0.21*d-0.63*abs(h))*smoothstep(-0.29,0.0,h)*stepD;
+    var shift: f32 = 0.5 + 0.392 * (fract(52.982 * fract(dot(floor(uv * uniforms.resolution), vec2f(0.06711, 0.00583)))) - 0.5);
+    for (var i: i32 = 0; i < 4; i++) {
+        var stepD: f32 = 0.15625 + 0.046875 * f32(i);
+        for (var j: i32 = 0; j < 12; j++) {
+            var d: f32 = startD + stepD * (f32(j) + shift);
+            var h: f32 = 3.456 - eye.y - ray.y * d;
+            if (h < -0.29) { break; }
+            var q: vec2f = origin + d * slope;
+            var light: f32 = causticAt(q, h);
+            var power: f32 = min(0.301 * light * light, 4.7);
+            var aperture: f32 = bell(0.62 * (q.x - 0.58));
+            result[i] += (0.075 + aperture) * power * smoothstep(0.52, 1.38, d) * exp(-0.19 * d - 0.56 * abs(h)) * smoothstep(-0.29, 0.0, h) * stepD;
         }
-        startD += 12.0*stepD;
+        startD += 12.0 * stepD;
     }
-    // Thin sunlit caustic filaments suspended at fixed world stations.
-    // In projection all of them meet at the refracted sun, irrespective
-    // of the camera roll, lens and crop.
-    var z: f32 = floor(origin.y/0.9);
-    for (var j: i32 = 1; j<=10; j++) {
-        var layer: f32 = (z+f32(j))*0.9;
-        var d: f32 = (layer-origin.y)/max(0.001,slope.y);
-        if (d>10.8) { break; }
-        var h: f32 = 3.456-eye.y-ray.y*d;
-        var q: vec2f = origin+d*slope;
-        var power: f32 = causticAt(q,2.23);
-        var shaft: f32 = smoothstep(0.69,3.43,power);
-        var sunLine: f32 = causticAt(vec2f(q.x*2.0,layer),2.87);
-        shaft *= 0.131+1.16*smoothstep(0.42,2.83,sunLine);
-        var aperture: f32 = bell((q.x-0.739)*0.93);
-        var glint: f32 = shaft*aperture*exp(-0.218*d-0.82*abs(h))*smoothstep(0.28,1.59,d)*smoothstep(-0.39,0.54,h);
-        var weights: vec3f = smoothstep(vec3f(1.25,3.4,6.2),vec3f(2.5,5.225,8.425),vec3f(d));
-        var fade: f32 = (1.0-smoothstep(6.8,10.6,d))*(1.0-smoothstep(6.3,7.5,layer-origin.y));
-        result += vec4f(1.0-weights.x,weights.x-weights.y,weights.y-weights.z,weights.z)*5.38*glint*fade;
+    // Station spacing divides the swim loop, and both projected
+    // frequencies cross an integer number of wave periods.
+    var z: f32 = floor(origin.y / 0.9);
+    for (var j: i32 = 1; j <= 11; j++) {
+        var layer: f32 = (z + f32(j)) * 0.9;
+        var d: f32 = (layer - origin.y) / max(0.001, slope.y);
+        if (d > 11.4) { break; }
+        var h: f32 = 3.456 - eye.y - ray.y * d;
+        var q: vec2f = origin + d * slope;
+        var power: f32 = causticAt(q, 2.15);
+        var shaft: f32 = smoothstep(0.58, 3.15, power);
+        var sunLineA: f32 = causticAt(vec2f(q.x * 2.1, layer), 2.75);
+        var sunLineB: f32 = causticAt(vec2f(q.x * 3.8 + 0.45, layer * 1.5), 1.95);
+        shaft *= 0.12 + 1.28 * smoothstep(0.38, 2.65, sunLineA * 0.65 + sunLineB * 0.35);
+        var aperture: f32 = bell((q.x - 0.62) * 0.68);
+        var glint: f32 = shaft * aperture * exp(-0.195 * d - 0.72 * abs(h)) * smoothstep(0.24, 1.48, d) * smoothstep(-0.36, 0.52, h);
+        var weights: vec3f = smoothstep(vec3f(1.25, 3.4, 6.2), vec3f(2.5, 5.225, 8.425), vec3f(d));
+        var fade: f32 = (1.0 - smoothstep(7.2, 11.2, d)) * (1.0 - smoothstep(6.6, 8.2, layer - origin.y));
+        result += vec4f(1.0 - weights.x, weights.x - weights.y, weights.y - weights.z, weights.z) * 4.63 * glint * fade;
     }
     return result;
 }

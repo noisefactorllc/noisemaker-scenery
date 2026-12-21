@@ -44,28 +44,28 @@ vec4 waveAt(vec2 p) { return waveLinear(seaUV(p)); }
 // a conic. Light intensifies where a wave compresses the cross section.
 vec3 landing(vec2 p, float depth) {
     vec3 wave = waveAt(p).xyz;
-    // The finite emitter filters steep specular facets out of the focused lobe.
-    wave *= vec3(0.58,0.57,0.57);
-    vec3 n = normalize(vec3(-wave.y,1.0,-wave.z));
-    vec3 r = refract(-airSun(),n,0.75);
-    vec2 shift = depth*slopeSun()+(depth+wave.x)*r.xz/max(0.21,-r.y);
-    return vec3(shift,smoothstep(0.0,0.31,dot(airSun(),n)));
+    wave *= vec3(0.566, 0.541, 0.541);
+    vec3 n = normalize(vec3(-wave.y, 1.0, -wave.z));
+    vec3 r = refract(-airSun(), n, 0.75);
+    vec2 shift = depth * slopeSun() + (depth + wave.x) * r.xz / max(0.21, -r.y);
+    return vec3(shift, smoothstep(0.0, 0.28, dot(airSun(), n)));
 }
+
 vec4 draw(vec2 pixel) {
-    float level = floor(pixel.y/86.0);
-    vec2 p = vec2(pixel.x-62.0*floor(pixel.x/62.0)-7.0,pixel.y-86.0*level-7.0)*0.125;
-    float h = 1.419+level*1.81;
-    vec3 center = landing(p,h);
-    vec2 x = vec2(0.032,0.0);
+    float level = floor(pixel.y / 86.0);
+    vec2 p = vec2(pixel.x - 62.0 * floor(pixel.x / 62.0) - 7.0, pixel.y - 86.0 * level - 7.0) * 0.125;
+    float h = 1.38 + level * 1.82;
+    vec3 center = landing(p, h);
+    vec2 x = vec2(0.028, 0.0);
     vec2 y = x.yx;
-    vec2 a = (landing(p+x,h).xy-landing(p-x,h).xy)/0.064+vec2(1.0,0.0);
-    vec2 b = (landing(p+y,h).xy-landing(p-y,h).xy)/0.064+vec2(0.0,1.0);
-    float xx = 0.0091+0.225*(a.x*a.x+b.x*b.x);
-    float yy = 0.0091+0.225*(a.y*a.y+b.y*b.y);
-    float xy = 0.225*(a.x*a.y+b.x*b.y);
-    float det = max(0.00016,xx*yy-xy*xy);
-    if (pixel.x<62.0) { return vec4(8.0*center.xy,center.z*0.15915494*inversesqrt(det),0.0); }
-    return vec4(vec3(yy,-2.0*xy,xx)*(-0.5/det),1.0);
+    vec2 a = (landing(p + x, h).xy - landing(p - x, h).xy) / 0.056 + vec2(1.0, 0.0);
+    vec2 b = (landing(p + y, h).xy - landing(p - y, h).xy) / 0.056 + vec2(0.0, 1.0);
+    float xx = 0.0091 + 0.217 * (a.x * a.x + b.x * b.x);
+    float yy = 0.0091 + 0.217 * (a.y * a.y + b.y * b.y);
+    float xy = 0.217 * (a.x * a.y + b.x * b.y);
+    float det = max(0.00008, xx * yy - xy * xy);
+    if (pixel.x < 62.0) { return vec4(8.0 * center.xy, center.z * 0.15915494 * inversesqrt(det), 0.0); }
+    return vec4(vec3(yy, -2.0 * xy, xx) * (-0.5 / det), 1.0);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

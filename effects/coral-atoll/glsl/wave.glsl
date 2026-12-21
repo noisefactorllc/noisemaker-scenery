@@ -30,19 +30,19 @@ vec3 swell(vec2 p, vec2 count, float amp, float offset, float steep) {
     return vec3(s+steep*(s*s-0.5),k*c*(1.0+2.0*steep*s))*amp;
 }
 vec4 draw(vec2 pixel) {
-    vec2 p = (pixel-vec2(1.0))/64.0;
+    vec2 p = (pixel - vec2(1.0)) / 64.0;
     float t = phase();
-    vec3 a = swell(p,vec2(1.0,2.0),0.103,-t,0.137);
-    a += swell(p,vec2(-1.0,3.0),0.063,2.0*t+0.37,0.117);
-    a += swell(p,vec2(3.0,1.0),0.031,-2.0*t+1.89,0.146);
-    a += swell(p,vec2(-2.0,7.0),0.017,3.0*t+0.21,0.088);
-    a += swell(p,vec2(6.0,5.0),0.0097,-3.0*t-0.91,0.123);
-    a += swell(p,vec2(-7.0,6.0),0.0068,-3.0*t-1.53,0.163);
-    a += swell(p,vec2(4.0,13.0),0.0073,4.0*t+1.11,0.067);
-    a += swell(p,vec2(11.0,-9.0),0.0048,4.0*t+0.89,0.082);
-    a += swell(p,vec2(-17.0,11.0),0.002,-4.0*t+0.94,0.17);
-    a *= 0.45+0.781*surface;
-    return vec4(a,sq(a.y)+sq(a.z));
+    vec3 a = swell(p, vec2(1.0, 2.0), 0.108, -t, 0.165);
+    a += swell(p, vec2(-1.0, 3.0), 0.068, 2.0 * t + 0.37, 0.148);
+    a += swell(p, vec2(3.0, 1.0), 0.036, -2.0 * t + 1.89, 0.172);
+    a += swell(p, vec2(-2.0, 7.0), 0.022, 3.0 * t + 0.21, 0.125);
+    a += swell(p, vec2(6.0, 5.0), 0.0135, -3.0 * t - 0.91, 0.155);
+    a += swell(p, vec2(-7.0, 6.0), 0.0098, -3.0 * t - 1.53, 0.178);
+    a += swell(p, vec2(4.0, 13.0), 0.0092, 4.0 * t + 1.11, 0.105);
+    a += swell(p, vec2(11.0, -9.0), 0.0064, 4.0 * t + 0.89, 0.120);
+    a += swell(p, vec2(-17.0, 11.0), 0.0032, -4.0 * t + 0.94, 0.185);
+    a *= 0.48 + 0.82 * surface;
+    return vec4(a, sq(a.y) + sq(a.z));
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

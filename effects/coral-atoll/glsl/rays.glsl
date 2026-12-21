@@ -59,7 +59,7 @@ vec2 slopeSun() { return sunlight().xz/sunlight().y; }
 float causticAt(vec2 p, float depth) {
     vec2 uv = (fract(p/vec2(6.0,9.0))*vec2(192.0,288.0)+vec2(1.0))/vec2(194.0,290.0);
     vec2 flux = fluxLinear(uv).xy;
-    return mix(flux.x,flux.y,smoothstep(1.29,3.227,depth));
+    return mix(flux.x,flux.y,smoothstep(1.38,3.20,depth));
 }
 
 // Integrate the backlit water column in intervals. The receiver selects
@@ -67,44 +67,44 @@ float causticAt(vec2 p, float depth) {
 vec4 draw(vec2 uv) {
     vec3 eye = camera();
     vec3 ray = sight(uv);
-    vec2 origin = eye.xz+(3.456-eye.y)*slopeSun();
-    vec2 slope = ray.xz-ray.y*slopeSun();
+    vec2 origin = eye.xz + (3.456 - eye.y) * slopeSun();
+    vec2 slope = ray.xz - ray.y * slopeSun();
     vec4 result = vec4(0.0);
     float startD = 0.0;
-    float shift = 0.5+0.392*(fract(52.982*fract(dot(floor(uv*resolution),vec2(0.06711,0.00583))))-0.5);
-    for (int i = 0; i<4; i++) {
-        float stepD = 0.15625+0.046875*float(i);
-        for (int j = 0; j<12; j++) {
-            float d = startD+stepD*(float(j)+shift);
-            float h = 3.456-eye.y-ray.y*d;
-            if (h< -0.29) { break; }
-            vec2 q = origin+d*slope;
-            float light = causticAt(q,h);
-            float power = min(0.33*light*light,5.0);
-            float aperture = bell(0.822*(q.x-0.688));
-            result[i] += (0.092+aperture)*power*smoothstep(0.59,1.43,d)*exp(-0.21*d-0.63*abs(h))*smoothstep(-0.29,0.0,h)*stepD;
+    float shift = 0.5 + 0.392 * (fract(52.982 * fract(dot(floor(uv * resolution), vec2(0.06711, 0.00583)))) - 0.5);
+    for (int i = 0; i < 4; i++) {
+        float stepD = 0.15625 + 0.046875 * float(i);
+        for (int j = 0; j < 12; j++) {
+            float d = startD + stepD * (float(j) + shift);
+            float h = 3.456 - eye.y - ray.y * d;
+            if (h < -0.29) { break; }
+            vec2 q = origin + d * slope;
+            float light = causticAt(q, h);
+            float power = min(0.301 * light * light, 4.7);
+            float aperture = bell(0.62 * (q.x - 0.58));
+            result[i] += (0.075 + aperture) * power * smoothstep(0.52, 1.38, d) * exp(-0.19 * d - 0.56 * abs(h)) * smoothstep(-0.29, 0.0, h) * stepD;
         }
-        startD += 12.0*stepD;
+        startD += 12.0 * stepD;
     }
-    // Thin sunlit caustic filaments suspended at fixed world stations.
-    // In projection all of them meet at the refracted sun, irrespective
-    // of the camera roll, lens and crop.
-    float z = floor(origin.y/0.9);
-    for (int j = 1; j<=10; j++) {
-        float layer = (z+float(j))*0.9;
-        float d = (layer-origin.y)/max(0.001,slope.y);
-        if (d>10.8) { break; }
-        float h = 3.456-eye.y-ray.y*d;
-        vec2 q = origin+d*slope;
-        float power = causticAt(q,2.23);
-        float shaft = smoothstep(0.69,3.43,power);
-        float sunLine = causticAt(vec2(q.x*2.0,layer),2.87);
-        shaft *= 0.131+1.16*smoothstep(0.42,2.83,sunLine);
-        float aperture = bell((q.x-0.739)*0.93);
-        float glint = shaft*aperture*exp(-0.218*d-0.82*abs(h))*smoothstep(0.28,1.59,d)*smoothstep(-0.39,0.54,h);
-        vec3 weights = smoothstep(vec3(1.25,3.4,6.2),vec3(2.5,5.225,8.425),vec3(d));
-        float fade = (1.0-smoothstep(6.8,10.6,d))*(1.0-smoothstep(6.3,7.5,layer-origin.y));
-        result += vec4(1.0-weights.x,weights.x-weights.y,weights.y-weights.z,weights.z)*5.38*glint*fade;
+    // Station spacing divides the swim loop, and both projected
+    // frequencies cross an integer number of wave periods.
+    float z = floor(origin.y / 0.9);
+    for (int j = 1; j <= 11; j++) {
+        float layer = (z + float(j)) * 0.9;
+        float d = (layer - origin.y) / max(0.001, slope.y);
+        if (d > 11.4) { break; }
+        float h = 3.456 - eye.y - ray.y * d;
+        vec2 q = origin + d * slope;
+        float power = causticAt(q, 2.15);
+        float shaft = smoothstep(0.58, 3.15, power);
+        float sunLineA = causticAt(vec2(q.x * 2.1, layer), 2.75);
+        float sunLineB = causticAt(vec2(q.x * 3.8 + 0.45, layer * 1.5), 1.95);
+        shaft *= 0.12 + 1.28 * smoothstep(0.38, 2.65, sunLineA * 0.65 + sunLineB * 0.35);
+        float aperture = bell((q.x - 0.62) * 0.68);
+        float glint = shaft * aperture * exp(-0.195 * d - 0.72 * abs(h)) * smoothstep(0.24, 1.48, d) * smoothstep(-0.36, 0.52, h);
+        vec3 weights = smoothstep(vec3(1.25, 3.4, 6.2), vec3(2.5, 5.225, 8.425), vec3(d));
+        float fade = (1.0 - smoothstep(7.2, 11.2, d)) * (1.0 - smoothstep(6.6, 8.2, layer - origin.y));
+        result += vec4(1.0 - weights.x, weights.x - weights.y, weights.y - weights.z, weights.z) * 4.63 * glint * fade;
     }
     return result;
 }
