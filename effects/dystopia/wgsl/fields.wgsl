@@ -49,6 +49,36 @@ fn strata(origin: vec2f) -> f32 {
     return v;
 }
 
+// A single pair of neighbouring cell distances controls both the
+// displaced salt lip in the height field and its glancing highlights.
+fn mineral(p: vec2f) -> vec4f {
+    var base: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    var nearest: f32 = 8.0;
+    var second: f32 = 8.0;
+    var pore: vec2f = vec2f(0.0);
+    for (var j: i32 = -1; j <= 1; j++) {
+        for (var i: i32 = -1; i <= 1; i++) {
+            var g: vec2f = vec2f(f32(i),f32(j));
+            var cell: vec2f = base+g;
+            var seed: vec2f = vec2f(hashCell(cell+vec2f(13.0,29.0)),hashCell(cell+vec2f(57.0,83.0)));
+            var r: vec2f = f-g-vec2f(0.19)-0.62*seed;
+            var d: f32 = dot(r,r);
+            if (d < nearest) {
+                second = nearest;
+                nearest = d;
+                pore = r;
+            } else { second = min(second,d); }
+        }
+    }
+    return vec4f(sqrt(nearest),sqrt(second)-sqrt(nearest),pore);
+}
+
+fn saltJoint(p: vec2f) -> f32 {
+    var warp: vec2f = vec2f(noise2(p*2.77),noise2(p*7.13));
+    return mineral(p*vec2f(0.504,0.604)+warp*vec2f(0.073,0.028)).y;
+}
+
 fn basin(p: vec2f) -> f32 {
     var phase: f32 = 6.28318530718*fract(uniforms.time);
     var wave: f32 = sin(0.61*p.x+0.36*p.y-2.0*phase+1.6*sin(p.y*0.28+phase));
@@ -57,7 +87,15 @@ fn basin(p: vec2f) -> f32 {
     var bed: f32 = smoothstep(0.92,6.4,channel+1.9*noise2(p*0.65));
     var q: vec2f = p*vec2f(0.34,0.56);
     var ridge: f32 = strata(q+vec2f(noise2(q*1.7),0.0));
-    return 0.035*ridge+bed*((1.42+2.0*heave)*ridge*ridge-0.085+0.47*heave);
+    var rock: f32 = 0.035*ridge+bed*((1.42+2.0*heave)*ridge*ridge-0.085+0.47*heave);
+    var joint: f32 = saltJoint(p);
+    var lip: f32 = smoothstep(0.0,0.093,joint)*(1.0-smoothstep(0.098,0.31,joint));
+    var uplift: f32 = 0.064*lip-0.017*(1.0-smoothstep(0.0,0.075,joint));
+    // Crags rise in ledges along an inclined bedding plane.
+    var layer: f32 = 3.52*rock+0.17*p.x-0.063*p.y+0.29*noise2(p*1.34);
+    var face: f32 = rock+0.087*(smoothstep(0.39,0.61,fract(layer))-fract(layer));
+    var shelf: f32 = smoothstep(0.17,0.59,rock)*(0.37+0.57*noise2(p*vec2f(4.6,2.1)));
+    return mix(rock,face,shelf)+uplift*(0.47+0.69*ridge)*(1.0-smoothstep(0.12,0.43,rock));
 }
 
 

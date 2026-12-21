@@ -24,6 +24,9 @@ struct Uniforms {
 @group(0) @binding(2) var blockTex: texture_2d<f32>;
 @group(0) @binding(3) var boundsTex: texture_2d<f32>;
 @group(0) @binding(4) var sunTex: texture_2d<f32>;
+@group(0) @binding(5) var rangeTex: texture_2d<f32>;
+@group(0) @binding(6) var peakTex: texture_2d<f32>;
+@group(0) @binding(7) var cellTex: texture_2d<f32>;
 
 // Explicit interpolation keeps the world grid continuous on nearest-sampled surfaces.
 fn fields(uv: vec2f) -> vec3f {
@@ -65,6 +68,36 @@ fn strata(origin: vec2f) -> f32 {
     return v;
 }
 
+// A single pair of neighbouring cell distances controls both the
+// displaced salt lip in the height field and its glancing highlights.
+fn mineral(p: vec2f) -> vec4f {
+    var base: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    var nearest: f32 = 8.0;
+    var second: f32 = 8.0;
+    var pore: vec2f = vec2f(0.0);
+    for (var j: i32 = -1; j <= 1; j++) {
+        for (var i: i32 = -1; i <= 1; i++) {
+            var g: vec2f = vec2f(f32(i),f32(j));
+            var cell: vec2f = base+g;
+            var seed: vec2f = vec2f(hashCell(cell+vec2f(13.0,29.0)),hashCell(cell+vec2f(57.0,83.0)));
+            var r: vec2f = f-g-vec2f(0.19)-0.62*seed;
+            var d: f32 = dot(r,r);
+            if (d < nearest) {
+                second = nearest;
+                nearest = d;
+                pore = r;
+            } else { second = min(second,d); }
+        }
+    }
+    return vec4f(sqrt(nearest),sqrt(second)-sqrt(nearest),pore);
+}
+
+fn saltJoint(p: vec2f) -> f32 {
+    var warp: vec2f = vec2f(noise2(p*2.77),noise2(p*7.13));
+    return mineral(p*vec2f(0.504,0.604)+warp*vec2f(0.073,0.028)).y;
+}
+
 fn basin(p: vec2f) -> f32 {
     var phase: f32 = 6.28318530718*fract(uniforms.time);
     var wave: f32 = sin(0.61*p.x+0.36*p.y-2.0*phase+1.6*sin(p.y*0.28+phase));
@@ -73,7 +106,15 @@ fn basin(p: vec2f) -> f32 {
     var bed: f32 = smoothstep(0.92,6.4,channel+1.9*noise2(p*0.65));
     var q: vec2f = p*vec2f(0.34,0.56);
     var ridge: f32 = strata(q+vec2f(noise2(q*1.7),0.0));
-    return 0.035*ridge+bed*((1.42+2.0*heave)*ridge*ridge-0.085+0.47*heave);
+    var rock: f32 = 0.035*ridge+bed*((1.42+2.0*heave)*ridge*ridge-0.085+0.47*heave);
+    var joint: f32 = saltJoint(p);
+    var lip: f32 = smoothstep(0.0,0.093,joint)*(1.0-smoothstep(0.098,0.31,joint));
+    var uplift: f32 = 0.064*lip-0.017*(1.0-smoothstep(0.0,0.075,joint));
+    // Crags rise in ledges along an inclined bedding plane.
+    var layer: f32 = 3.52*rock+0.17*p.x-0.063*p.y+0.29*noise2(p*1.34);
+    var face: f32 = rock+0.087*(smoothstep(0.39,0.61,fract(layer))-fract(layer));
+    var shelf: f32 = smoothstep(0.17,0.59,rock)*(0.37+0.57*noise2(p*vec2f(4.6,2.1)));
+    return mix(rock,face,shelf)+uplift*(0.47+0.69*ridge)*(1.0-smoothstep(0.12,0.43,rock));
 }
 
 // Intersect tight group bounds before projecting a ray into each solid.
@@ -177,6 +218,19 @@ fn stone(hit: vec2f, world: vec3f, ray: vec3f, light: vec3f, sun: f32, px: f32) 
     var abrasion: f32 = noise2(patina*vec2f(74.0,15.0));
     material *= 1.0-recess*(0.31+0.53*louver);
     material *= 1.0+detail*0.47*(abrasion-0.5);
+    // Vesicles in the basalt retain a broken, glassy lip on the side
+    // facing the light. Resolve pits in the moving local tangent frame.
+    var pores: vec4f = mineral(patina*vec2f(4.4,3.6)+vec2f(0.275*streak,0.171*abrasion));
+    var pit: f32 = 1.0-smoothstep(0.055,0.215,pores.x);
+    var crust: f32 = smoothstep(0.09,0.19,pores.x)*(1.0-smoothstep(0.19,0.25,pores.x));
+    var erode: f32 = smoothstep(0.19,0.67,streak+0.19*(plate-0.5))*detail;
+    var wall: vec3f = tangent*pores.z+vertical*pores.w;
+    n = normalize(n+wall*(3.76*crust-6.31*pit)*erode+detail*(0.19*abrasion-0.095)*tangent);
+    material *= 1.0-0.87*pit*erode;
+    material += 0.95*crust*erode*(0.27+0.73*plate);
+    var poreFacing: f32 = clamp(dot(normalize(wall+vec3f(0.00001)),light),-1.0,1.0);
+    var lipShadow: f32 = smoothstep(0.03,0.158,pores.x)*(1.0-smoothstep(0.158,0.249,pores.x));
+    material *= 1.0-0.73*erode*lipShadow*max(poreFacing,0.0);
     var diffuse: f32 = max(0.0,dot(n,light))*sun;
     var rim: f32 = pow(1.0-clamp(-dot(ray,n),0.0,1.0),4.0);
     var fill: f32 = max(0.0,dot(n,vec3f(0.965,0.15,0.19)));
@@ -218,6 +272,26 @@ fn stone(hit: vec2f, world: vec3f, ray: vec3f, light: vec3f, sun: f32, px: f32) 
         var line: f32 = exp(-abs(p.y)/max(0.009,px*0.6))*min(1.0,0.022/max(px,0.001));
         col += vec3f(5.3,0.46,0.022)*scan*(line+0.08*exp(-abs(p.y)*14.0));
     }
+    if ((i < 50 || i >= 130) && world.y < 2.18) {
+        var saltLine: f32 = 0.7+0.41*streak+0.25*abrasion;
+        var height: f32 = world.y-saltLine;
+        var clump: f32 = smoothstep(0.41,0.72,strata(patina*vec2f(4.8,3.2)+vec2f(2.3,1.1)));
+        var deposit: f32 = clump*(1.0-smoothstep(-0.67,0.23,height));
+        var rimSalt: f32 = exp(-14.0*abs(height))*(0.18+0.82*abrasion);
+        var crystal: vec3f = vec3f(1.61,1.06,0.664)*(0.236+1.02*diffuse+0.56*bounce);
+        col = mix(col,crystal,clamp(0.77*deposit+0.6*rimSalt,0.0,0.88));
+    }
+    if (i >= 50 && i < 100 && i != 96) {
+        // One distance vanishes on every panel. The second closest plane
+        // measures proximity to a fracture along its perimeter.
+        var seam: f32 = min(max(edge.x,edge.y),max(min(edge.x,edge.y),edge.z));
+        var ember: f32 = 0.53+0.47*sin(12.5663706*fract(uniforms.time)+f32(i)*1.17);
+        var fracture: f32 = noise2(patina*vec2f(4.56,6.19)+vec2f(0.63*streak,0.47*abrasion));
+        var burn: f32 = 1.0-smoothstep(0.002,0.036+0.029*id,seam+0.149*(0.53-fracture));
+        var interior: f32 = 1.0-smoothstep(-0.42,0.68,local.y/v.w);
+        var broad: f32 = exp(-10.0*max(0.0,seam));
+        col += vec3f(3.37,1.17,0.237)*(0.77*burn+0.15*broad)*ember*(0.39+0.61*streak)*(0.18+0.82*interior)*smoothstep(0.44,0.81,fracture);
+    }
     return col+vec3f(4.3,0.14,0.009)*(beacon+lights*detail*min(1.0,0.028/max(width,0.001)));
 }
 
@@ -239,43 +313,57 @@ fn scene(pixel: vec2f) -> vec4f {
     var originX: f32 = floor(eye.x*8.0)*0.125;
     var limit: f32 = min(50.0,hit.x);
     var t: f32 = 0.2;
-    var last: vec2f = vec2f(0.0);
     var ground: bool = false;
     var origin: vec2f = floor(vec2f((uniforms.travel-0.5)*72.0,(uniforms.approach-0.5)*10.0)*16.0)/16.0;
-    var ceiling: f32 = 1.46+2.51*uniforms.upheaval;
+    var ceiling: f32 = 1.62+2.58*uniforms.upheaval;
     if (ray.y < 0.09 && (ray.y < 0.0 || eye.y <= ceiling)) {
         if (ray.y < -0.001) { t = max(t,(ceiling-eye.y)/ray.y); }
-        for (var i: i32 = 0; i < 92; i++) {
+        var inv: vec2f = vec2f(1.0)/max(abs(ray.xz),vec2f(0.000001));
+        var signX: f32 = step(0.0,ray.x);
+        var stride: f32 = min(inv.x,inv.y);
+        var slope: f32 = min(0.0,ray.y)*stride;
+        for (var i: i32 = 0; i < 320; i++) {
             if (t >= limit) { break; }
             var q: vec3f = eye+t*ray;
             if (ray.y >= 0.0 && q.y > ceiling) { break; }
-            var atlas: vec2f = (q.xz-origin)/48.0+vec2f(0.5,0.0);
-            var height: f32 = 0.0;
-            if (min(atlas.x,atlas.y) > 0.001 && max(atlas.x,atlas.y) < 0.999) {
-                height = fields(atlas).r;
-            } else {
-                height = basin(q.xz);
+            var grid: vec2f = (q.xz-origin)*16.0+vec2f(383.5,-0.5);
+            if (min(grid.x,grid.y) < 0.0 || max(grid.x,grid.y) >= 767.0) {
+                var clearance: f32 = q.y-basin(q.xz);
+                if (clearance < 0.001+t*0.00017) { ground = true; break; }
+                t += max(0.014+t*0.004,clearance*0.59);
+                continue;
             }
-            var clearance: f32 = q.y-height;
-            if (clearance < 0.001+t*0.00017) {
-                ground = true;
-                // Refine the crossing inside its bracket. The coarse march
-                // can overstep steep slopes and make the specular lobe crawl.
-                if (last.y > 0.0 && clearance < 0.0 && min(atlas.x,atlas.y) > 0.01 && max(atlas.x,atlas.y) < 0.99) {
-                    for (var j: i32 = 0; j < 3; j++) {
-                        var k: f32 = clamp(last.y/(last.y-clearance),0.17,0.83);
-                        var probe: f32 = mix(last.x,t,k);
-                        var samplePoint: vec3f = eye+probe*ray;
-                        var above: f32 = samplePoint.y-fields((samplePoint.xz-origin)/48.0+vec2f(0.5,0.0)).r;
-                        if (above > 0.0) { last = vec2f(probe,above); }
-                        else { t = probe; clearance = above; }
-                    }
-                    t = mix(last.x,t,last.y/(last.y-clearance));
+            var cap: vec4f = textureLoad(peakTex,vec2i(grid*0.125),0);
+            if (q.y+slope > cap.z) { t += stride; continue; }
+            if (q.y+0.5*slope > cap.y) { t += 0.5*stride; continue; }
+            var ring: vec2f = abs(vec2f(signX,1.0)-fract(grid*0.125))*inv;
+            var escape: f32 = 0.5*min(ring.x,ring.y);
+            if (q.y+min(0.0,ray.y)*escape > cap.x) {
+                t += escape+0.000009;
+                continue;
+            }
+            // Solve the ray's height above the bilinear patch between
+            // consecutive grid crossings, including both tangency roots.
+            var f: vec2f = fract(grid);
+            var edge: vec2f = abs(vec2f(signX,1.0)-f)*inv;
+            var span: f32 = min(edge.x,edge.y)*0.0625;
+            var h: vec4f = textureLoad(cellTex,vec2i(grid),0);
+            var v: vec2f = ray.xz*16.0;
+            var delta: vec2f = vec2f(h.y-h.x,h.z-h.x);
+            var twist: f32 = h.w-h.y-h.z+h.x;
+            var c: f32 = q.y-h.x-dot(delta,f)-twist*f.x*f.y;
+            if (c <= 0.0) { ground = true; break; }
+            var b: f32 = ray.y-dot(delta,v)-twist*(v.x*f.y+v.y*f.x);
+            var disc: f32 = b*b+4.0*twist*v.x*v.y*c;
+            if (disc >= 0.0) {
+                var divisor: f32 = sqrt(disc)-b;
+                if (span*divisor >= 2.0*c) {
+                    t += 2.0*c/max(0.0000001,divisor);
+                    ground = t < limit;
+                    break;
                 }
-                break;
             }
-            last = vec2f(t,clearance);
-            t += max(0.014+t*0.004,clearance*0.59);
+            t += span+0.000009;
         }
     }
     var glow: f32 = exp(-4.7*radius);
@@ -289,8 +377,8 @@ fn scene(pixel: vec2f) -> vec4f {
         col *= exp((veil-0.5)*1.65+(cloud-0.5)*1.1);
         col += vec3f(2.4,1.06,0.25)*glow*glow;
         var disc: f32 = 1.0-smoothstep(0.074,0.076+footprint,radius);
-        var cirrus: f32 = strata(view*vec2f(5.0,74.0)-drift+vec2f(0.0,cloud*1.7));
-        disc *= 0.08+0.92*smoothstep(0.26,0.54,cirrus);
+        var cirrus: f32 = strata(view*vec2f(7.0,58.0)-drift+vec2f(0.0,cloud*3.1+0.95*veil));
+        disc *= 0.29+0.71*smoothstep(0.23,0.65,cirrus);
         col *= 0.72+0.47*cirrus;
         // Turbulent extinction across the sun and silver lining at the
         // edges of high cloud. Both move on the same orbit as the dust.
@@ -299,24 +387,44 @@ fn scene(pixel: vec2f) -> vec4f {
         var silver: f32 = exp(-8.0*abs(obscurity-0.48))*exp(-6.3*radius);
         col += vec3f(1.32,0.652,0.19)*silver;
         var limb: f32 = sqrt(max(0.0,1.0-177.78*radius*radius));
-        var transmit: f32 = 0.19+0.81*smoothstep(0.24,0.64,obscurity+view.y*0.27);
+        var transmit: f32 = 0.34+0.66*smoothstep(0.23,0.67,obscurity+view.y*0.27);
         col += vec3f(11.7,8.6,4.65)*disc*transmit*(0.41+0.73*limb);
         col *= 0.87+0.22*filaments+0.062*silver;
+        // Slant through two wind shears in the high deck. A second
+        // density reading toward the sun picks out the underside of curls.
+        var shelfUV: vec2f = sky*vec2f(1.11,0.71)-drift*0.78+vec2f(0.7*veil,0.48*cloud);
+        var shear: vec2f = vec2f(0.27*orbit.y,0.18*orbit.x);
+        var high: f32 = strata(shelfUV+shear+vec2f(0.23*cirrus,0.0));
+        var facing: f32 = strata(shelfUV+shear+vec2f(0.23*cirrus,0.0)+vec2f(0.09,-0.14));
+        var thickness: f32 = smoothstep(0.37,0.73,high+0.18*veil+0.12*filaments);
+        var edgeLit: f32 = smoothstep(0.018,0.207,high-facing+0.082*(cirrus-0.5));
+        var lid: f32 = smoothstep(0.071,0.48,view.y)*(1.0-smoothstep(0.83,1.65,view.y));
+        col *= 1.0-0.74*thickness*lid;
+        col += vec3f(3.02,0.978,0.211)*edgeLit*lid*exp(-3.06*radius)*(0.41+0.69*filaments);
+        col += vec3f(0.58,0.193,0.027)*lid*pow(smoothstep(0.26,0.66,cirrus),3.0)*exp(-2.8*radius);
         // Receding escarpments and the fine, irregular line of the buried city.
         for (var i: i32 = 0; i < 3; i++) {
             var k: f32 = f32(i);
-            var x: f32 = view.x+eye.x/(165.0-32.0*k)+k*9.3;
-            if (view.y > 0.17) { break; }
-            var ridge: f32 = strata(vec2f(5.0*x,12.0+k));
-            var ruins: f32 = hashCell(vec2f(floor(x*230.0),k));
-            var edge: f32 = 0.18*ridge-0.051-0.023*k+0.028*pow(ruins,8.0);
+            if (view.y > 0.27) { break; }
+            var rangeInfo: vec4f = textureLoad(rangeTex,vec2i(i32(pixel.x*uniforms.resolution.x),i),0);
+            var x: f32 = rangeInfo.x;
+            var edge: f32 = rangeInfo.y;
+            var tower: f32 = rangeInfo.z;
+            var shelf: f32 = rangeInfo.w;
             var h: f32 = edge-view.y;
+            if (h < -0.006) { continue; }
             var ledge: f32 = noise2(vec2f(x*163.0+k,view.y*45.0));
-            var tower: f32 = pow(ruins,8.0);
             var furrow: f32 = noise2(vec2f(89.0*x+11.0*h,17.0*h+k));
-            var wall: f32 = (0.66-0.167*k)*(0.81+0.27*furrow+0.18*ledge);
+            var tilt: f32 = view.y+0.074*x+0.037*shelf;
+            var gullies: f32 = noise2(vec2f(x*12.0,tilt*94.0+0.38*ledge));
+            var bed: f32 = noise2(vec2f(16.1*x,185.0*tilt+0.21*furrow+1.3*gullies));
+            var pylon: f32 = exp(-210.0*abs(h))*tower;
+            var wall: f32 = (0.59-0.165*k)*(0.44+0.176*furrow+0.43*gullies+0.49*bed+0.077*ledge);
             wall *= 1.0-0.47*tower*exp(-57.0*abs(h));
-            var ridgeColor: vec3f = mix(haze*wall,haze*0.71,smoothstep(0.0,0.139,h)*0.52);
+            var rimRock: f32 = exp(-124.0*abs(h))*(0.24+0.68*bed);
+            var face: vec3f = haze*wall+vec3f(0.46,0.131,0.042)*(rimRock+pylon);
+            var mist: f32 = smoothstep(0.012,0.146,h+0.03*(ledge-0.5));
+            var ridgeColor: vec3f = mix(face,haze*0.78,mist*(0.73-0.11*k));
             col = mix(col,ridgeColor,smoothstep(-0.002,0.0,h+0.005*(ledge-0.5)));
         }
     }
@@ -357,7 +465,7 @@ fn scene(pixel: vec2f) -> vec4f {
         // Wind ripples run obliquely across the dune faces. Fade the
         // high frequencies by their grazing-angle footprint.
         var spanPx: f32 = t*footprint/max(0.16,abs(dot(n,ray)));
-        var resolve: f32 = 1.0-smoothstep(0.027,0.126,spanPx);
+        var resolve: f32 = 1.0-smoothstep(0.032,0.137,spanPx);
         var scarp: f32 = noise2(p*vec2f(3.2,1.3));
         var ripples: f32 = dot(p,vec2f(24.0,41.0))+5.1*scarp+0.78*sin(phase*2.0+4.0*p.x);
         var flute: f32 = 0.77*cos(ripples)+0.23*sin(2.0*ripples);
@@ -389,6 +497,24 @@ fn scene(pixel: vec2f) -> vec4f {
         var driftSand: f32 = noise2(p*vec2f(0.52,3.87)+vec2f(2.61*uniforms.wind,orbit.x*0.62+0.62*grit));
         var spume: f32 = smoothstep(0.46,0.86,driftSand)*exp(-3.3*max(q.y,0.0));
         col += vec3f(0.62,0.246,0.075)*(0.45*crust*bright+0.34*spume*uniforms.dust)*(0.17+0.83*shadow);
+        var joint: f32 = saltJoint(p);
+        var flatSalt: f32 = smoothstep(0.61,0.879,n.y)*(1.0-smoothstep(0.119,0.47,q.y));
+        var fissure: f32 = (1.0-smoothstep(0.008,0.049+0.4*spanPx,joint))*resolve;
+        var lip: f32 = smoothstep(0.035,0.093,joint)*(1.0-smoothstep(0.099,0.24,joint));
+        var halite: f32 = flatSalt*resolve;
+        var glaze: f32 = halite*(0.58+0.42*bright)*lip;
+        var crystals: vec3f = vec3f(1.75,1.19,0.718)*(0.28+1.09*diffuse+0.23*shadow);
+        col = mix(col,crystals,glaze*(0.73+0.26*grit));
+        var spark: f32 = pow(max(0.0,dot(reflected,light)),26.0);
+        col *= 1.0-0.78*fissure*flatSalt;
+        col += vec3f(2.46,0.74,0.14)*fissure*halite*(0.08+1.46*spark)*(0.24+0.76*shadow);
+        var stone: f32 = smoothstep(0.04,0.59,q.y);
+        var rockDust: f32 = strata(vec2f(p.x+0.61*p.y,q.y)*vec2f(7.3,26.7)+vec2f(0.32*scarp,0.17*grit));
+        var band: f32 = exp(-29.0*abs(q.y-0.21-0.22*scarp+0.18*rockDust));
+        var shell: f32 = smoothstep(0.43,0.79,0.71*grit+0.44*rockDust);
+        var chalk: vec3f = vec3f(1.34,0.86,0.44)*(0.19+diffuse+0.15*shadow);
+        col = mix(col,chalk,resolve*stone*shell*(0.26+0.68*band));
+        col += vec3f(0.418,0.143,0.058)*resolve*ao*(0.52+0.68*diffuse)*rockDust;
         var sharp: f32 = noise2(p*vec2f(84.0,97.0));
         var quartz: f32 = smoothstep(0.822,0.98,sharp)*resolve*shadow;
         var facets: f32 = pow(max(0.0,dot(reflected,light)),17.0);
@@ -424,7 +550,7 @@ fn scene(pixel: vec2f) -> vec4f {
     }
     var fog: f32 = dist*(0.0001+0.0006*uniforms.dust+0.009*smoothstep(23.0,85.0,dist))+optical*(0.021+0.115*uniforms.dust);
     if (ground) {
-        col *= 0.43+0.57*smoothstep(3.0,17.0,dist);
+        col *= 0.77+0.23*smoothstep(3.0,17.0,dist);
         var farFade: f32 = smoothstep(21.0,49.0,dist);
         if (hit.x < 100.0) { farFade *= smoothstep(28.0,70.0,hit.x); }
         col = mix(col,background,farFade);
@@ -434,7 +560,7 @@ fn scene(pixel: vec2f) -> vec4f {
     // A shallow bank of suspended sand obscures the far edge of the plain.
     var bank: f32 = exp(-abs(view.y+0.027)*27.0)*smoothstep(12.0,45.0,dist);
     var exposure: f32 = sunlit/max(0.001,mass);
-    var extinction: f32 = fog+bank*(0.8+1.7*uniforms.dust);
+    var extinction: f32 = fog+bank*(0.58+1.41*uniforms.dust);
     var suspended: vec3f = haze*(0.33+0.74*exposure);
     col = mix(col,suspended,1.0-exp(-extinction));
     // Dust is strongly forward scattering near the disc. Integrate only

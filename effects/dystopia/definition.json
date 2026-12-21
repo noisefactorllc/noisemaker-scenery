@@ -153,13 +153,54 @@
       }
     },
     {
+      "name": "ranges",
+      "program": "ranges",
+      "inputs": {},
+      "outputs": {
+        "color": "_ranges"
+      }
+    },
+    {
+      "name": "crests",
+      "program": "crests",
+      "inputs": {
+        "fieldTex": "_fields"
+      },
+      "outputs": {
+        "color": "_crests"
+      }
+    },
+    {
+      "name": "envelope",
+      "program": "envelope",
+      "inputs": {
+        "blockTex": "_crests"
+      },
+      "outputs": {
+        "color": "_envelope"
+      }
+    },
+    {
+      "name": "cells",
+      "program": "cells",
+      "inputs": {
+        "fieldTex": "_fields"
+      },
+      "outputs": {
+        "color": "_cells"
+      }
+    },
+    {
       "name": "main",
       "program": "dystopia",
       "inputs": {
         "fieldTex": "_fields",
         "blockTex": "_blocks",
         "boundsTex": "_bounds",
-        "sunTex": "_sun"
+        "sunTex": "_sun",
+        "rangeTex": "_ranges",
+        "peakTex": "_envelope",
+        "cellTex": "_cells"
       },
       "outputs": {
         "color": "_scene"
@@ -306,6 +347,28 @@
       "height": {
         "scale": 0.125
       },
+      "format": "rgba16f"
+    },
+    "_ranges": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": 3,
+      "format": "rgba32f"
+    },
+    "_crests": {
+      "width": 96,
+      "height": 96,
+      "format": "rgba16f"
+    },
+    "_envelope": {
+      "width": 96,
+      "height": 96,
+      "format": "rgba16f"
+    },
+    "_cells": {
+      "width": 768,
+      "height": 768,
       "format": "rgba16f"
     }
   }

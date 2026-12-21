@@ -26,6 +26,9 @@ uniform highp sampler2D fieldTex;
 uniform highp sampler2D blockTex;
 uniform highp sampler2D boundsTex;
 uniform highp sampler2D sunTex;
+uniform highp sampler2D rangeTex;
+uniform highp sampler2D peakTex;
+uniform highp sampler2D cellTex;
 
 // Explicit interpolation keeps the world grid continuous on nearest-sampled surfaces.
 vec3 fields(vec2 uv) {
@@ -67,6 +70,36 @@ float strata(vec2 origin) {
     return v;
 }
 
+// A single pair of neighbouring cell distances controls both the
+// displaced salt lip in the height field and its glancing highlights.
+vec4 mineral(vec2 p) {
+    vec2 base = floor(p);
+    vec2 f = fract(p);
+    float nearest = 8.0;
+    float second = 8.0;
+    vec2 pore = vec2(0.0);
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i),float(j));
+            vec2 cell = base+g;
+            vec2 seed = vec2(hashCell(cell+vec2(13.0,29.0)),hashCell(cell+vec2(57.0,83.0)));
+            vec2 r = f-g-vec2(0.19)-0.62*seed;
+            float d = dot(r,r);
+            if (d < nearest) {
+                second = nearest;
+                nearest = d;
+                pore = r;
+            } else { second = min(second,d); }
+        }
+    }
+    return vec4(sqrt(nearest),sqrt(second)-sqrt(nearest),pore);
+}
+
+float saltJoint(vec2 p) {
+    vec2 warp = vec2(noise2(p*2.77),noise2(p*7.13));
+    return mineral(p*vec2(0.504,0.604)+warp*vec2(0.073,0.028)).y;
+}
+
 float basin(vec2 p) {
     float phase = 6.28318530718*fract(time);
     float wave = sin(0.61*p.x+0.36*p.y-2.0*phase+1.6*sin(p.y*0.28+phase));
@@ -75,7 +108,15 @@ float basin(vec2 p) {
     float bed = smoothstep(0.92,6.4,channel+1.9*noise2(p*0.65));
     vec2 q = p*vec2(0.34,0.56);
     float ridge = strata(q+vec2(noise2(q*1.7),0.0));
-    return 0.035*ridge+bed*((1.42+2.0*heave)*ridge*ridge-0.085+0.47*heave);
+    float rock = 0.035*ridge+bed*((1.42+2.0*heave)*ridge*ridge-0.085+0.47*heave);
+    float joint = saltJoint(p);
+    float lip = smoothstep(0.0,0.093,joint)*(1.0-smoothstep(0.098,0.31,joint));
+    float uplift = 0.064*lip-0.017*(1.0-smoothstep(0.0,0.075,joint));
+    // Crags rise in ledges along an inclined bedding plane.
+    float layer = 3.52*rock+0.17*p.x-0.063*p.y+0.29*noise2(p*1.34);
+    float face = rock+0.087*(smoothstep(0.39,0.61,fract(layer))-fract(layer));
+    float shelf = smoothstep(0.17,0.59,rock)*(0.37+0.57*noise2(p*vec2(4.6,2.1)));
+    return mix(rock,face,shelf)+uplift*(0.47+0.69*ridge)*(1.0-smoothstep(0.12,0.43,rock));
 }
 
 // Intersect tight group bounds before projecting a ray into each solid.
@@ -179,6 +220,19 @@ vec3 stone(vec2 hit, vec3 world, vec3 ray, vec3 light, float sun, float px) {
     float abrasion = noise2(patina*vec2(74.0,15.0));
     material *= 1.0-recess*(0.31+0.53*louver);
     material *= 1.0+detail*0.47*(abrasion-0.5);
+    // Vesicles in the basalt retain a broken, glassy lip on the side
+    // facing the light. Resolve pits in the moving local tangent frame.
+    vec4 pores = mineral(patina*vec2(4.4,3.6)+vec2(0.275*streak,0.171*abrasion));
+    float pit = 1.0-smoothstep(0.055,0.215,pores.x);
+    float crust = smoothstep(0.09,0.19,pores.x)*(1.0-smoothstep(0.19,0.25,pores.x));
+    float erode = smoothstep(0.19,0.67,streak+0.19*(plate-0.5))*detail;
+    vec3 wall = tangent*pores.z+vertical*pores.w;
+    n = normalize(n+wall*(3.76*crust-6.31*pit)*erode+detail*(0.19*abrasion-0.095)*tangent);
+    material *= 1.0-0.87*pit*erode;
+    material += 0.95*crust*erode*(0.27+0.73*plate);
+    float poreFacing = clamp(dot(normalize(wall+vec3(0.00001)),light),-1.0,1.0);
+    float lipShadow = smoothstep(0.03,0.158,pores.x)*(1.0-smoothstep(0.158,0.249,pores.x));
+    material *= 1.0-0.73*erode*lipShadow*max(poreFacing,0.0);
     float diffuse = max(0.0,dot(n,light))*sun;
     float rim = pow(1.0-clamp(-dot(ray,n),0.0,1.0),4.0);
     float fill = max(0.0,dot(n,vec3(0.965,0.15,0.19)));
@@ -220,6 +274,26 @@ vec3 stone(vec2 hit, vec3 world, vec3 ray, vec3 light, float sun, float px) {
         float line = exp(-abs(p.y)/max(0.009,px*0.6))*min(1.0,0.022/max(px,0.001));
         col += vec3(5.3,0.46,0.022)*scan*(line+0.08*exp(-abs(p.y)*14.0));
     }
+    if ((i < 50 || i >= 130) && world.y < 2.18) {
+        float saltLine = 0.7+0.41*streak+0.25*abrasion;
+        float height = world.y-saltLine;
+        float clump = smoothstep(0.41,0.72,strata(patina*vec2(4.8,3.2)+vec2(2.3,1.1)));
+        float deposit = clump*(1.0-smoothstep(-0.67,0.23,height));
+        float rimSalt = exp(-14.0*abs(height))*(0.18+0.82*abrasion);
+        vec3 crystal = vec3(1.61,1.06,0.664)*(0.236+1.02*diffuse+0.56*bounce);
+        col = mix(col,crystal,clamp(0.77*deposit+0.6*rimSalt,0.0,0.88));
+    }
+    if (i >= 50 && i < 100 && i != 96) {
+        // One distance vanishes on every panel. The second closest plane
+        // measures proximity to a fracture along its perimeter.
+        float seam = min(max(edge.x,edge.y),max(min(edge.x,edge.y),edge.z));
+        float ember = 0.53+0.47*sin(12.5663706*fract(time)+float(i)*1.17);
+        float fracture = noise2(patina*vec2(4.56,6.19)+vec2(0.63*streak,0.47*abrasion));
+        float burn = 1.0-smoothstep(0.002,0.036+0.029*id,seam+0.149*(0.53-fracture));
+        float interior = 1.0-smoothstep(-0.42,0.68,local.y/v.w);
+        float broad = exp(-10.0*max(0.0,seam));
+        col += vec3(3.37,1.17,0.237)*(0.77*burn+0.15*broad)*ember*(0.39+0.61*streak)*(0.18+0.82*interior)*smoothstep(0.44,0.81,fracture);
+    }
     return col+vec3(4.3,0.14,0.009)*(beacon+lights*detail*min(1.0,0.028/max(width,0.001)));
 }
 
@@ -241,43 +315,57 @@ vec4 scene(vec2 pixel) {
     float originX = floor(eye.x*8.0)*0.125;
     float limit = min(50.0,hit.x);
     float t = 0.2;
-    vec2 last = vec2(0.0);
     bool ground = false;
     vec2 origin = floor(vec2((travel-0.5)*72.0,(approach-0.5)*10.0)*16.0)/16.0;
-    float ceiling = 1.46+2.51*upheaval;
+    float ceiling = 1.62+2.58*upheaval;
     if (ray.y < 0.09 && (ray.y < 0.0 || eye.y <= ceiling)) {
         if (ray.y < -0.001) { t = max(t,(ceiling-eye.y)/ray.y); }
-        for (int i = 0; i < 92; i++) {
+        vec2 inv = vec2(1.0)/max(abs(ray.xz),vec2(0.000001));
+        float signX = step(0.0,ray.x);
+        float stride = min(inv.x,inv.y);
+        float slope = min(0.0,ray.y)*stride;
+        for (int i = 0; i < 320; i++) {
             if (t >= limit) { break; }
             vec3 q = eye+t*ray;
             if (ray.y >= 0.0 && q.y > ceiling) { break; }
-            vec2 atlas = (q.xz-origin)/48.0+vec2(0.5,0.0);
-            float height = 0.0;
-            if (min(atlas.x,atlas.y) > 0.001 && max(atlas.x,atlas.y) < 0.999) {
-                height = fields(atlas).r;
-            } else {
-                height = basin(q.xz);
+            vec2 grid = (q.xz-origin)*16.0+vec2(383.5,-0.5);
+            if (min(grid.x,grid.y) < 0.0 || max(grid.x,grid.y) >= 767.0) {
+                float clearance = q.y-basin(q.xz);
+                if (clearance < 0.001+t*0.00017) { ground = true; break; }
+                t += max(0.014+t*0.004,clearance*0.59);
+                continue;
             }
-            float clearance = q.y-height;
-            if (clearance < 0.001+t*0.00017) {
-                ground = true;
-                // Refine the crossing inside its bracket. The coarse march
-                // can overstep steep slopes and make the specular lobe crawl.
-                if (last.y > 0.0 && clearance < 0.0 && min(atlas.x,atlas.y) > 0.01 && max(atlas.x,atlas.y) < 0.99) {
-                    for (int j = 0; j < 3; j++) {
-                        float k = clamp(last.y/(last.y-clearance),0.17,0.83);
-                        float probe = mix(last.x,t,k);
-                        vec3 samplePoint = eye+probe*ray;
-                        float above = samplePoint.y-fields((samplePoint.xz-origin)/48.0+vec2(0.5,0.0)).r;
-                        if (above > 0.0) { last = vec2(probe,above); }
-                        else { t = probe; clearance = above; }
-                    }
-                    t = mix(last.x,t,last.y/(last.y-clearance));
+            vec4 cap = texelFetch(peakTex,ivec2(grid*0.125),0);
+            if (q.y+slope > cap.z) { t += stride; continue; }
+            if (q.y+0.5*slope > cap.y) { t += 0.5*stride; continue; }
+            vec2 ring = abs(vec2(signX,1.0)-fract(grid*0.125))*inv;
+            float escape = 0.5*min(ring.x,ring.y);
+            if (q.y+min(0.0,ray.y)*escape > cap.x) {
+                t += escape+0.000009;
+                continue;
+            }
+            // Solve the ray's height above the bilinear patch between
+            // consecutive grid crossings, including both tangency roots.
+            vec2 f = fract(grid);
+            vec2 edge = abs(vec2(signX,1.0)-f)*inv;
+            float span = min(edge.x,edge.y)*0.0625;
+            vec4 h = texelFetch(cellTex,ivec2(grid),0);
+            vec2 v = ray.xz*16.0;
+            vec2 delta = vec2(h.y-h.x,h.z-h.x);
+            float twist = h.w-h.y-h.z+h.x;
+            float c = q.y-h.x-dot(delta,f)-twist*f.x*f.y;
+            if (c <= 0.0) { ground = true; break; }
+            float b = ray.y-dot(delta,v)-twist*(v.x*f.y+v.y*f.x);
+            float disc = b*b+4.0*twist*v.x*v.y*c;
+            if (disc >= 0.0) {
+                float divisor = sqrt(disc)-b;
+                if (span*divisor >= 2.0*c) {
+                    t += 2.0*c/max(0.0000001,divisor);
+                    ground = t < limit;
+                    break;
                 }
-                break;
             }
-            last = vec2(t,clearance);
-            t += max(0.014+t*0.004,clearance*0.59);
+            t += span+0.000009;
         }
     }
     float glow = exp(-4.7*radius);
@@ -291,8 +379,8 @@ vec4 scene(vec2 pixel) {
         col *= exp((veil-0.5)*1.65+(cloud-0.5)*1.1);
         col += vec3(2.4,1.06,0.25)*glow*glow;
         float disc = 1.0-smoothstep(0.074,0.076+footprint,radius);
-        float cirrus = strata(view*vec2(5.0,74.0)-drift+vec2(0.0,cloud*1.7));
-        disc *= 0.08+0.92*smoothstep(0.26,0.54,cirrus);
+        float cirrus = strata(view*vec2(7.0,58.0)-drift+vec2(0.0,cloud*3.1+0.95*veil));
+        disc *= 0.29+0.71*smoothstep(0.23,0.65,cirrus);
         col *= 0.72+0.47*cirrus;
         // Turbulent extinction across the sun and silver lining at the
         // edges of high cloud. Both move on the same orbit as the dust.
@@ -301,24 +389,44 @@ vec4 scene(vec2 pixel) {
         float silver = exp(-8.0*abs(obscurity-0.48))*exp(-6.3*radius);
         col += vec3(1.32,0.652,0.19)*silver;
         float limb = sqrt(max(0.0,1.0-177.78*radius*radius));
-        float transmit = 0.19+0.81*smoothstep(0.24,0.64,obscurity+view.y*0.27);
+        float transmit = 0.34+0.66*smoothstep(0.23,0.67,obscurity+view.y*0.27);
         col += vec3(11.7,8.6,4.65)*disc*transmit*(0.41+0.73*limb);
         col *= 0.87+0.22*filaments+0.062*silver;
+        // Slant through two wind shears in the high deck. A second
+        // density reading toward the sun picks out the underside of curls.
+        vec2 shelfUV = sky*vec2(1.11,0.71)-drift*0.78+vec2(0.7*veil,0.48*cloud);
+        vec2 shear = vec2(0.27*orbit.y,0.18*orbit.x);
+        float high = strata(shelfUV+shear+vec2(0.23*cirrus,0.0));
+        float facing = strata(shelfUV+shear+vec2(0.23*cirrus,0.0)+vec2(0.09,-0.14));
+        float thickness = smoothstep(0.37,0.73,high+0.18*veil+0.12*filaments);
+        float edgeLit = smoothstep(0.018,0.207,high-facing+0.082*(cirrus-0.5));
+        float lid = smoothstep(0.071,0.48,view.y)*(1.0-smoothstep(0.83,1.65,view.y));
+        col *= 1.0-0.74*thickness*lid;
+        col += vec3(3.02,0.978,0.211)*edgeLit*lid*exp(-3.06*radius)*(0.41+0.69*filaments);
+        col += vec3(0.58,0.193,0.027)*lid*pow(smoothstep(0.26,0.66,cirrus),3.0)*exp(-2.8*radius);
         // Receding escarpments and the fine, irregular line of the buried city.
         for (int i = 0; i < 3; i++) {
             float k = float(i);
-            float x = view.x+eye.x/(165.0-32.0*k)+k*9.3;
-            if (view.y > 0.17) { break; }
-            float ridge = strata(vec2(5.0*x,12.0+k));
-            float ruins = hashCell(vec2(floor(x*230.0),k));
-            float edge = 0.18*ridge-0.051-0.023*k+0.028*pow(ruins,8.0);
+            if (view.y > 0.27) { break; }
+            vec4 rangeInfo = texelFetch(rangeTex,ivec2(int(pixel.x*resolution.x),i),0);
+            float x = rangeInfo.x;
+            float edge = rangeInfo.y;
+            float tower = rangeInfo.z;
+            float shelf = rangeInfo.w;
             float h = edge-view.y;
+            if (h < -0.006) { continue; }
             float ledge = noise2(vec2(x*163.0+k,view.y*45.0));
-            float tower = pow(ruins,8.0);
             float furrow = noise2(vec2(89.0*x+11.0*h,17.0*h+k));
-            float wall = (0.66-0.167*k)*(0.81+0.27*furrow+0.18*ledge);
+            float tilt = view.y+0.074*x+0.037*shelf;
+            float gullies = noise2(vec2(x*12.0,tilt*94.0+0.38*ledge));
+            float bed = noise2(vec2(16.1*x,185.0*tilt+0.21*furrow+1.3*gullies));
+            float pylon = exp(-210.0*abs(h))*tower;
+            float wall = (0.59-0.165*k)*(0.44+0.176*furrow+0.43*gullies+0.49*bed+0.077*ledge);
             wall *= 1.0-0.47*tower*exp(-57.0*abs(h));
-            vec3 ridgeColor = mix(haze*wall,haze*0.71,smoothstep(0.0,0.139,h)*0.52);
+            float rimRock = exp(-124.0*abs(h))*(0.24+0.68*bed);
+            vec3 face = haze*wall+vec3(0.46,0.131,0.042)*(rimRock+pylon);
+            float mist = smoothstep(0.012,0.146,h+0.03*(ledge-0.5));
+            vec3 ridgeColor = mix(face,haze*0.78,mist*(0.73-0.11*k));
             col = mix(col,ridgeColor,smoothstep(-0.002,0.0,h+0.005*(ledge-0.5)));
         }
     }
@@ -359,7 +467,7 @@ vec4 scene(vec2 pixel) {
         // Wind ripples run obliquely across the dune faces. Fade the
         // high frequencies by their grazing-angle footprint.
         float spanPx = t*footprint/max(0.16,abs(dot(n,ray)));
-        float resolve = 1.0-smoothstep(0.027,0.126,spanPx);
+        float resolve = 1.0-smoothstep(0.032,0.137,spanPx);
         float scarp = noise2(p*vec2(3.2,1.3));
         float ripples = dot(p,vec2(24.0,41.0))+5.1*scarp+0.78*sin(phase*2.0+4.0*p.x);
         float flute = 0.77*cos(ripples)+0.23*sin(2.0*ripples);
@@ -391,6 +499,24 @@ vec4 scene(vec2 pixel) {
         float driftSand = noise2(p*vec2(0.52,3.87)+vec2(2.61*wind,orbit.x*0.62+0.62*grit));
         float spume = smoothstep(0.46,0.86,driftSand)*exp(-3.3*max(q.y,0.0));
         col += vec3(0.62,0.246,0.075)*(0.45*crust*bright+0.34*spume*dust)*(0.17+0.83*shadow);
+        float joint = saltJoint(p);
+        float flatSalt = smoothstep(0.61,0.879,n.y)*(1.0-smoothstep(0.119,0.47,q.y));
+        float fissure = (1.0-smoothstep(0.008,0.049+0.4*spanPx,joint))*resolve;
+        float lip = smoothstep(0.035,0.093,joint)*(1.0-smoothstep(0.099,0.24,joint));
+        float halite = flatSalt*resolve;
+        float glaze = halite*(0.58+0.42*bright)*lip;
+        vec3 crystals = vec3(1.75,1.19,0.718)*(0.28+1.09*diffuse+0.23*shadow);
+        col = mix(col,crystals,glaze*(0.73+0.26*grit));
+        float spark = pow(max(0.0,dot(reflected,light)),26.0);
+        col *= 1.0-0.78*fissure*flatSalt;
+        col += vec3(2.46,0.74,0.14)*fissure*halite*(0.08+1.46*spark)*(0.24+0.76*shadow);
+        float stone = smoothstep(0.04,0.59,q.y);
+        float rockDust = strata(vec2(p.x+0.61*p.y,q.y)*vec2(7.3,26.7)+vec2(0.32*scarp,0.17*grit));
+        float band = exp(-29.0*abs(q.y-0.21-0.22*scarp+0.18*rockDust));
+        float shell = smoothstep(0.43,0.79,0.71*grit+0.44*rockDust);
+        vec3 chalk = vec3(1.34,0.86,0.44)*(0.19+diffuse+0.15*shadow);
+        col = mix(col,chalk,resolve*stone*shell*(0.26+0.68*band));
+        col += vec3(0.418,0.143,0.058)*resolve*ao*(0.52+0.68*diffuse)*rockDust;
         float sharp = noise2(p*vec2(84.0,97.0));
         float quartz = smoothstep(0.822,0.98,sharp)*resolve*shadow;
         float facets = pow(max(0.0,dot(reflected,light)),17.0);
@@ -426,7 +552,7 @@ vec4 scene(vec2 pixel) {
     }
     float fog = dist*(0.0001+0.0006*dust+0.009*smoothstep(23.0,85.0,dist))+optical*(0.021+0.115*dust);
     if (ground) {
-        col *= 0.43+0.57*smoothstep(3.0,17.0,dist);
+        col *= 0.77+0.23*smoothstep(3.0,17.0,dist);
         float farFade = smoothstep(21.0,49.0,dist);
         if (hit.x < 100.0) { farFade *= smoothstep(28.0,70.0,hit.x); }
         col = mix(col,background,farFade);
@@ -436,7 +562,7 @@ vec4 scene(vec2 pixel) {
     // A shallow bank of suspended sand obscures the far edge of the plain.
     float bank = exp(-abs(view.y+0.027)*27.0)*smoothstep(12.0,45.0,dist);
     float exposure = sunlit/max(0.001,mass);
-    float extinction = fog+bank*(0.8+1.7*dust);
+    float extinction = fog+bank*(0.58+1.41*dust);
     vec3 suspended = haze*(0.33+0.74*exposure);
     col = mix(col,suspended,1.0-exp(-extinction));
     // Dust is strongly forward scattering near the disc. Integrate only
