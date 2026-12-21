@@ -20,7 +20,7 @@ fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 
 fn camera() -> vec3f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    return vec3f(0.721*(uniforms.travel-0.5)+0.13*cos(t),0.609+0.661*uniforms.altitude+0.097*sin(2.0*t),1.71*(uniforms.approach-0.5));
+    return vec3f(0.721*(uniforms.travel-0.5)+0.13*cos(t),0.626+0.610*uniforms.altitude+0.097*sin(2.0*t),1.71*(uniforms.approach-0.5));
 }
 
 // Intersect a scan plane with the articulated fibers. The bottom half
@@ -32,12 +32,12 @@ fn draw(pixel: vec2f) -> vec4f {
     if (row>=256.0) { row -= 256.0; eye.y = -eye.y; }
     var y: f32 = row/128.0-0.5;
     var a: vec3f = textureLoad(poseTex,vec2i(0,strand),0).xyz-eye;
-    var tip: vec3f = textureLoad(poseTex,vec2i(16,strand),0).xyz-eye;
+    var tip: vec3f = textureLoad(poseTex,vec2i(64,strand),0).xyz-eye;
     var b: vec3f = tip;
     var dy: f32 = y-tip.y/tip.z;
     if (dy< -0.061 || y>a.y/a.z+0.018) { return vec4f(99.0,0.0,0.0,0.0); }
     var i: i32 = 0;
-    for (var j: i32 = 8; j>=1; j = j/2) {
+    for (var j: i32 = 32; j>=1; j = j/2) {
         var p: vec3f = textureLoad(poseTex,vec2i(i+j,strand),0).xyz-eye;
         if (p.y>p.z*y) { a = p; i += j; }
         else { b = p; }

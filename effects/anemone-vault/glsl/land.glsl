@@ -72,7 +72,61 @@ vec4 draw(vec2 pixel) {
     float rim = smoothstep(0.553,0.97,lip)*smoothstep(3.1,11.3,z);
     vault -= (0.29+0.873*rim)*smoothstep(7.1,12.1,z);
     vault -= 0.371*rim*smoothstep(0.41,0.72,n.y);
-    return vec4(max(2.1,vault),fluted,crevasse,pore);
+
+    // A series of grottos hollowed from the outer radius. Arched lips
+    // go almost to the water, interrupted by the side galleries.
+    float reach = n.x*0.42+n.y*0.32;
+    float k = z+reach+0.36*fluted+0.17*pocket;
+    float cut = noise2(u*vec2(1.94,0.61)+vec2(0.27*grit,fluted));
+    float plated = 0.5+0.5*cos(5.73*angle+0.78*z+1.32*fluted);
+    float basin = sin(1.32*k+1.07*n.x);
+    float breach = bell((k-6.02)*0.69)*bell((n.x+0.91)*2.71);
+    float balcony = bell((k-9.83)*0.52)*bell((n.x-0.81)*2.47);
+    float buttress = bell((k-7.45)*1.20)+bell((k-12.24)*1.14)+bell((k-16.74)*1.12);
+    float pock = 0.23*fluted+0.51*pocket+0.26*cut;
+    float pit = sqrt(max(0.0,pock-0.51))*smoothstep(0.49,0.59,pock);
+    float seam = exp(-sq(14.5*(crevasse+0.044*cut-0.093)));
+    float edge = 0.27*cut+0.18*fluted;
+    float fillet = bell((n.y+0.59-edge)*8.6);
+    float rib = bell((n.y+0.34-0.18*cut)*10.5);
+    vault = mix(vault,4.21+0.33*basin,0.36);
+    vault -= (0.51+0.74*plated)*buttress;
+    vault += 0.73*pit-0.109*seam+0.46*fillet;
+    vault += 1.11*breach+0.87*balcony;
+    vault -= 0.69*bell((k-4.91)*0.88)*bell((n.y+0.38)*2.31);
+    vault -= rib*(0.35+0.35*plated);
+    vault += 0.251*plated+0.061*grit;
+    float window = smoothstep(-0.2,0.5,n.x)*bell((k-7.19)*0.38);
+    float bank = smoothstep(0.32,0.89,-n.x)*bell((z-4.8)*0.52);
+    vault += 0.74*bank+0.43*window+0.36*sin(7.41*angle+1.76*z+0.91*fluted);
+    vault -= 0.84*bell((k-5.76)*1.74)*bell((n.y+0.428)*5.56);
+    // Channels cut by the pool meet receding limestone ribs.
+    float ceiling = smoothstep(-0.68,0.23,n.y);
+    float s = 0.91*n.x+0.413*sin(3.1*angle)+0.73*fluted+0.23*cut;
+    float section = z+s;
+    float archZ = abs(section-7.92);
+    archZ = min(archZ,abs(section-13.88));
+    archZ = min(archZ,abs(section-19.90));
+    archZ = min(archZ,abs(section-25.33));
+    float axis = 3.86+0.316*cos(2.74*angle+z*0.32)-0.62*smoothstep(6.0,19.41,z);
+    float arch = axis+0.58*archZ*archZ+0.61*(cut-0.5)+0.319*(fluted-0.51);
+    float reachZ = smoothstep(2.43,6.41,z);
+    vault += 0.91*reachZ+0.31*ceiling;
+    float join = max(0.0,0.736-abs(arch-vault));
+    vault = min(vault,arch)-join*join/2.944;
+    vault += 0.16*pit+0.062*grit-0.072*seam;
+    vault += 0.47*smoothstep(15.3,25.42,z);
+    vault -= 1.26*bell((z-4.2)*0.881)*bell((n.y+0.251)*5.64)*smoothstep(0.24,0.6,-n.x);
+    vault += 0.53*bell((z-4.25)*0.572)*bell((n.x+0.88)*4.81);
+    float foot = bell((z-4.18)*0.96)*smoothstep(0.34,0.63,-n.x);
+    float waveCut = bell((n.y+0.38+0.12*cut)*5.1);
+    float toeLip = bell((n.y+0.54+0.058*pocket)*9.81);
+    vault -= foot*(0.37+1.26*waveCut+0.72*toeLip+0.19*grit);
+    float otter = 0.71*bell((z-6.37)*0.53)*smoothstep(0.31,0.66,n.x);
+    vault -= otter*(0.63+0.63*toeLip);
+    float dist = vault-2.03;
+    vault = 2.03+0.5*(dist+sqrt(dist*dist+0.282));
+    return vec4(vault,fluted,crevasse,max(pore,pit));
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

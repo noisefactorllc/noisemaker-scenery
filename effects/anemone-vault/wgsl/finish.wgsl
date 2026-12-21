@@ -44,7 +44,7 @@ fn expose(c: vec3f) -> vec3f {
     var peak: f32 = max(light.r,max(light.g,light.b));
     var y: f32 = dot(light,vec3f(0.24,0.68,0.08));
     var hot: f32 = smoothstep(1.2,6.0,y);
-    var x: vec3f = mix(light,vec3f(y),0.26*hot);
+    var x: vec3f = mix(light,vec3f(y),0.157*hot);
     var film: vec3f = x*(x+vec3f(0.046))/(x*(x+vec3f(0.25))+vec3f(0.32));
     var colorGain: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     var rgb: vec3f = sqrt(mix(film,colorGain,0.22-0.17*hot));
@@ -54,14 +54,14 @@ fn expose(c: vec3f) -> vec3f {
 
 fn camera() -> vec3f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    return vec3f(0.721*(uniforms.travel-0.5)+0.13*cos(t),0.609+0.661*uniforms.altitude+0.097*sin(2.0*t),1.71*(uniforms.approach-0.5));
+    return vec3f(0.721*(uniforms.travel-0.5)+0.13*cos(t),0.626+0.610*uniforms.altitude+0.097*sin(2.0*t),1.71*(uniforms.approach-0.5));
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/max(0.643*uniforms.resolution.y,min(uniforms.resolution.y,uniforms.resolution.x*1.24));
     film = turn(film,0.021*cos(2.0*t+0.21));
-    var yz: vec2f = turn(vec2f(film.y,0.939),-0.041+0.044*(uniforms.approach-0.5));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.103+0.104*sin(t+0.352));
+    var yz: vec2f = turn(vec2f(film.y,0.939),-0.117+0.037*(uniforms.approach-0.5));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.121+0.081*sin(t+0.352));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 // World-aligned sheets, each with its own wind phase and focus distance.
@@ -98,11 +98,11 @@ fn draw(uv: vec2f) -> vec4f {
     var hi: vec2i = vec2i(textureDimensions(worldTex,0))-vec2i(1);
     for (var i: i32 = 0; i < 8; i++) {
         var a: f32 = f32(i)*2.39996;
-        var delta: vec2f = vec2f(cos(a),sin(a))*(0.96+0.14*f32(i*i))*uniforms.resolution.y/720.0;
+        var delta: vec2f = vec2f(cos(a),sin(a))*(0.96+0.14*f32(i*i))*uniforms.resolution.y/720.0*vec2f(textureDimensions(worldTex,0))/max(uniforms.resolution,vec2f(1.0));
         var spill: vec3f = textureLoad(worldTex,clamp(pixel+vec2i(round(delta)),vec2i(0),hi),0).rgb;
         halo += max(spill-vec3f(0.329),vec3f(0.0));
     }
-    radiance += halo*0.052;
+    radiance += halo*0.035;
     var grain: f32 = (hashCell(vec2f(pixel))-0.5)*0.007;
     return vec4f(clamp(expose(radiance)+vec3f(grain),vec3f(0.0),vec3f(1.0)),1.0);
 }

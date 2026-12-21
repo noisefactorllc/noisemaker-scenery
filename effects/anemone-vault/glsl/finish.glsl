@@ -46,7 +46,7 @@ vec3 expose(vec3 c) {
     float peak = max(light.r,max(light.g,light.b));
     float y = dot(light,vec3(0.24,0.68,0.08));
     float hot = smoothstep(1.2,6.0,y);
-    vec3 x = mix(light,vec3(y),0.26*hot);
+    vec3 x = mix(light,vec3(y),0.157*hot);
     vec3 film = x*(x+vec3(0.046))/(x*(x+vec3(0.25))+vec3(0.32));
     vec3 colorGain = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     vec3 rgb = sqrt(mix(film,colorGain,0.22-0.17*hot));
@@ -56,14 +56,14 @@ vec3 expose(vec3 c) {
 
 vec3 camera() {
     float t = 6.28318530718*fract(time);
-    return vec3(0.721*(travel-0.5)+0.13*cos(t),0.609+0.661*altitude+0.097*sin(2.0*t),1.71*(approach-0.5));
+    return vec3(0.721*(travel-0.5)+0.13*cos(t),0.626+0.610*altitude+0.097*sin(2.0*t),1.71*(approach-0.5));
 }
 vec3 viewRay(vec2 uv) {
     float t = 6.28318530718*fract(time);
     vec2 film = (uv-vec2(0.5))*resolution/max(0.643*resolution.y,min(resolution.y,resolution.x*1.24));
     film = turn(film,0.021*cos(2.0*t+0.21));
-    vec2 yz = turn(vec2(film.y,0.939),-0.041+0.044*(approach-0.5));
-    vec2 xz = turn(vec2(film.x,yz.y),0.103+0.104*sin(t+0.352));
+    vec2 yz = turn(vec2(film.y,0.939),-0.117+0.037*(approach-0.5));
+    vec2 xz = turn(vec2(film.x,yz.y),0.121+0.081*sin(t+0.352));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 // World-aligned sheets, each with its own wind phase and focus distance.
@@ -100,11 +100,11 @@ vec4 draw(vec2 uv) {
     ivec2 hi = ivec2(textureSize(worldTex,0))-ivec2(1);
     for (int i = 0; i < 8; i++) {
         float a = float(i)*2.39996;
-        vec2 delta = vec2(cos(a),sin(a))*(0.96+0.14*float(i*i))*resolution.y/720.0;
+        vec2 delta = vec2(cos(a),sin(a))*(0.96+0.14*float(i*i))*resolution.y/720.0*vec2(textureSize(worldTex,0))/max(resolution,vec2(1.0));
         vec3 spill = texelFetch(worldTex,clamp(pixel+ivec2(round(delta)),ivec2(0),hi),0).rgb;
         halo += max(spill-vec3(0.329),vec3(0.0));
     }
-    radiance += halo*0.052;
+    radiance += halo*0.035;
     float grain = (hashCell(vec2(pixel))-0.5)*0.007;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }

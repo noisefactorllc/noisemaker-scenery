@@ -101,21 +101,21 @@ vec2 turn(vec2 p, float a) {
 
 vec3 camera() {
     float t = 6.28318530718*fract(time);
-    return vec3(0.721*(travel-0.5)+0.13*cos(t),0.609+0.661*altitude+0.097*sin(2.0*t),1.71*(approach-0.5));
+    return vec3(0.721*(travel-0.5)+0.13*cos(t),0.626+0.610*altitude+0.097*sin(2.0*t),1.71*(approach-0.5));
 }
 vec3 viewRay(vec2 uv) {
     float t = 6.28318530718*fract(time);
     vec2 film = (uv-vec2(0.5))*resolution/max(0.643*resolution.y,min(resolution.y,resolution.x*1.24));
     film = turn(film,0.021*cos(2.0*t+0.21));
-    vec2 yz = turn(vec2(film.y,0.939),-0.041+0.044*(approach-0.5));
-    vec2 xz = turn(vec2(film.x,yz.y),0.103+0.104*sin(t+0.352));
+    vec2 yz = turn(vec2(film.y,0.939),-0.117+0.037*(approach-0.5));
+    vec2 xz = turn(vec2(film.x,yz.y),0.121+0.081*sin(t+0.352));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
 float bell(float x) { return exp(-x*x); }
 float tau() { return 6.28318530718*fract(time); }
 float driftX(float z) {
-    return 0.312*z-1.328*sin(z*0.267)-0.43+0.251*sin(0.743*z);
+    return 0.269*z-0.86*sin(0.386*z)-0.387*cos(0.877*z-0.47)-0.162;
 }
 vec2 tunnel(vec3 p) { return vec2(p.x-driftX(p.z),1.367*(p.y-1.39)); }
 
@@ -154,8 +154,8 @@ float rockHit(vec3 eye, vec3 ray, float endDist) {
     float a = 0.18;
     if (eye.y<0.0) { a = max(a,-eye.y/max(ray.y,0.01)); }
     float d = a;
-    for (int j = 0; j<46; j++) {
-        if (j>=26 && eye.y<0.0) { break; }
+    for (int j = 0; j<71; j++) {
+        if (j>=46 && eye.y<0.0) { break; }
         vec3 p = eye+ray*d;
         if (d>endDist || p.z>32.3) { break; }
         vec2 v = tunnel(p);
@@ -171,7 +171,7 @@ float rockHit(vec3 eye, vec3 ray, float endDist) {
         }
         if (d>=endDist) { break; }
         a = d;
-        d = min(endDist,d+min(2.41,max(0.052+0.0202*d,h*0.652)));
+        d = min(endDist,d+min(1.91,max(0.036+0.012*d,h*0.512)));
     }
     return min(d,endDist);
 }
@@ -184,7 +184,7 @@ vec4 lights(vec3 eye, vec3 ray, float depth, int side) {
     float offset = q.y-((float(row)+0.5)/128.0-0.5);
     row += side*256;
     float footprint = 1.528/min(resolution.y,1.24*resolution.x);
-    if (side==1) { footprint = 0.00791; }
+    if (side==1) { footprint = 0.00487; }
     vec3 lit = vec3(0.0);
     float t = tau();
     float closest = depth;
@@ -205,24 +205,31 @@ vec4 lights(vec3 eye, vec3 ray, float depth, int side) {
                 float dy = p.w+offset;
                 float dx = q.x-p.x-offset*p.y;
                 float seed = hashCell(vec2(float(id),31.0));
-                float thick = (0.0031+0.0061*seed)/p.z;
+                float height = dy*p.z;
+                float thick = (0.0042+0.0054*seed)*(0.74+0.42*smoothstep(0.05,0.41,height))/p.z;
                 float pitch = max(thick,footprint*0.584);
                 float across = abs(dx)*inversesqrt(1.0+sq(p.y));
-                float line = bell(across/pitch)*sat(thick/pitch);
+                float fiber = across/pitch;
+                float line = (bell(fiber)+0.126*bell(0.36*fiber))*sat(thick/pitch);
                 float gate = smoothstep(-pitch,pitch,dy);
-                vec4 bulb = texelFetch(poseTex,ivec2(16,id),0);
+                vec4 bulb = texelFetch(poseTex,ivec2(64,id),0);
                 vec2 gap = q-(bulb.xy-eye.xy)/(bulb.z-eye.z);
-                float size = (0.011+0.028*sq(bulb.w))/p.z;
-                float aa = max(footprint*0.791,size);
+                float size = (0.018+0.028*sq(bulb.w))/(bulb.z-eye.z);
+                float aa = max(footprint*0.72,size);
+                gap.x *= 1.0+0.52*smoothstep(0.0,1.0,gap.y/aa);
+                gap.y *= 0.834;
                 float r2 = dot(gap,gap)/sq(aa);
-                float flash = 0.421+0.839*pulse+0.297*cos(2.0*t+17.01*seed);
-                float flame = (0.5+0.84*seed)*flash;
-                float shine = (1.0-smoothstep(0.281,1.0,r2))*sat(size/aa);
-                float halo = exp(-0.139*r2)+0.151*exp(-0.031*r2);
-                float along = 0.36+0.53*sq(sin(2.0*t-1.763*p.z*dy+3.8*seed));
-                vec3 tipLight = vec3(4.81,2.73,0.37)*shine+vec3(0.263,0.129,0.006)*halo*sat(size/aa);
-                vec3 sap = mix(vec3(1.0,0.565,0.006),vec3(0.714,0.945,0.003),smoothstep(0.0,0.892,dy*p.z));
-                float fade = exp(-0.07*d)*(1.0-0.991*smoothstep(10.3,21.3,d))*smoothstep(-0.021,0.12,depth-d);
+                float flash = 0.432+1.012*pulse+0.31*cos(2.0*t+17.01*seed);
+                float flame = (0.65+0.62*seed)*flash;
+                float shine = (1.0-smoothstep(0.24,1.05,r2))*sat(size/aa);
+                float glint = exp(-7.2*dot(gap/aa-vec2(-0.23,0.21),gap/aa-vec2(-0.23,0.21)));
+                float ring = exp(-sq((r2-0.66)*4.9));
+                float halo = exp(-0.191*r2)+0.155*exp(-0.047*r2);
+                float along = 0.453+0.472*sq(sin(2.0*t-1.763*height+3.8*seed));
+                vec3 tipLight = vec3(4.67,2.39,0.083)*shine+vec3(0.25,0.125,0.004)*halo*sat(size/aa);
+                tipLight += (vec3(4.11,3.64,1.91)*glint+vec3(1.16,0.97,0.113)*ring)*sat(size/aa);
+                vec3 sap = mix(vec3(0.99,0.539,0.003),vec3(0.746,0.857,0.003),smoothstep(0.0,1.021,height));
+                float fade = exp(-0.049*d)*(1.0-0.846*smoothstep(10.0,26.2,d))*smoothstep(-0.021,0.12,depth-d);
                 lit += fade*flame*(tipLight+sap*line*gate*along);
                 if (shine+line*gate>0.65) { closest = min(d,closest); }
             }
@@ -233,7 +240,7 @@ vec4 lights(vec3 eye, vec3 ray, float depth, int side) {
 
 vec3 stoneLight(vec3 p, vec3 ray, float d) {
     vec4 s = stone(p);
-    float eps = 0.012+0.0029*d;
+    float eps = 0.021+0.0038*d;
     vec3 e = vec3(eps,0.0,0.0);
     float h = hollow(p);
     vec3 n = normalize(vec3(hollow(p+e),hollow(p+e.yxy),hollow(p+e.yyx))-vec3(h)+vec3(0.00001));
@@ -246,52 +253,97 @@ vec3 stoneLight(vec3 p, vec3 ray, float d) {
     vec3 clay = mix(vec3(0.167,0.122,0.082),vec3(0.295,0.329,0.287),ore);
     clay = mix(clay,vec3(0.042,0.11,0.089),0.82*s.w);
     clay *= 0.453+0.77*grains+0.416*s.z;
-    float occ = 0.18+0.82*sat(hollow(p+n*0.287)*3.11);
+    float occ = 0.28+0.72*sat(hollow(p+n*0.287)*3.11);
     occ *= 1.0-0.571*gap;
-    n = normalize(n+vec3(0.24*(grains-0.49),0.19*(gap-0.3),0.13*(pit-0.51)));
+    n = normalize(n+vec3(0.129*(grains-0.49),0.082*(gap-0.3),0.086*(pit-0.51)));
     vec3 wet = reflect(ray,n);
     float fres = 0.118+0.603*pow(1.0-sat(dot(n,-ray)),3.0);
     vec3 blue = normalize(vec3(0.41,0.46,1.0));
     float shine = pow(sat(dot(wet,blue)),17.0);
-    vec3 col = vec3(0.077,0.152,0.141)*clay+vec3(0.283,0.842,0.879)*(clay*sat(dot(n,blue))+vec3(fres*shine));
+    vec3 col = vec3(0.059,0.096,0.093)*clay+vec3(0.218,0.418,0.445)*(clay*sat(dot(n,blue))+vec3(fres*shine));
     float zone = max(0.0,(p.z-5.312)/3.42);
     float lampZ = 5.312+3.42*(floor(zone)+smoothstep(0.33,0.67,fract(zone)));
     vec3 bulb = vec3(driftX(lampZ),2.63,lampZ);
     bulb.x = mix(-2.617,bulb.x,smoothstep(5.312,8.732,lampZ));
-    vec3 sun = normalize(bulb-p);
+    vec3 sun = normalize(bulb-p+vec3(0.00001));
     float warm = sat(dot(sun,n));
     float hot = pow(sat(dot(wet,sun)),9.0+19.0*grains);
     float damp = 0.41+0.83*(1.0-smoothstep(0.15,0.86,p.y));
-    float flux = (0.64+0.64*pulse)*9.23/(1.0+dot(bulb-p,bulb-p));
-    col += vec3(1.081,0.81,0.309)*(clay*(0.13+0.75*warm)+vec3(0.89*hot*damp*fres))*flux;
-    col += vec3(0.51,0.343,0.137)*sq(grains)*damp*(0.16+1.03*fres)*warm;
+    float flux = (0.64+0.64*pulse)*3.74/(1.0+dot(bulb-p,bulb-p));
+    col += vec3(0.861,0.727,0.273)*(clay*(0.07+0.70*warm)+vec3(0.89*hot*damp*fres))*flux;
+    col += vec3(0.372,0.316,0.160)*sq(grains)*damp*(0.113+0.53*fres)*warm;
     float sidelight = bell((p.z-4.31)*0.471)*bell((p.x+3.21)*0.612);
     float luster = 0.11+1.47*sat(dot(n,normalize(vec3(0.827,0.631,0.391))));
     col += vec3(1.049,0.811,0.487)*sidelight*clay*luster*(0.47+1.11*fres);
-    vec3 seep = vec3(0.117,0.691,0.761)*smoothstep(6.1,19.33,p.z);
-    col += seep*(0.084+0.872*grains)*sat(dot(n,blue)+0.27)*damp;
-    col *= 1.0-0.561*smoothstep(0.72,0.873,pit);
-    return col*occ*(0.38+0.73*smoothstep(-0.03,0.21,p.y));
+    vec3 seep = vec3(0.105,0.396,0.448)*smoothstep(6.1,19.33,p.z);
+    col += seep*(0.041+0.611*grains)*sat(dot(n,blue)+0.27)*damp;
+    col *= 1.0-0.213*smoothstep(0.72,0.873,pit);
+    float arch = 0.5+0.5*cos(1.85*p.z+1.3*p.y+3.2*s.z);
+    float wash = bell((p.y-0.46)*1.94)*sat(0.37-dot(n,vec3(0.0,-0.66,0.34)));
+    float edgeLight = sat(0.71*n.z+0.62*n.y)*arch;
+    vec3 lime = vec3(0.52,0.543,0.329)*(0.57+0.47*grains);
+    vec3 diffuse = lime*(0.035+0.51*edgeLight)*smoothstep(0.3,0.68,ore)*(0.2+0.8*arch);
+    vec3 waterGlow = vec3(0.062,0.262,0.215)*wash*(0.18+0.43*arch);
+    float truss = 0.36+0.64*bell(0.71*(p.z-5.01));
+    float outcrop = sat(0.62+0.56*n.x)*bell((p.y-0.41)*2.76)*bell((p.z-4.73)*1.27);
+    vec3 rimRock = vec3(0.536,0.333,0.105)*outcrop*(0.15+0.62*grains)*sat(fres+warm);
+    col += (diffuse+waterGlow)*truss+rimRock;
+    float wetLine = bell((p.y-0.04)*9.2);
+    float shelf = bell((p.y-0.30)*4.10)*bell((p.z-5.08)*0.79);
+    float vein = noise2(vec2(p.y*33.7+p.x*17.635,p.z*19.37+1.267*grains));
+    float depthTone = smoothstep(6.12,14.7,p.z);
+    float glaze = pow(sat(dot(wet,normalize(vec3(-0.18,0.33,0.96)))),7.42);
+    float sideKey = sat(-n.x+0.38*n.y)*smoothstep(0.38,0.86,ore+0.17*pit);
+    vec3 cool = vec3(0.191,0.248,0.224)*sideKey*(0.29+0.65*vein);
+    vec3 waterLight = vec3(0.047,0.107,0.124)*(0.73*glaze+0.15*wetLine);
+    vec3 trim = vec3(1.162,0.78,0.212)*shelf*(0.163+0.74*warm)*(0.25+0.94*vein);
+    float warmFall = 1.0-0.71*bell((p.x+1.68)*0.71)*bell((p.z-5.14)*0.457)*smoothstep(0.52,1.21,p.y);
+    col = (col*(0.48+0.78*vein)*warmFall+cool)*occ;
+    col += (waterLight+trim)*occ;
+    col = mix(col,col*vec3(0.68,0.818,0.912)+vec3(0.005,0.021,0.022),depthTone);
+    float lipTint = sat(-n.z+0.09)*bell((p.y-1.3)*0.463);
+    float edging = pow(sat(dot(n,normalize(vec3(-0.81,0.42,-0.34)))),2.8);
+    vec3 silver = vec3(0.165,0.157,0.118)*edging*occ*(0.32+1.29*pit);
+    col += 1.18*silver+vec3(0.009,0.022,0.025)*lipTint;
+    float glowRing = 0.5+0.5*cos(p.z*1.64-1.275);
+    float cornice = smoothstep(0.0,0.83,n.z+0.33*abs(n.x))*glowRing;
+    vec3 hazeLift = vec3(0.081,0.232,0.223)*cornice*(0.41+0.67*grains)*smoothstep(6.01,15.23,p.z);
+    float breakLight = 0.5+0.5*cos(0.86*p.z+3.80*s.z-0.41*p.x);
+    float splash = bell((p.y-0.654)*1.69)*sat(n.y+0.51);
+    float limeEdge = smoothstep(0.123,0.546,ore+0.29*grains)*smoothstep(0.211,0.392,s.y);
+    vec3 fill = vec3(0.173,0.134,0.071)*splash*breakLight*(0.26+0.93*vein);
+    vec3 trimLight = vec3(0.125,0.121,0.082)*limeEdge*sq(breakLight)*pow(sat(0.16-dot(n,ray)),2.0);
+    col += hazeLift+occ*(fill+trimLight);
+    return col*(0.31+0.87*smoothstep(-0.03,0.16,p.y));
 }
-// Past the detailed lip, project onto receding fluted arches. Each
-// opening is evaluated in its own plane for the direct and reflected eye.
+// Offset the arches in depth so the lower shelves cross both the real
+// and reflected sightlines. A cut in the last sill leads out to daylight.
 vec3 outlet(vec3 eye, vec3 ray, vec3 water) {
-    vec3 sky = water*1.686;
-    for (int i = 0; i<4; i++) {
+    vec2 portal = (eye.xy+ray.xy*(42.0-eye.z)/max(0.10,ray.z))-vec2(11.07,1.08);
+    float cloud = noise2(portal*2.1)+0.39*noise2(portal*8.43);
+    float head = 0.18+0.066*abs(portal.x)+0.59*cloud+0.31*cos(1.49*portal.x);
+    float ridge = smoothstep(head-0.028,head+0.05,portal.y);
+    vec3 horizon = vec3(0.021,0.177,0.172)*(0.41+0.83*cloud);
+    vec3 daylight = vec3(0.179,0.578,0.701)+vec3(0.152,0.68,0.63)*cloud;
+    vec3 sky = mix(horizon,daylight,ridge)+water*0.29;
+    for (int i = 0; i<5; i++) {
         float j = float(i);
-        float z = 57.0-8.5*j;
-        vec2 v = eye.xy+ray.xy*((z-eye.z)/ray.z);
-        vec2 local = v-vec2(0.295*z+0.65*sin(j*2.11),1.13-0.19*j);
-        local.y *= 1.473;
+        float z = 46.2-5.4*j;
+        vec2 v = eye.xy+ray.xy*((z-eye.z)/max(ray.z,0.10));
+        vec2 local = v-vec2(0.286*z+1.10*sin(2.65*j),1.77+0.08*j);
+        local.y *= 1.32;
         float r = length(local);
         vec2 tangent = local/max(0.001,r);
         float a = noise2(7.18*tangent+vec2(j*31.75));
         float b = noise2(33.415*tangent+vec2(53.47*j));
-        float gap = r-(2.71+0.292*j+0.793*a+0.211*b);
-        float rim = bell(4.301*(gap-0.31));
-        vec3 wall = vec3(0.031,0.312,0.332)*(0.817-0.181*j)*(0.441+0.769*a);
-        wall += vec3(0.141,0.357,0.353)*rim*b;
-        sky = mix(sky,wall,smoothstep(-0.063,0.131,gap));
+        float flake = noise2(12.81*local+vec2(0.46*b));
+        float gap = r-(2.35+0.49*j+0.812*a+0.26*b);
+        float rim = bell(4.51*(gap-0.12))*(0.27+0.54*flake+0.29*b);
+        float rimL = sat(0.44-0.57*tangent.x+0.16*tangent.y);
+        vec3 rock = mix(vec3(0.061,0.391,0.441),vec3(0.008,0.073,0.093),0.241*j);
+        rock *= (0.28+1.24*a)*(0.52+0.81*flake);
+        rock += vec3(0.17,0.586,0.466)*rim*rimL;
+        sky = mix(sky,rock,smoothstep(-0.064,0.061,gap));
     }
     return sky;
 }
@@ -299,12 +351,12 @@ vec3 chamber(vec3 eye, vec3 ray, float depth) {
     vec3 p = eye+depth*ray;
     vec3 glow = normalize(vec3(0.316,0.015,1.0));
     float dist = length(ray-glow);
-    vec3 skyColor = vec3(0.021,0.178,0.193)+vec3(0.13,0.396,0.433)*bell(9.31*dist);
+    vec3 skyColor = vec3(0.017,0.158,0.196)+vec3(0.201,0.522,0.592)*bell(9.31*dist);
     vec3 color = skyColor;
     if (p.z>19.1) { color = outlet(eye,ray,skyColor); }
     if (p.z<32.3) { color = mix(stoneLight(p,ray,depth),color,smoothstep(19.1,32.3,p.z)); }
-    float haze = (0.011+0.036*veil)*min(20.0,max(depth-3.1,0.0));
-    vec3 fog = vec3(0.023,0.119,0.127)*(0.19+0.37*bell(2.1*dist))+skyColor*0.271*bell(11.1*dist);
+    float haze = (0.004+0.011*veil)*min(20.0,max(depth-3.1,0.0));
+    vec3 fog = vec3(0.014,0.101,0.117)*(0.19+0.37*bell(2.1*dist))+skyColor*0.114*bell(11.1*dist);
     color = mix(color,fog,1.0-exp(-haze));
     color += 0.133*skyColor*smoothstep(18.0,31.0,p.z);
     return color;
@@ -337,13 +389,13 @@ float crestHeight(vec2 uv) {
 
 float waterDist(vec3 eye, vec3 ray) {
     if (ray.y>=-0.011) { return 53.0; }
-    float a = (eye.y-0.006)/(-ray.y);
-    float b = (eye.y+0.006)/(-ray.y);
+    float a = (eye.y-0.014)/(-ray.y);
+    float b = (eye.y+0.014)/(-ray.y);
     if (a>47.0) { return 53.0; }
     for (int i = 0; i<7; i++) {
         float mid = 0.5*(a+b);
         vec3 p = eye+mid*ray;
-        if (p.y>crestHeight(seaUV(7.0*p.xz))/7.0) { a = mid; } else { b = mid; }
+        if (p.y>crestHeight(seaUV(2.8*p.xz))/2.8) { a = mid; } else { b = mid; }
     }
     return 0.5*(a+b);
 }
@@ -365,30 +417,30 @@ vec3 shallows(vec3 p, vec3 ray, vec3 n) {
     vec2 q = stoneP.xz;
     vec2 e = vec2(0.0091,0.0);
     vec3 normal = normalize(vec3(bedHeight(q-e)-bedHeight(q+e),0.0182,bedHeight(q-e.yx)-bedHeight(q+e.yx)));
-    float light = causticAt(7.0*(q-stoneP.y*slopeSun()),-7.0*stoneP.y);
+    float light = causticAt(2.8*(q-stoneP.y*slopeSun()),-2.8*stoneP.y);
     float m = noise2(q*33.7);
-    float lum = (0.33+1.27*sat(dot(normal,sunlight())))*sq(light)*(0.61+m*0.51)*exp(-1.17*b);
-    return vec3(0.018,0.253,0.214)*lum;
+    float lum = (0.36+1.41*sat(dot(normal,sunlight())))*sq(light)*(0.61+m*0.51)*exp(-0.912*b);
+    return vec3(0.022,0.453,0.414)*lum;
 }
 vec3 surfaceColor(vec3 eye, vec3 ray, float d) {
     vec3 p = eye+d*ray;
-    vec3 w = waveAt(7.0*p.xz).xyz;
+    vec3 w = waveAt(2.8*p.xz).xyz;
     vec3 fine = waveAt(17.0*p.xz).xyz;
-    vec2 slope = w.yz+0.319*fine.yz;
+    vec2 slope = w.yz+0.134*fine.yz;
     vec3 n = normalize(vec3(-slope.x,1.0,-slope.y));
     vec3 back = reflect(ray,n);
     vec2 q = back.xy/max(0.151,back.z);
-    q = mix(vec2(ray.x,-ray.y)/ray.z,q,0.277);
+    q = mix(vec2(ray.x,-ray.y)/ray.z,q,0.182);
     vec2 coord = vec2(0.5+q.x/2.6,max(0.0,q.y)/1.387);
     vec3 glint = solarLinear(coord).rgb;
     float fresnel = 0.026+0.952*pow(1.0-sat(dot(-ray,n)),4.11);
     vec3 bed = vec3(0.002,0.021,0.014);
-    if (d<9.15) { bed += shallows(p,ray,n)*(1.0-smoothstep(3.0,9.15,d)); }
+    if (d<7.40) { bed += shallows(p,ray,n)*(1.0-smoothstep(2.42,7.40,d))*(0.11+1.21*smoothstep(-0.42,1.15,p.x)); }
     float gold = smoothstep(0.053,0.389,glint.r-glint.b);
     float skirt = smoothstep(-0.061,0.027,n.z);
-    vec3 col = mix(bed,glint*(1.0+2.41*gold*skirt),0.299+0.701*fresnel);
+    vec3 col = mix(bed,glint*(0.73+2.39*gold*skirt),0.346+0.654*fresnel);
     col += vec3(0.014,0.016,0.017)*smoothstep(8.0,36.0,d);
-    vec3 gate = vec3(0.069,0.323,0.329);
+    vec3 gate = vec3(0.033,0.252,0.291);
     col = mix(col,gate,smoothstep(17.31,45.41,d)*0.78);
     return col;
 }

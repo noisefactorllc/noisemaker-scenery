@@ -25,7 +25,7 @@ float hashCell(vec2 p) {
 
 float tau() { return 6.28318530718*fract(time); }
 float driftX(float z) {
-    return 0.312*z-1.328*sin(z*0.267)-0.43+0.251*sin(0.743*z);
+    return 0.269*z-0.86*sin(0.386*z)-0.387*cos(0.877*z-0.47)-0.162;
 }
 
 // Each crown anchors a spiral of roots behind the ceiling, flares
@@ -38,22 +38,34 @@ vec4 draw(vec2 pixel) {
     float rnd = hashCell(vec2(row,89.0));
     float key = hashCell(vec2(row,59.0));
     float r = sqrt((k+0.35)/48.0);
-    float u = floor(pixel.x)/16.0;
+    float u = floor(pixel.x)/64.0;
     float angle = 2.3999632*k+1.41*groupId+0.32*rnd;
     float z = 5.312+max(groupId-2.0,0.0)*3.42;
-    float x = driftX(z)+1.73*cos(groupId*2.73);
-    if (groupId<0.5) { x = -1.843; z = 4.39; }
-    if (groupId==1.0) { x = -1.104; z = 5.96; }
-    if (groupId==2.0) { x = -3.211; z = 6.88; }
-    float spread = 0.427+1.007*sin(1.853*u);
-    float sway = 0.43+0.841*curl;
-    float roll = 3.236*u-t+0.86*groupId;
-    float az = angle+0.42*cos(3.6*u+0.31*groupId)+0.19*sin(roll);
-    float height = 0.43+1.331*rnd+1.079*r+0.092*sin(roll*2.0);
+    float x = driftX(z)+1.43*cos(groupId*2.73);
+    if (groupId<0.5) { x = -2.55; z = 5.07; }
+    if (groupId==1.0) { x = -1.33; z = 5.92; }
+    if (groupId==2.0) { x = -4.321; z = 5.75; }
+    if (groupId==3.0) { x = -0.254; }
+    if (groupId==4.0) { x = 2.52; }
+    if (groupId==5.0) { x = 3.78; }
+    if (groupId==6.0) { x = 3.214; }
+    float nearG = 1.0-smoothstep(1.0,2.0,groupId);
+    float sway = 0.44+0.58*curl;
+    float roll = 0.345*groupId+0.97*sin(t+0.65*groupId)+0.30*cos(2.0*t-0.74);
+    float az = angle+0.66*sin(3.34*u+0.27*groupId)+0.18*sin(roll);
+    float height = 0.373+1.26*rnd+0.893*r+0.105*sin(roll*2.0+key);
+    height += 0.76*(1.0-nearG)+0.31*smoothstep(10.3,16.1,z);
+    if (groupId==2.0) { height += 0.27+0.24*key; }
+    if (groupId>=3.0) { height += 0.46*key; }
     float y = mix(6.11,height,u);
-    x += (0.481*r*spread*cos(az)+sway*(0.65*sin(roll)+0.374*sin(9.3*u+2.0*t+groupId)))*smoothstep(0.0,0.48,u);
-    x += 0.081*sin(11.14*u+1.47*angle+t)*u;
-    z += 0.599*r*sin(angle)+0.267*key+0.181*u*cos(2.0*t+key*4.0);
+    float spread = 0.33+0.58*smoothstep(0.11,0.84,u);
+    float root = smoothstep(0.06,0.37,u);
+    float bend = (0.638*sin(7.64*u+roll+0.691)+0.083*sin(11.2*u-2.0*t-0.12))*(1.0-smoothstep(0.53,0.93,u));
+    float extension = smoothstep(0.56,0.88,u);
+    x += root*(sway*bend+0.891*spread*r*cos(az));
+    x += 0.052*sin(9.80*u+angle+t)*u+extension*(0.13*key+0.216*cos(t+1.14*groupId));
+    x += nearG*0.306*cos(1.48*y+0.22+0.5*sin(t))*(1.0-smoothstep(0.64,0.91,u));
+    z += 0.512*r*sin(angle)+0.237*key+0.11*u*cos(2.0*t+key*4.0);
     return vec4(x,y,z,key);
 }
 

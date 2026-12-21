@@ -24,7 +24,7 @@ fn hashCell(p: vec2f) -> f32 {
 
 fn tau() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn driftX(z: f32) -> f32 {
-    return 0.312*z-1.328*sin(z*0.267)-0.43+0.251*sin(0.743*z);
+    return 0.269*z-0.86*sin(0.386*z)-0.387*cos(0.877*z-0.47)-0.162;
 }
 
 // Each crown anchors a spiral of roots behind the ceiling, flares
@@ -37,22 +37,34 @@ fn draw(pixel: vec2f) -> vec4f {
     var rnd: f32 = hashCell(vec2f(row,89.0));
     var key: f32 = hashCell(vec2f(row,59.0));
     var r: f32 = sqrt((k+0.35)/48.0);
-    var u: f32 = floor(pixel.x)/16.0;
+    var u: f32 = floor(pixel.x)/64.0;
     var angle: f32 = 2.3999632*k+1.41*groupId+0.32*rnd;
     var z: f32 = 5.312+max(groupId-2.0,0.0)*3.42;
-    var x: f32 = driftX(z)+1.73*cos(groupId*2.73);
-    if (groupId<0.5) { x = -1.843; z = 4.39; }
-    if (groupId==1.0) { x = -1.104; z = 5.96; }
-    if (groupId==2.0) { x = -3.211; z = 6.88; }
-    var spread: f32 = 0.427+1.007*sin(1.853*u);
-    var sway: f32 = 0.43+0.841*uniforms.curl;
-    var roll: f32 = 3.236*u-t+0.86*groupId;
-    var az: f32 = angle+0.42*cos(3.6*u+0.31*groupId)+0.19*sin(roll);
-    var height: f32 = 0.43+1.331*rnd+1.079*r+0.092*sin(roll*2.0);
+    var x: f32 = driftX(z)+1.43*cos(groupId*2.73);
+    if (groupId<0.5) { x = -2.55; z = 5.07; }
+    if (groupId==1.0) { x = -1.33; z = 5.92; }
+    if (groupId==2.0) { x = -4.321; z = 5.75; }
+    if (groupId==3.0) { x = -0.254; }
+    if (groupId==4.0) { x = 2.52; }
+    if (groupId==5.0) { x = 3.78; }
+    if (groupId==6.0) { x = 3.214; }
+    var nearG: f32 = 1.0-smoothstep(1.0,2.0,groupId);
+    var sway: f32 = 0.44+0.58*uniforms.curl;
+    var roll: f32 = 0.345*groupId+0.97*sin(t+0.65*groupId)+0.30*cos(2.0*t-0.74);
+    var az: f32 = angle+0.66*sin(3.34*u+0.27*groupId)+0.18*sin(roll);
+    var height: f32 = 0.373+1.26*rnd+0.893*r+0.105*sin(roll*2.0+key);
+    height += 0.76*(1.0-nearG)+0.31*smoothstep(10.3,16.1,z);
+    if (groupId==2.0) { height += 0.27+0.24*key; }
+    if (groupId>=3.0) { height += 0.46*key; }
     var y: f32 = mix(6.11,height,u);
-    x += (0.481*r*spread*cos(az)+sway*(0.65*sin(roll)+0.374*sin(9.3*u+2.0*t+groupId)))*smoothstep(0.0,0.48,u);
-    x += 0.081*sin(11.14*u+1.47*angle+t)*u;
-    z += 0.599*r*sin(angle)+0.267*key+0.181*u*cos(2.0*t+key*4.0);
+    var spread: f32 = 0.33+0.58*smoothstep(0.11,0.84,u);
+    var root: f32 = smoothstep(0.06,0.37,u);
+    var bend: f32 = (0.638*sin(7.64*u+roll+0.691)+0.083*sin(11.2*u-2.0*t-0.12))*(1.0-smoothstep(0.53,0.93,u));
+    var extension: f32 = smoothstep(0.56,0.88,u);
+    x += root*(sway*bend+0.891*spread*r*cos(az));
+    x += 0.052*sin(9.80*u+angle+t)*u+extension*(0.13*key+0.216*cos(t+1.14*groupId));
+    x += nearG*0.306*cos(1.48*y+0.22+0.5*sin(t))*(1.0-smoothstep(0.64,0.91,u));
+    z += 0.512*r*sin(angle)+0.237*key+0.11*u*cos(2.0*t+key*4.0);
     return vec4f(x,y,z,key);
 }
 
