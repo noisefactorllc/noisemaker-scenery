@@ -17,6 +17,10 @@ uniform float coral;
 uniform float particles;
 uniform float focus;
 uniform highp sampler2D sceneTex;
+uniform highp sampler2D bedTex;
+uniform highp sampler2D branchTex;
+uniform highp sampler2D binTex;
+uniform highp sampler2D fluxTex;
 out vec4 fragColor;
 
 float hashCell(vec2 p) {
@@ -51,6 +55,121 @@ vec2 eyeShift() {
     return vec2(1.65*(travel-0.5),0.58*(altitude-0.5));
 }
 
+vec4 fluxLinear(vec2 uv) {
+    vec2 extent = vec2(textureSize(fluxTex,0));
+    vec2 p = clamp(uv*extent-vec2(0.5),vec2(0.0),extent-vec2(1.001));
+    ivec2 a = ivec2(floor(p));
+    vec2 f = fract(p);
+    vec4 lo = mix(texelFetch(fluxTex,a,0),texelFetch(fluxTex,a+ivec2(1,0),0),f.x);
+    vec4 hi = mix(texelFetch(fluxTex,a+ivec2(0,1),0),texelFetch(fluxTex,a+ivec2(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
+
+vec3 airSun() { return normalize(vec3(0.53,0.623,1.0)); }
+vec3 subSun() { return -refract(-airSun(),vec3(0.0,1.0,0.0),0.75); }
+vec2 slopeSun() { return subSun().xz/subSun().y; }
+float causticAt(vec2 p, float depth) {
+    vec2 uv = (fract(p/vec2(6.0,9.0))*vec2(240.0,360.0)+vec2(1.0))/vec2(242.0,362.0);
+    vec2 flux = fluxLinear(uv).xy;
+    return mix(flux.x,flux.y,smoothstep(1.29,3.227,depth));
+}
+
+vec4 polyp(vec4 back, vec2 p, vec2 cam, float t, vec4 hitInfo, vec4 shape) {
+    float depth = hitInfo.x;
+    float root = hitInfo.y;
+    float crown = hitInfo.w;
+    float coverage = shape.w;
+    vec3 normal = shape.xyz;
+    float planeDepth = 3.417-1.211*step(20.0,root);
+    float pigment = hashCell(vec2(root,24.0));
+    float facing = hashCell(vec2(hitInfo.z,root));
+    vec2 uv = p*planeDepth+cam*vec2(1.0,0.41);
+    float grains = noise2(uv*137.0);
+    // Trace up the refracted solar axis to the wave coordinates used
+    // by the water pass. Each depth sees the corresponding focal layer.
+    float distanceY = 3.456-(1.698+cam.y+(p.y+0.081)*depth);
+    vec2 focal = vec2(cam.x,0.643*approach)+vec2(p.x,0.519)*depth+distanceY*slopeSun();
+    float flux = min(3.71,causticAt(focal,distanceY));
+    float key = clamp(0.27+dot(normal,vec3(0.17,0.811,0.39)),0.0,1.0);
+    float edge = 1.0-clamp(normal.z,0.0,1.0);
+    float wave = square(square(0.51+0.49*sin(t*3.0+13.91*p.y+root)));
+    vec3 ink = mix(vec3(0.017,0.091,0.139),vec3(0.441,0.039,0.031),pigment);
+    vec3 spore = mix(vec3(0.031,0.551,0.931),vec3(1.43,0.307,0.047),pigment);
+    vec3 c = ink*(0.259+0.71*key)*(0.316+0.361*flux)*(0.39+0.69*grains);
+    c += spore*coral*(0.057+0.417*wave)*(crown+0.097*edge)*(0.571+0.731*facing);
+    c *= smoothstep(-0.679,-0.243,p.y)*(0.29+0.691*sunlight);
+    return vec4(mix(back.rgb,c,coverage),mix(back.a,min(back.a,depth),smoothstep(0.31,0.71,coverage)));
+}
+
+// Keep a second hit behind a translucent edge. Otherwise the water
+// shows through wherever a thin foreground tip crosses a solid branch.
+vec4 reef(vec4 back, vec2 p, vec2 cam, float px, float t) {
+    if (p.y>0.183 || p.y< -0.828) { return back; }
+    int band = int(floor(p.y*111.0))+92;
+    int tile = int(floor(p.x*55.5))+192;
+    if (tile<0 || tile>=384) { return back; }
+    vec4 field = texelFetch(bedTex,ivec2(tile,band),0);
+    if (field.x+field.y<0.5) { return back; }
+    vec4 front = vec4(back.a,0.0,0.0,0.0);
+    vec4 rear = front;
+    vec4 shape = vec4(0.0);
+    vec4 behind = shape;
+    for (int i = 0; i<2; i++) {
+        uint rows = uint(field[i]);
+        for (int j = 0; j<7; j++) {
+            if (rows==0u) { break; }
+            uint rootBit = rows&(0u-rows);
+            int cell = int(floatBitsToUint(float(rootBit))>>23u)-127;
+            rows = rows&(rows-1u);
+            int row = i*20+cell;
+            vec4 masks = texelFetch(binTex,ivec2(row,band),0);
+            vec4 cols = texelFetch(binTex,ivec2(row,tile+128),0);
+            for (int k = 0; k<3; k++) {
+                uint bits = uint(masks[k])&uint(cols[k]);
+                for (int l = 0; l<21; l++) {
+                    if (bits==0u) { break; }
+                    uint low = bits&(0u-bits);
+                    int node = 1+k*21+int(floatBitsToUint(float(low))>>23u)-127;
+                    bits = bits&(bits-1u);
+                    vec4 a = texelFetch(branchTex,ivec2(node/2,row),0);
+                    vec4 b = texelFetch(branchTex,ivec2(node,row),0);
+                    if (abs(p.x-0.5*(a.x+b.x))>0.5*abs(a.x-b.x)+max(a.w,b.w*(1.0+0.691*step(32.0,float(node))))+0.0041) { continue; }
+                    vec2 axis = b.xy-a.xy;
+                    float along = clamp(dot(p-a.xy,axis)/max(dot(axis,axis),0.00000001),0.0,1.0);
+                    vec4 stalk = mix(a,b,along);
+                    vec2 delta = p-stalk.xy;
+                    float len = length(delta);
+                    float lobe = 0.0;
+                    if (node>=32) { lobe = smoothstep(0.61,0.99,along); }
+                    float r = stalk.w*(1.0+0.691*lobe);
+                    float aa = min(0.0041,0.761*px+0.0017*abs(focus-stalk.z*0.31));
+                    if (len>r+aa) { continue; }
+                    float h = sqrt(max(0.0,r*r-len*len));
+                    float hit = stalk.z*(1.0-h);
+                    if (hit>=rear.x) { continue; }
+                    float coverage = 1.0-smoothstep(r-aa,r+aa,len);
+                    if (coverage<0.001) { continue; }
+                    vec4 sampleHit = vec4(hit,float(row),float(node),lobe);
+                    vec4 geometry = vec4(vec3(delta,h)/max(r,0.00001),coverage);
+                    if (hit<front.x) {
+                        rear = front;
+                        behind = shape;
+                        front = sampleHit;
+                        shape = geometry;
+                    } else {
+                        rear = sampleHit;
+                        behind = geometry;
+                    }
+                }
+            }
+        }
+    }
+    if (shape.w==0.0) { return back; }
+    vec4 ground = back;
+    if (shape.w<1.0 && behind.w>0.0) { ground = polyp(back,p,cam,t,rear,behind); }
+    return polyp(ground,p,cam,t,front,shape);
+}
 vec4 draw(vec2 pixel) {
     vec2 p = centered(pixel);
     float t = 6.2831853*fract(time);
@@ -121,6 +240,7 @@ vec4 draw(vec2 pixel) {
         }
         if (cover>0.57) { col.a = z; }
     }
+    col = reef(col,p,cam,px,t);
     if (particles>0.0) {
         for (int i = 0; i<14; i++) {
             float k = float(i);

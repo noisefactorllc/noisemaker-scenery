@@ -110,10 +110,21 @@
       }
     },
     {
+      "name": "pencil",
+      "program": "pencil",
+      "inputs": {
+        "beamTex": "_beam"
+      },
+      "outputs": {
+        "color": "_pencil"
+      }
+    },
+    {
       "name": "flux",
       "program": "flux",
       "inputs": {
-        "beamTex": "_beam"
+        "beamTex": "_beam",
+        "pencilTex": "_pencil"
       },
       "outputs": {
         "color": "_flux"
@@ -131,20 +142,81 @@
       }
     },
     {
+      "name": "fold",
+      "program": "fold",
+      "inputs": {},
+      "outputs": {
+        "color": "_fold"
+      }
+    },
+    {
+      "name": "gather",
+      "program": "gather",
+      "inputs": {
+        "foldTex": "_fold"
+      },
+      "outputs": {
+        "color": "_gather"
+      }
+    },
+    {
+      "name": "strand",
+      "program": "strand",
+      "inputs": {},
+      "outputs": {
+        "color": "_strand"
+      }
+    },
+    {
       "name": "procession",
       "program": "procession",
       "inputs": {
-        "waterTex": "_water"
+        "waterTex": "_water",
+        "foldTex": "_fold",
+        "gatherTex": "_gather",
+        "strandTex": "_strand"
       },
       "outputs": {
         "color": "_procession"
       }
     },
     {
+      "name": "branch",
+      "program": "branch",
+      "inputs": {},
+      "outputs": {
+        "color": "_branch"
+      }
+    },
+    {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "branchTex": "_branch"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
+      "name": "beds",
+      "program": "beds",
+      "inputs": {
+        "binTex": "_bins"
+      },
+      "outputs": {
+        "color": "_beds"
+      }
+    },
+    {
       "name": "shallows",
       "program": "shallows",
       "inputs": {
-        "sceneTex": "_procession"
+        "sceneTex": "_procession",
+        "bedTex": "_beds",
+        "branchTex": "_branch",
+        "binTex": "_bins",
+        "fluxTex": "_flux"
       },
       "outputs": {
         "color": "_shallows"
@@ -293,6 +365,41 @@
       "width": 242,
       "height": 362,
       "format": "rgba16f"
+    },
+    "_fold": {
+      "width": 21,
+      "height": 52,
+      "format": "rgba32f"
+    },
+    "_branch": {
+      "width": 64,
+      "height": 40,
+      "format": "rgba32f"
+    },
+    "_bins": {
+      "width": 40,
+      "height": 512,
+      "format": "rgba32f"
+    },
+    "_beds": {
+      "width": 384,
+      "height": 128,
+      "format": "rgba32f"
+    },
+    "_gather": {
+      "width": 448,
+      "height": 52,
+      "format": "rgba32f"
+    },
+    "_pencil": {
+      "width": 48,
+      "height": 288,
+      "format": "rgba32f"
+    },
+    "_strand": {
+      "width": 96,
+      "height": 210,
+      "format": "rgba32f"
     }
   }
 }

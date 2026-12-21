@@ -17,6 +17,10 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var sceneTex: texture_2d<f32>;
+@group(0) @binding(2) var bedTex: texture_2d<f32>;
+@group(0) @binding(3) var branchTex: texture_2d<f32>;
+@group(0) @binding(4) var binTex: texture_2d<f32>;
+@group(0) @binding(5) var fluxTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -50,6 +54,121 @@ fn eyeShift() -> vec2f {
     return vec2f(1.65*(uniforms.travel-0.5),0.58*(uniforms.altitude-0.5));
 }
 
+fn fluxLinear(uv: vec2f) -> vec4f {
+    var extent: vec2f = vec2f(textureDimensions(fluxTex,0));
+    var p: vec2f = clamp(uv*extent-vec2f(0.5),vec2f(0.0),extent-vec2f(1.001));
+    var a: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var lo: vec4f = mix(textureLoad(fluxTex,a,0),textureLoad(fluxTex,a+vec2i(1,0),0),f.x);
+    var hi: vec4f = mix(textureLoad(fluxTex,a+vec2i(0,1),0),textureLoad(fluxTex,a+vec2i(1),0),f.x);
+    return mix(lo,hi,f.y);
+}
+
+
+fn airSun() -> vec3f { return normalize(vec3f(0.53,0.623,1.0)); }
+fn subSun() -> vec3f { return -refract(-airSun(),vec3f(0.0,1.0,0.0),0.75); }
+fn slopeSun() -> vec2f { return subSun().xz/subSun().y; }
+fn causticAt(p: vec2f, depth: f32) -> f32 {
+    var uv: vec2f = (fract(p/vec2f(6.0,9.0))*vec2f(240.0,360.0)+vec2f(1.0))/vec2f(242.0,362.0);
+    var flux: vec2f = fluxLinear(uv).xy;
+    return mix(flux.x,flux.y,smoothstep(1.29,3.227,depth));
+}
+
+fn polyp(back: vec4f, p: vec2f, cam: vec2f, t: f32, hitInfo: vec4f, shape: vec4f) -> vec4f {
+    var depth: f32 = hitInfo.x;
+    var root: f32 = hitInfo.y;
+    var crown: f32 = hitInfo.w;
+    var coverage: f32 = shape.w;
+    var normal: vec3f = shape.xyz;
+    var planeDepth: f32 = 3.417-1.211*step(20.0,root);
+    var pigment: f32 = hashCell(vec2f(root,24.0));
+    var facing: f32 = hashCell(vec2f(hitInfo.z,root));
+    var uv: vec2f = p*planeDepth+cam*vec2f(1.0,0.41);
+    var grains: f32 = noise2(uv*137.0);
+    // Trace up the refracted solar axis to the wave coordinates used
+    // by the water pass. Each depth sees the corresponding focal layer.
+    var distanceY: f32 = 3.456-(1.698+cam.y+(p.y+0.081)*depth);
+    var focal: vec2f = vec2f(cam.x,0.643*uniforms.approach)+vec2f(p.x,0.519)*depth+distanceY*slopeSun();
+    var flux: f32 = min(3.71,causticAt(focal,distanceY));
+    var key: f32 = clamp(0.27+dot(normal,vec3f(0.17,0.811,0.39)),0.0,1.0);
+    var edge: f32 = 1.0-clamp(normal.z,0.0,1.0);
+    var wave: f32 = square(square(0.51+0.49*sin(t*3.0+13.91*p.y+root)));
+    var ink: vec3f = mix(vec3f(0.017,0.091,0.139),vec3f(0.441,0.039,0.031),pigment);
+    var spore: vec3f = mix(vec3f(0.031,0.551,0.931),vec3f(1.43,0.307,0.047),pigment);
+    var c: vec3f = ink*(0.259+0.71*key)*(0.316+0.361*flux)*(0.39+0.69*grains);
+    c += spore*uniforms.coral*(0.057+0.417*wave)*(crown+0.097*edge)*(0.571+0.731*facing);
+    c *= smoothstep(-0.679,-0.243,p.y)*(0.29+0.691*uniforms.sunlight);
+    return vec4f(mix(back.rgb,c,coverage),mix(back.a,min(back.a,depth),smoothstep(0.31,0.71,coverage)));
+}
+
+// Keep a second hit behind a translucent edge. Otherwise the water
+// shows through wherever a thin foreground tip crosses a solid branch.
+fn reef(back: vec4f, p: vec2f, cam: vec2f, px: f32, t: f32) -> vec4f {
+    if (p.y>0.183 || p.y< -0.828) { return back; }
+    var band: i32 = i32(floor(p.y*111.0))+92;
+    var tile: i32 = i32(floor(p.x*55.5))+192;
+    if (tile<0 || tile>=384) { return back; }
+    var field: vec4f = textureLoad(bedTex,vec2i(tile,band),0);
+    if (field.x+field.y<0.5) { return back; }
+    var front: vec4f = vec4f(back.a,0.0,0.0,0.0);
+    var rear: vec4f = front;
+    var shape: vec4f = vec4f(0.0);
+    var behind: vec4f = shape;
+    for (var i: i32 = 0; i<2; i++) {
+        var rows: u32 = u32(field[i]);
+        for (var j: i32 = 0; j<7; j++) {
+            if (rows==0u) { break; }
+            var rootBit: u32 = rows&(0u-rows);
+            var cell: i32 = i32(bitcast<u32>(f32(rootBit))>>23u)-127;
+            rows = rows&(rows-1u);
+            var row: i32 = i*20+cell;
+            var masks: vec4f = textureLoad(binTex,vec2i(row,band),0);
+            var cols: vec4f = textureLoad(binTex,vec2i(row,tile+128),0);
+            for (var k: i32 = 0; k<3; k++) {
+                var bits: u32 = u32(masks[k])&u32(cols[k]);
+                for (var l: i32 = 0; l<21; l++) {
+                    if (bits==0u) { break; }
+                    var low: u32 = bits&(0u-bits);
+                    var node: i32 = 1+k*21+i32(bitcast<u32>(f32(low))>>23u)-127;
+                    bits = bits&(bits-1u);
+                    var a: vec4f = textureLoad(branchTex,vec2i(node/2,row),0);
+                    var b: vec4f = textureLoad(branchTex,vec2i(node,row),0);
+                    if (abs(p.x-0.5*(a.x+b.x))>0.5*abs(a.x-b.x)+max(a.w,b.w*(1.0+0.691*step(32.0,f32(node))))+0.0041) { continue; }
+                    var axis: vec2f = b.xy-a.xy;
+                    var along: f32 = clamp(dot(p-a.xy,axis)/max(dot(axis,axis),0.00000001),0.0,1.0);
+                    var stalk: vec4f = mix(a,b,along);
+                    var delta: vec2f = p-stalk.xy;
+                    var len: f32 = length(delta);
+                    var lobe: f32 = 0.0;
+                    if (node>=32) { lobe = smoothstep(0.61,0.99,along); }
+                    var r: f32 = stalk.w*(1.0+0.691*lobe);
+                    var aa: f32 = min(0.0041,0.761*px+0.0017*abs(uniforms.focus-stalk.z*0.31));
+                    if (len>r+aa) { continue; }
+                    var h: f32 = sqrt(max(0.0,r*r-len*len));
+                    var hit: f32 = stalk.z*(1.0-h);
+                    if (hit>=rear.x) { continue; }
+                    var coverage: f32 = 1.0-smoothstep(r-aa,r+aa,len);
+                    if (coverage<0.001) { continue; }
+                    var sampleHit: vec4f = vec4f(hit,f32(row),f32(node),lobe);
+                    var geometry: vec4f = vec4f(vec3f(delta,h)/max(r,0.00001),coverage);
+                    if (hit<front.x) {
+                        rear = front;
+                        behind = shape;
+                        front = sampleHit;
+                        shape = geometry;
+                    } else {
+                        rear = sampleHit;
+                        behind = geometry;
+                    }
+                }
+            }
+        }
+    }
+    if (shape.w==0.0) { return back; }
+    var ground: vec4f = back;
+    if (shape.w<1.0 && behind.w>0.0) { ground = polyp(back,p,cam,t,rear,behind); }
+    return polyp(ground,p,cam,t,front,shape);
+}
 fn draw(pixel: vec2f) -> vec4f {
     var p: vec2f = centered(pixel);
     var t: f32 = 6.2831853*fract(uniforms.time);
@@ -120,6 +239,7 @@ fn draw(pixel: vec2f) -> vec4f {
         }
         if (cover>0.57) { col.a = z; }
     }
+    col = reef(col,p,cam,px,t);
     if (uniforms.particles>0.0) {
         for (var i: i32 = 0; i<14; i++) {
             var k: f32 = f32(i);

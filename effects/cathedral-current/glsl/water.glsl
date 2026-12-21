@@ -131,11 +131,15 @@ vec3 canopy(vec3 ray, vec3 hit) {
     float waveLight = 0.011+0.243*square(sat(0.87+reflection.y))*(0.3+0.61*lace);
     float silver = bell((incidence-0.634)*24.8)*(0.31+2.46*cap.w);
     float pool = bell((hit.x-1.43)*0.453)*bell((hit.z-2.79)*0.5);
-    vec3 light = vec3(0.037,0.587,1.26)*waveLight+vec3(0.151,0.793,1.18)*silver;
-    light = mix(light,vec3(0.293,1.21,1.83)*(0.13+1.37*gleam+0.101*min(lace*lace,6.0)),trans);
+    vec3 light = vec3(0.019,0.351,1.37)*waveLight+vec3(0.151,0.793,1.18)*silver;
+    light = mix(light,vec3(0.23,0.93,2.59)*(0.13+1.37*gleam+0.101*min(lace*lace,6.0)),trans);
+    float spark = pow(sat(dot(airSun(),sky)),271.0);
+    light += vec3(8.31,13.79,19.73)*spark*trans*(0.21+0.79*cap.w);
+    float fan = bell((incidence-0.731)*17.1);
+    light += vec3(0.031,0.219,0.641)*fan*(0.13+square(min(2.17,lace)));
     float crest = bell(37.3*(incidence-0.691));
-    light += vec3(0.57,1.39,1.56)*crest*(0.13+0.24*min(lace,2.9));
-    return (0.061+0.476*pool)*light;
+    light += vec3(0.79,1.31,2.1)*crest*(0.13+0.24*min(lace,2.9));
+    return (0.207+3.81*pool)*light;
 }
 
 // The bell and its grazing reflection both read this water buffer.
@@ -160,29 +164,29 @@ vec3 curtains(vec3 eye, vec3 ray, float top) {
         sum += lobe*scatter*smoothstep(0.61,4.22,net);
     }
     float phaseGain = 0.067+pow(sat(dot(ray,subSun())),5.0);
-    return 1.069*phaseGain*(vec3(0.002,0.029,0.051)*tint+vec3(0.151,0.57,0.91)*sum);
+    return 1.48*phaseGain*(vec3(0.002,0.029,0.051)*tint+vec3(0.161,0.497,1.07)*sum);
 }
 vec4 draw(vec2 uv) {
     vec2 pixel = uv*resolution;
     float t = 6.2831853*fract(time);
     vec2 p = centered(pixel);
     vec2 cam = eyeShift();
-    vec2 source = vec2(0.32-0.08*cam.x,0.6);
+    vec2 source = vec2(0.277-0.094*cam.x,0.554);
     vec2 d = p-source;
     float bright = exp(-3.8*length(d));
     float fog = noise2(3.7*p+0.14*cam+0.43*vec2(cos(t),sin(t)));
-    vec3 c = vec3(0.0008,0.004,0.023)+vec3(0.0015,0.03,0.105)*(0.43+fog)*smoothstep(-0.45,0.4,p.y);
-    c += vec3(0.014,0.31,0.53)*bright;
+    vec3 c = vec3(0.0008,0.004,0.023)+vec3(0.0015,0.021,0.149)*(0.43+fog)*smoothstep(-0.45,0.4,p.y);
+    c += vec3(0.011,0.211,0.761)*bright;
 
     vec3 eye = vec3(cam.x,1.698+cam.y,0.643*approach);
-    vec3 ray = normalize(vec3(p.x,p.y-0.023,0.68));
+    vec3 ray = normalize(vec3(p.x,p.y+0.081,0.519));
     float top = seaHit(eye,ray);
     if (p.y> -0.34) {
         c += curtains(eye,ray,top)*smoothstep(-0.34,0.227,p.y);
     }
     if (top<14.1) {
         vec3 hit = eye+ray*top;
-        float veil = smoothstep(0.26,0.598,p.y)*(1.0-smoothstep(6.6,14.1,top));
+        float veil = smoothstep(0.173,0.431,p.y)*(1.0-smoothstep(6.6,14.1,top));
         c += veil*canopy(ray,hit);
     }
     c *= 0.43+0.98*sunlight;

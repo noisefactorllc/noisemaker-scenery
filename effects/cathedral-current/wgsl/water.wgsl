@@ -129,11 +129,15 @@ fn canopy(ray: vec3f, hit: vec3f) -> vec3f {
     var waveLight: f32 = 0.011+0.243*square(sat(0.87+reflection.y))*(0.3+0.61*lace);
     var silver: f32 = bell((incidence-0.634)*24.8)*(0.31+2.46*cap.w);
     var pool: f32 = bell((hit.x-1.43)*0.453)*bell((hit.z-2.79)*0.5);
-    var light: vec3f = vec3f(0.037,0.587,1.26)*waveLight+vec3f(0.151,0.793,1.18)*silver;
-    light = mix(light,vec3f(0.293,1.21,1.83)*(0.13+1.37*gleam+0.101*min(lace*lace,6.0)),trans);
+    var light: vec3f = vec3f(0.019,0.351,1.37)*waveLight+vec3f(0.151,0.793,1.18)*silver;
+    light = mix(light,vec3f(0.23,0.93,2.59)*(0.13+1.37*gleam+0.101*min(lace*lace,6.0)),trans);
+    var spark: f32 = pow(sat(dot(airSun(),sky)),271.0);
+    light += vec3f(8.31,13.79,19.73)*spark*trans*(0.21+0.79*cap.w);
+    var fan: f32 = bell((incidence-0.731)*17.1);
+    light += vec3f(0.031,0.219,0.641)*fan*(0.13+square(min(2.17,lace)));
     var crest: f32 = bell(37.3*(incidence-0.691));
-    light += vec3f(0.57,1.39,1.56)*crest*(0.13+0.24*min(lace,2.9));
-    return (0.061+0.476*pool)*light;
+    light += vec3f(0.79,1.31,2.1)*crest*(0.13+0.24*min(lace,2.9));
+    return (0.207+3.81*pool)*light;
 }
 
 // The bell and its grazing reflection both read this water buffer.
@@ -158,29 +162,29 @@ fn curtains(eye: vec3f, ray: vec3f, top: f32) -> vec3f {
         sum += lobe*scatter*smoothstep(0.61,4.22,net);
     }
     var phaseGain: f32 = 0.067+pow(sat(dot(ray,subSun())),5.0);
-    return 1.069*phaseGain*(vec3f(0.002,0.029,0.051)*tint+vec3f(0.151,0.57,0.91)*sum);
+    return 1.48*phaseGain*(vec3f(0.002,0.029,0.051)*tint+vec3f(0.161,0.497,1.07)*sum);
 }
 fn draw(uv: vec2f) -> vec4f {
     var pixel: vec2f = uv*uniforms.resolution;
     var t: f32 = 6.2831853*fract(uniforms.time);
     var p: vec2f = centered(pixel);
     var cam: vec2f = eyeShift();
-    var source: vec2f = vec2f(0.32-0.08*cam.x,0.6);
+    var source: vec2f = vec2f(0.277-0.094*cam.x,0.554);
     var d: vec2f = p-source;
     var bright: f32 = exp(-3.8*length(d));
     var fog: f32 = noise2(3.7*p+0.14*cam+0.43*vec2f(cos(t),sin(t)));
-    var c: vec3f = vec3f(0.0008,0.004,0.023)+vec3f(0.0015,0.03,0.105)*(0.43+fog)*smoothstep(-0.45,0.4,p.y);
-    c += vec3f(0.014,0.31,0.53)*bright;
+    var c: vec3f = vec3f(0.0008,0.004,0.023)+vec3f(0.0015,0.021,0.149)*(0.43+fog)*smoothstep(-0.45,0.4,p.y);
+    c += vec3f(0.011,0.211,0.761)*bright;
 
     var eye: vec3f = vec3f(cam.x,1.698+cam.y,0.643*uniforms.approach);
-    var ray: vec3f = normalize(vec3f(p.x,p.y-0.023,0.68));
+    var ray: vec3f = normalize(vec3f(p.x,p.y+0.081,0.519));
     var top: f32 = seaHit(eye,ray);
     if (p.y> -0.34) {
         c += curtains(eye,ray,top)*smoothstep(-0.34,0.227,p.y);
     }
     if (top<14.1) {
         var hit: vec3f = eye+ray*top;
-        var veil: f32 = smoothstep(0.26,0.598,p.y)*(1.0-smoothstep(6.6,14.1,top));
+        var veil: f32 = smoothstep(0.173,0.431,p.y)*(1.0-smoothstep(6.6,14.1,top));
         c += veil*canopy(ray,hit);
     }
     c *= 0.43+0.98*uniforms.sunlight;

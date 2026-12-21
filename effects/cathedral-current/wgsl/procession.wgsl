@@ -17,6 +17,9 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var waterTex: texture_2d<f32>;
+@group(0) @binding(2) var foldTex: texture_2d<f32>;
+@group(0) @binding(3) var gatherTex: texture_2d<f32>;
+@group(0) @binding(4) var strandTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -65,6 +68,9 @@ fn waterAt(uv: vec2f) -> vec3f {
     return c;
 }
 
+fn inclination(t: f32) -> f32 {
+    return -0.371-0.151*cos(t+0.471)+0.107*sin(2.0*t);
+}
 // Intersect a tilted, fluted ellipsoid twice. Back and front membranes
 // sandwich the oral arms. Their scalloped margins move with the pulse.
 fn membrane(p: vec2f, t: f32, side: f32, aa: f32, flex: f32) -> vec4f {
@@ -73,15 +79,15 @@ fn membrane(p: vec2f, t: f32, side: f32, aa: f32, flex: f32) -> vec4f {
     var edge: f32 = length(local);
     if (edge>1.019+aa) { return vec4f(0.0); }
     var angle: f32 = atan2(local.y,local.x+0.000001);
-    var ripple: f32 = 0.012*sin(14.0*angle+t)+0.006*sin(27.0*angle-2.0*t);
+    var ripple: f32 = 0.008*sin(14.0*angle+t)+0.004*sin(27.0*angle-2.0*t);
     edge += ripple;
     if (edge > 1.0+aa) { return vec4f(0.0); }
     var z: f32 = side*sqrt(max(0.0,1.0-edge*edge));
-    var pitch: f32 = 0.245+0.055*sin(t);
+    var pitch: f32 = inclination(t);
     var h: f32 = local.y+pitch*z;
     var az: f32 = atan2(local.x,z-local.y*pitch+0.000001);
     var a: f32 = 12.0*az+0.96*sin(3.0*h+2.0*t)+0.64*sin(az*4.0+h*5.0);
-    var ruffle: f32 = 0.036*sin(2.0*a)+0.013*sin(a*4.0+t);
+    var ruffle: f32 = 0.041*sin(2.0*a)+0.013*sin(a*4.0+t);
     h += ruffle*(1.0-smoothstep(0.0,0.26,h));
     if (h < -aa) {
         if (aa>0.021 || h< -0.18 || side<0.0) { return vec4f(0.0); }
@@ -178,11 +184,134 @@ fn membrane(p: vec2f, t: f32, side: f32, aa: f32, flex: f32) -> vec4f {
     var sheen: f32 = exp(-25.0*square(local.x-0.39)-51.0*square(local.y-0.72));
     col += vec3f(0.37,0.9,1.1)*sheen*(0.75+1.6*ribs);
     col += vec3f(0.60,0.15,0.042)*exp(-4.5*dot(local,local));
-    var cold: f32 = smoothstep(-0.46,1.0,local.x+0.24*local.y);
-    col = mix(col,col.bgr*vec3f(0.46,1.55,1.0),0.54*cold*cold);
-    var alpha: f32 = 0.42+0.20*ribs+0.25*rim+0.21*crest;
-    if (side < 0.0) { col *= 0.52; }
-    return vec4f(col*(0.49+uniforms.radiance),cover*min(alpha,0.94));
+    // Thickness rises toward a tangential view. Warm light leaks
+    // through the thinner vault between the darker meridional ribs.
+    var path: f32 = 0.126/max(0.139,abs(z));
+    var silk: f32 = 0.51+0.49*cos(3.0*a+0.431*sin(17.0*h-3.0*t));
+    var channel: f32 = exp(-14.11*abs(sin(a)))*radial;
+    var curve: f32 = 0.313+0.079*sin(2.0*a+0.461*cos(t));
+    var torus: f32 = exp(-39.51*square(h-curve));
+    var fire: f32 = 0.511+0.489*cos(11.31*h+4.0*t+0.237*cos(2.0*a));
+    var incidence: f32 = clamp(0.42+0.547*local.y+0.121*local.x,0.0,1.0);
+    var extinction: vec3f = exp(-vec3f(0.79,3.671,7.713)*path);
+    var amberBody: vec3f = vec3f(3.311,1.437,0.097)*extinction;
+    amberBody *= (0.161+1.371*incidence)*(0.741+0.37*silk+0.071*s);
+    amberBody += vec3f(0.713,0.181,0.039)*torus*(0.431+0.57*fire);
+    amberBody *= 1.0-(0.81*channel+0.173*vein)*resolved;
+    col = mix(col,amberBody,0.221*radial+0.661);
+    col += vec3f(1.0,0.34,0.093)*rim*resolved;
+    var cords: f32 = exp(-9.71*abs(sin(0.5*a+0.031*sin(3.0*a))))*resolved;
+    var foldShade: f32 = 0.48+0.521*smoothstep(0.071,0.377,h+0.061*cos(2.0*a));
+    var rimBand: f32 = exp(-213.71*square(h-0.111+0.036*cos(a)));
+    col *= vec3f(1.0,1.0,0.63)*foldShade*(1.0-0.951*cords)*(1.0-0.941*rimBand);
+    col += vec3f(0.621,0.113,0.017)*cords*fire;
+    col += vec3f(0.137,0.711,1.411)*crest*(0.49+0.67*signal);
+    // The lit lower lip frames the darker ring muscle. Narrow vessels
+    // subdivide the translucent tissue between the larger radial canals.
+    var caul: f32 = sin(5.0 * a + 0.91 * sin(1.7 * h + 3.0 * t + az));
+    var tendons: f32 = exp(-7.11 * abs(caul)) * resolved * radial;
+    var foot: f32 = smoothstep(0.077, 0.127, h) * (1.0 - smoothstep(0.291, 0.411, h));
+    var core: f32 = exp(-51.0 * square(h - 0.287 + 0.021 * sin(2.0 * a)));
+    col *= vec3f(1.0, 0.74, 0.34) + vec3f(0.0, 0.26, 0.62) * smoothstep(0.0, 0.42, h);
+    col *= 1.0 - tendons * (0.47 + 0.47 * foot);
+    var muscle: f32 = smoothstep(0.011, 0.099, h) * (1.0 - smoothstep(0.185, 0.345, h));
+    var mahogany: vec3f = vec3f(0.251, 0.037, 0.009) * (0.65 + 0.55 * silk);
+    col = mix(col, col * 0.073 + mahogany, muscle * 0.98);
+    col += vec3f(1.361, 0.47, 0.039) * core * (0.48 + 0.52 * signal) * (1.0 - 0.82 * cords);
+    col += vec3f(0.54, 0.84, 1.05) * smoothstep(0.38, 0.92, h) * (0.14 + 0.62 * s) * (0.35 + 0.65 * rim);
+    var cold: f32 = smoothstep(-0.46, 1.0, local.x + 0.24 * local.y);
+    col = mix(col, col.bgr * vec3f(0.46, 1.55, 1.0), 0.075 * cold * cold);
+    // Caustic rim at grazing incidence. The coronal ring absorbs
+    // short wavelengths before the front wall transmits the arms.
+    var coronet: f32 = muscle*(0.69+0.31*tendons);
+    col *= vec3f(1.0,0.89,0.63)-vec3f(0.27,0.57,0.53)*coronet;
+    col *= 1.0-0.63*cords*foot;
+    col += vec3f(0.61,1.17,1.43)*rim*(0.41+0.43*signal);
+    var glassAlpha: f32 = 0.393 + 0.447 * muscle + 0.18 * ribs + 0.36 * rim + 0.24 * crest;
+    if (side < 0.0) {
+        col *= vec3f(1.24, 0.82, 0.44) * (0.48 + 0.62 * radial);
+        glassAlpha *= 0.82;
+    }
+    return vec4f(col * (0.58 + uniforms.radiance), cover * min(glassAlpha, 0.88));
+}
+
+// Intersect scalloped cross-sections. Weight the dye by optical path
+// through each fold and let the nearest lip reflect the key light.
+fn oralArm(p: vec2f, aa: f32, t: f32) -> vec4f {
+    var row: i32 = i32(floor(p.y / 0.054 + 0.5)) + 3;
+    var nearest: vec4f = vec4f(0.0, 0.0, -5.0, 0.0);
+    var depth: f32 = 0.0;
+    var meanN: vec3f = vec3f(0.0);
+    var heightMix: f32 = 0.0;
+    var layer: f32 = 0.0;
+    var pigment: vec3f = vec3f(0.0);
+    var rim: f32 = 0.0;
+    var meanZ: f32 = 0.0;
+    var col: i32 = i32(floor(p.x * 32.0)) + 32;
+    for (var i: i32 = 0; i < 7; i++) {
+        var mask: u32 = u32(textureLoad(gatherTex, vec2i(i * 64 + col, row), 0).x);
+        for (var j: i32 = 0; j < 21; j++) {
+            if (mask == 0u) { break; }
+            var bit: u32 = mask & (0u - mask);
+            var index: i32 = i32(bitcast<u32>(f32(bit)) >> 23u) - 127;
+            mask = mask & (mask - 1u);
+            var y: i32 = clamp(row + index / 3 - 3, 0, 51);
+            var f: i32 = index % 3;
+            var center: vec4f = textureLoad(foldTex, vec2i(i * 3 + f, y), 0);
+            var delta: vec2f = p - center.xy;
+            var r: f32 = center.w;
+            if (r < 0.0001 || dot(delta, delta) > square(r + aa)) { continue; }
+            var s: f32 = length(delta);
+                    var ang: f32 = atan2(delta.y, delta.x + 0.000001);
+            var ruffle: f32 = 1.0 - 0.24 * smoothstep(0.0, 0.61 * r, s) * (0.5 + 0.5 * cos(5.0 * ang + f32(i + f) * 2.1 + 2.0 * t));
+            var rEff: f32 = r * ruffle;
+            if (s > rEff + aa) { continue; }
+            var cover: f32 = 1.0 - smoothstep(rEff - aa, rEff + aa, s);
+            var halfZ: f32 = sqrt(max(0.0, rEff * rEff - s * s));
+            var z: f32 = center.z + halfZ;
+            depth += 2.49 * cover * halfZ;
+            var k: f32 = exp(6.4 * z) * cover * halfZ;
+            meanN += vec3f(delta, halfZ) * (k / max(0.0001, rEff));
+            heightMix += k;
+            meanZ += z * k;
+            var dye: f32 = f32(i) + 0.73 * f32(f);
+            pigment += vec3f(cos(19.1 * p.y + 2.311 * dye - 3.0 * t), sin(dye + 3.17 * p.y), cos(14.33 * p.y - 5.0 * t + 1.73 * dye)) * k;
+            if (z > nearest.z) {
+                nearest = vec4f(delta, z, rEff);
+                layer = halfZ;
+                rim = cover;
+            }
+        }
+    }
+    if (nearest.w < 0.00001) { return vec4f(0.0); }
+    pigment /= max(heightMix, 0.00001);
+    meanZ /= max(0.00001, heightMix);
+    var normal: vec3f = mix(vec3f(nearest.xy, layer) / nearest.w, meanN / max(0.00001, heightMix), 0.65);
+    normal = normalize(normal + vec3f(0.0, 0.0, 0.0001));
+    var q: vec2f = p * vec2f(26.97, 21.71) + vec2f(meanZ * 6.47, 1.71 * sin(t));
+    var fleck: f32 = noise2(q * 1.79);
+    var cell: f32 = noise2(q + vec2f(fleck * 1.71));
+    var bend: f32 = 0.74 + 0.26 * pigment.x;
+    var front: f32 = clamp(0.58 + 0.42 * dot(normal, vec3f(0.613, -0.591, 0.431)), 0.0, 1.0);
+    var thin: f32 = exp(-2.45 * depth);
+    var lobe: f32 = square(1.0 - normal.z);
+    var flash: f32 = square(square(0.5 + 0.5 * pigment.z));
+    var amberHeart: vec3f = mix(vec3f(0.88, 0.34, 0.075), vec3f(1.38, 0.54, 0.16), thin);
+    var laceEdge: vec3f = mix(vec3f(0.74, 0.86, 1.24), vec3f(1.12, 0.96, 1.32), 0.5 + 0.5 * pigment.y);
+    var heartMask: f32 = smoothstep(0.18, 0.78, normal.z) * (1.0 - 0.55 * thin);
+    var fabric: vec3f = mix(laceEdge, amberHeart, clamp(heartMask * (0.52 + 0.48 * cell), 0.0, 0.88));
+    fabric *= bend * front * (0.58 + 0.36 * cell + 0.24 * fleck);
+    fabric += vec3f(1.43, 1.66, 2.07) * lobe * (0.22 + 0.42 * thin + 0.20 * flash);
+    fabric += vec3f(1.12, 0.48, 0.12) * (1.0 - thin) * (0.18 + 0.44 * front);
+    var facing: f32 = max(0.0, dot(normal, vec3f(-0.431, 0.391, 0.813)));
+    var glint: f32 = square(square(square(facing)));
+    fabric += vec3f(0.68, 0.94, 1.38) * (0.12 + 0.45 * rim) * (0.48 * glint + 0.24 * lobe);
+
+    var fringe: f32 = exp(-4.13 * abs(normal.z - 0.461)) * (0.47 + 0.53*thin);
+    fabric += vec3f(0.681,0.719,0.971)*fringe*(0.519+0.47*fleck);
+    var gossamer: f32 = (1.0 - exp(-4.91 * depth)) * (0.53 + 0.51 * lobe + 0.24 * cell);
+    var alpha: f32 = clamp(gossamer * (0.64 + 0.30 * rim) + 0.24 * lobe * rim, 0.0, 0.78);
+    return vec4f(fabric * (0.77 + 0.81 * uniforms.radiance), alpha);
 }
 
 fn medusa(bg: vec4f, screen: vec2f, center: vec2f, radius: f32, depth: f32, t: f32, tilt: f32, flex: f32, px: f32) -> vec4f {
@@ -193,19 +322,31 @@ fn medusa(bg: vec4f, screen: vec2f, center: vec2f, radius: f32, depth: f32, t: f
     var front: vec4f = vec4f(0.0);
     // Outside the bell, skip both membrane intersections. The lower
     // bound includes the pitch, edge ruffle and hanging cilia.
-    if (p.y> -0.54 && abs(p.x)<1.02+aa) {
+    if (p.y> -0.781 && abs(p.x)<1.02+aa) {
         back = membrane(p,t,-1.0,aa,flex);
         front = membrane(p,t,1.0,aa,flex);
     }
     var color: vec3f = mix(bg.rgb,back.rgb,back.a);
     var mask: f32 = max(front.a,back.a);
+    if (p.y<0.67 && p.y> -0.67 && abs(p.x)<1.1) {
+        var h: f32 = -inclination(t)*(0.73+0.22*flex);
+        var inner: vec2f = vec2f(p.x,p.y/max(0.13,h));
+        var rr: f32 = length(inner);
+        var cover: f32 = (1.0-smoothstep(0.71,0.94,rr))*smoothstep(-0.661,-0.49,p.y);
+        var orbit: f32 = atan2(inner.y,inner.x+0.000001);
+        var aurum: f32 = 0.5+0.5*sin(31.0*orbit+1.17*sin(t+13.0*rr));
+        var rimBand: f32 = exp(-81.0*square(rr-0.69));
+        var lining: vec3f = mix(vec3f(0.083,0.027,0.029),vec3f(0.671,0.267,0.019),0.69*rr);
+        lining += vec3f(1.61,0.39,0.071)*rimBand*aurum;
+        color = mix(color,lining,0.69*cover);
+    }
     var heart: f32 = exp(-3.42*(p.x*p.x+1.94*square(p.y+0.12)));
-    color += vec3f(0.76,0.13,0.039)*heart*(0.42+uniforms.radiance);
+    color += vec3f(0.519,0.131,0.017)*heart*(0.42+uniforms.radiance);
     // The bell encloses a ring of folded, translucent horseshoe organs.
     // Project them in the same pitched plane as the contracting skirt.
-    if (depth<6.0 && abs(p.x)<0.61 && p.y>0.01 && p.y<0.56) {
+    if (depth<6.0 && abs(p.x)<0.61 && p.y> -0.12 && p.y<0.66) {
         var rise: f32 = 0.256+0.05*flex;
-        var pitch: f32 = 0.34+0.077*sin(t);
+        var pitch: f32 = max(0.19,-inclination(t))*0.83;
         var uv: vec2f = vec2f(p.x,(p.y-rise)/pitch);
         var r: f32 = length(uv);
         var scale: f32 = 0.9-0.075*flex;
@@ -224,67 +365,91 @@ fn medusa(bg: vec4f, screen: vec2f, center: vec2f, radius: f32, depth: f32, t: f
             color += visible*hem*(0.3+uniforms.radiance)*(vec3f(0.91,0.35,0.105)+vec3f(0.67,0.92,1.17)*pearls);
         }
     }
-    if (p.y < 0.29 && p.y > -3.5) {
+    if (p.y < 0.731 && p.y > -3.5) {
         var y: f32 = -p.y;
-        var sway: f32 = 0.14*sin(t*2.0-2.3*y)+0.44*(uniforms.tide-0.5)+0.071*cos(3.0*t-4.1*y);
-        var x: f32 = p.x-sway*y;
+        var sway: f32 = 0.104*sin(t*2.0-2.3*y)+0.44*(uniforms.tide-0.5)+0.071*cos(3.0*t-4.1*y);
+        var x: f32 = p.x-sway*max(0.0,y);
         // The stem can only reach as far as its two sine waves plus
         // its glow radius. Reject whole regions before the strand loop.
         var spread: f32 = 0.965-0.52*smoothstep(0.02,1.6,y);
         var envelope: f32 = 0.105+0.143*abs(y)+aa;
-        if (y> -0.181 && abs(x)<=spread+envelope) {
-            var count: i32 = 44;
-            if (depth > 9.0) { count = 14; }
-            var baseAngle: f32 = 0.21*sin(t);
-            for (var i: i32 = 0; i<44; i++) {
-                if (i>=count) { break; }
-                var k: f32 = f32(i);
-                var root: f32 = sin(k*2.39996+baseAngle);
-                var stem: f32 = root*spread;
-                if (abs(x-stem)>envelope) { continue; }
-                var offset: f32 = 0.18*cos(k*2.39996+baseAngle);
-                var age: f32 = y-offset;
-                var seed: f32 = hashCell(vec2f(k,31.0));
-                var reach: f32 = 0.56+2.80*seed;
-                if (age < 0.0 || age>reach) { continue; }
-                var id: f32 = hashCell(vec2f(k,41.0));
-                var phase: f32 = t*3.0+6.2831853*id-(2.3+seed*1.4)*y;
-                var flicker: f32 = t*5.0+6.2*y+19.0*id;
-                stem += sin(phase)*(0.029+0.11*y)+0.033*sin(flicker)*y;
-                var d: f32 = abs(x-stem);
-                if (d>0.075+aa) { continue; }
-                var f: f32 = age/reach;
-                var distal: f32 = 1.0-smoothstep(0.71,1.0,f);
-                var lean: f32 = y*(-0.31*cos(phase)+0.22*cos(flicker)-0.28*cos(t*2.0-2.3*y));
-                var w: f32 = (0.002+0.010*id*id)*(0.21+0.79*distal)*sqrt(1.0+lean*lean);
-                var line: f32 = 1.0-smoothstep(0.0,w+aa,d);
-                var glow: f32 = exp(-92.0*d);
-                var flash: f32 = square(square(0.5+0.5*cos(13.0*y-6.0*t+8.0*seed)));
-                var dots: f32 = square(square(0.5+0.5*sin(85.0*age+18.0*seed)));
-                var opacity: f32 = min(1.0,1.3*w/aa)*distal*smoothstep(0.0,0.08,age);
-                var pigment: vec3f = mix(vec3f(0.073,0.62,0.92),vec3f(1.5,0.24,0.035),smoothstep(0.18,0.43,seed));
-                var impulse: f32 = square(square(square(0.5+0.5*cos(11.0*age-5.0*t+1.23*root))));
-                // Smaller strands twist around the lit axon, crossing it
-                // more tightly at the end. Luminous beads ride the twist.
-                if (depth<6.0 && seed>0.23) {
-                    var helix: f32 = 11.0*y+3.8*sin(y*4.3+phase)+2.0*t+32.0*seed;
-                    var radiusB: f32 = (0.016+0.037*id)*smoothstep(0.0,0.24,age)*distal;
-                    var fibreX: f32 = x-stem-radiusB*sin(helix);
-                    var fibre: f32 = 1.0-smoothstep(0.0,aa+0.0028,abs(fibreX));
-                    var beads: f32 = square(square(square(0.5+0.5*cos(67.0*y+0.66*(helix-2.0*t)+2.0*t))));
-                    var silk: vec3f = mix(pigment,vec3f(0.29,0.92,1.26),0.52+0.39*cos(helix));
-                    color += silk*fibre*opacity*min(1.0,0.005/aa)*(0.19+beads*(0.39+0.96*impulse));
+        if (y> -0.641 && abs(x)<=spread+envelope) {
+            var flags: vec2f = vec2f(16383.0,0.0);
+            if (depth<6.0) {
+                flags = vec2f(4194303.0);
+                if (aa<=0.021) {
+                    var tile: vec2i = vec2i(floor(vec2f(x*32.0,y*50.0)))+vec2i(48,35);
+                    flags = textureLoad(strandTex,tile,0).xy;
                 }
-                // A pulse travels into the loose ends, tinting the filament
-                // in its wake and lighting individual transparent vesicles.
-                var crest: f32 = square(square(impulse));
-                var wake: vec3f = mix(vec3f(0.092,0.88,1.13),vec3f(0.68,0.18,1.22),id);
-                pigment = mix(pigment,wake,smoothstep(0.18,0.91,f)*(0.26+0.49*impulse));
-                var pearl: f32 = exp(-square(d/(aa+0.011+0.009*id)))*dots*crest;
-                color += vec3f(0.37,0.92,1.18)*opacity*(impulse*(0.34*glow+1.8*line*dots)+2.25*pearl)*uniforms.radiance;
-                color += pigment*(line*(0.43+0.85*id+0.61*dots+2.1*flash)+0.34*glow)*opacity*(0.3+uniforms.radiance);
-                mask = max(mask,line*opacity);
             }
+            var baseAngle: f32 = 0.21*sin(t);
+            for (var groupId: i32 = 0; groupId<2; groupId++) {
+                var bits: u32 = u32(flags[groupId]);
+                for (var j: i32 = 0; j<22; j++) {
+                    if (bits==0u) { break; }
+                    var low: u32 = bits&(0u-bits);
+                    var i: i32 = groupId*22+i32(bitcast<u32>(f32(low))>>23u)-127;
+                    bits = bits&(bits-1u);
+                    var k: f32 = f32(i);
+                    var root: f32 = sin(k*2.39996+baseAngle);
+                    var stem: f32 = root*spread;
+                    if (abs(x-stem)>envelope) { continue; }
+                    var tiltY: f32 = inclination(t)*cos(k*2.39996+baseAngle);
+                    var offset: f32 = tiltY*(0.73+0.22*flex)*inverseSqrt(1.0+square(tiltY))-0.031;
+                    var age: f32 = y-offset;
+                    var seed: f32 = hashCell(vec2f(k,31.0));
+                    var reach: f32 = 0.56+2.80*seed;
+                    if (age < 0.0 || age>reach) { continue; }
+                    var id: f32 = hashCell(vec2f(k,41.0));
+                    var phase: f32 = t*3.0+6.2831853*id-(2.3+seed*1.4)*y;
+                    var flicker: f32 = t*5.0+6.2*y+19.0*id;
+                    stem += sin(phase)*(0.029+0.11*y)+0.033*sin(flicker)*y;
+                    var d: f32 = abs(x-stem);
+                    if (d>0.075+aa) { continue; }
+                    var f: f32 = age/reach;
+                    var distal: f32 = 1.0-smoothstep(0.71,1.0,f);
+                    var lean: f32 = y*(-0.31*cos(phase)+0.22*cos(flicker)-0.28*cos(t*2.0-2.3*y));
+                    var w: f32 = (0.00137+0.0051*id*id)*(0.21+0.79*distal)*sqrt(1.0+lean*lean);
+                    var line: f32 = 1.0-smoothstep(0.0,w+aa,d);
+                    var glow: f32 = exp(-92.0*d);
+                    var flash: f32 = square(square(0.5+0.5*cos(13.0*y-6.0*t+8.0*seed)));
+                    var dots: f32 = square(square(0.5+0.5*sin(85.0*age+18.0*seed)));
+                    var opacity: f32 = min(1.0,1.3*w/aa)*distal*smoothstep(0.0,0.08,age);
+                    var pigment: vec3f = mix(vec3f(0.073,0.62,0.92),vec3f(1.5,0.24,0.035),smoothstep(0.18,0.43,seed));
+                    var impulse: f32 = square(square(square(0.5+0.5*cos(11.0*age-5.0*t+1.23*root))));
+                    // Smaller strands twist around the lit axon, crossing it
+                    // more tightly at the end. Luminous beads ride the twist.
+                    if (depth<6.0 && seed>0.23) {
+                        var helix: f32 = 11.0*y+3.8*sin(y*4.3+phase)+2.0*t+32.0*seed;
+                        var radiusB: f32 = (0.016+0.037*id)*smoothstep(0.0,0.24,age)*distal;
+                        var fibreX: f32 = x-stem-radiusB*sin(helix);
+                        var fibre: f32 = 1.0-smoothstep(0.0,aa+0.0028,abs(fibreX));
+                        var beads: f32 = square(square(square(0.5+0.5*cos(67.0*y+0.66*(helix-2.0*t)+2.0*t))));
+                        var silk: vec3f = mix(pigment,vec3f(0.29,0.92,1.26),0.52+0.39*cos(helix));
+                        color += silk*fibre*opacity*min(1.0,0.005/aa)*(0.19+beads*(0.39+0.96*impulse));
+                    }
+                    // A pulse travels into the loose ends, tinting the filament
+                    // in its wake and lighting individual transparent vesicles.
+                    var crest: f32 = square(square(impulse));
+                    var wake: vec3f = mix(vec3f(0.092,0.88,1.13),vec3f(0.68,0.18,1.22),id);
+                    pigment = mix(pigment,wake,smoothstep(0.18,0.91,f)*(0.26+0.49*impulse));
+                    var pearl: f32 = exp(-square(d/(aa+0.011+0.009*id)))*dots*crest;
+                    color += vec3f(0.21,0.671,0.911)*opacity*(impulse*(0.34*glow+1.8*line*dots)+2.25*pearl)*uniforms.radiance;
+                    color += pigment*(line*(0.141+0.191*id+0.167*dots+0.431*flash)+0.053*glow)*opacity*(0.3+uniforms.radiance);
+                    mask = max(mask,line*opacity);
+                }
+            }
+        }
+        if (depth<6.0 && y> -0.143 && y<2.491 && abs(x)<0.971) {
+            var local: vec2f = vec2f(x,y);
+            // A slow swell carries finer crinkles across adjoining lobes.
+            var fold: vec2f = sin(local.yx*33.17+vec2f(t,2.0*t)+1.73*cos(local*42.17));
+            var neck: vec2f = local+fold*0.0091+0.0029*sin(79.3*local+3.71*fold);
+            var flesh: vec4f = oralArm(neck,min(0.022,aa),t);
+            var contain: f32 = smoothstep(-0.143,-0.061,y)*(1.0-smoothstep(2.37,2.491,y));
+            var lace: f32 = flesh.a*contain*(1.0-smoothstep(0.891,0.971,abs(x)));
+            color = mix(color,flesh.rgb,lace);
+            mask = max(mask,lace);
         }
         // Folded translucent oral arms inside the circle of filaments.
         if (y> -0.13 && y<1.701 && abs(x)<0.752) {
@@ -315,6 +480,7 @@ fn medusa(bg: vec4f, screen: vec2f, center: vec2f, radius: f32, depth: f32, t: f
                 fiber *= 0.54+0.12*grooves+0.37*square(cos(g+4.2*u))+0.24*beats;
                 fiber += vec3f(0.06,0.29,0.33)*grooves*beats*lace;
                 var density: f32 = lace*r*0.74*smoothstep(-0.13,0.08,y);
+                if (depth<6.0) { density *= 0.097; }
                 color = mix(color,fiber*(0.55+uniforms.radiance),density);
                 mask = max(mask,density);
             }
@@ -329,6 +495,7 @@ fn medusa(bg: vec4f, screen: vec2f, center: vec2f, radius: f32, depth: f32, t: f
     if (mask > 0.34) { return vec4f(finalColor,depth); }
     return vec4f(finalColor,bg.a);
 }
+
 
 // A banked ray passes above the shoal. Wing chord narrows into the
 // swept tip. The leading edge rises before the rest of the fin.
@@ -466,8 +633,8 @@ fn draw(pixel: vec2f) -> vec4f {
     col = shoal(col,p,cam,t,px);
     var depth: f32 = 5.28-1.28*uniforms.approach;
     var radius: f32 = 1.53*(1.0-0.20*uniforms.pulse)/depth;
-    var center: vec2f = vec2f(0.036*sin(2.0*t),0.109+0.045*sin(t*3.0))-cam/depth;
-    col = medusa(col,p,center,radius,depth,t,0.24+0.17*cos(t)+0.085*sin(t*3.0),uniforms.pulse,px);
+    var center: vec2f = vec2f(0.181+0.053*sin(2.0*t),0.081+0.036*sin(t*3.0))-cam/depth;
+    col = medusa(col,p,center,radius,depth,t,0.781+0.331*cos(t-1.471)+0.091*sin(3.0*t),uniforms.pulse,px);
     return col;
 }
 
