@@ -14,709 +14,651 @@ uniform float lanterns;
 uniform float mist;
 uniform float wind;
 uniform float focus;
+uniform highp sampler2D stemTex;
+uniform highp sampler2D listTex;
+uniform highp sampler2D standTex;
+uniform highp sampler2D stationTex;
+uniform highp sampler2D bedTex;
+uniform highp sampler2D patchTex;
+uniform highp sampler2D mirrorTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 const float PERIOD_Z = 24.0;
-const float BAY_Z = 6.0;
 
 float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
-vec2 turn(vec2 p, float a) { return p * cos(a) + vec2(-p.y, p.x) * sin(a); }
 float wrapMod(float x, float m) { return x - m * floor(x / m); }
 
-float hashCell(vec2 p) {
-    uint h = (uint(int(p.x)) * 1597334677u) ^ (uint(int(p.y)) * 3812015801u);
-    h = (h ^ (h >> 16u)) * 2246822519u;
-    h = (h ^ (h >> 13u)) * 3266489917u;
-    return float(h ^ (h >> 16u)) * 2.32830643654e-10;
+float hash21(vec2 p) {
+    uint h = (uint(int(floor(p.x*71.0+4.0)))*1597334677u) ^ (uint(int(floor(p.y*83.0+3.0)))*3812015801u);
+    h = (h^(h>>16u))*2246822519u;
+    h = (h^(h>>13u))*3266489917u;
+    return float(h^(h>>16u))*2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
+float pathX(float z) {
+    float a = z*(TAU/PERIOD_Z);
+    return 0.807*sin(a+0.21)-0.339*cos(2.0*a+0.32)+0.16*sin(3.0*a-1.13);
+}
+vec3 camera(float t) {
+    float z = fract(time)*PERIOD_Z+1.46*(approach-0.5);
+    float bob = 0.026*sin(4.0*t);
+    return vec3(pathX(z)+0.63*(travel-0.5),1.473+0.37*(altitude-0.5)+bob,z);
+}
+vec3 viewRay(vec2 uv, float t) {
+    vec3 eye = camera(t);
+    vec2 film = (uv-vec2(0.5))*resolution/max(1.0,min(resolution.y,resolution.x*1.24));
+    vec3 aim = vec3(pathX(eye.z+9.46),1.85+0.28*(altitude-0.5),eye.z+9.46);
+    vec3 f = normalize(aim-eye);
+    vec3 r = normalize(cross(vec3(0.0,1.0,0.0),f));
+    return normalize(0.98*f+r*film.x+cross(f,r)*film.y);
+}
+float mappedNoise(vec2 p, float period) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    f = f * f * (vec2(3.0) - 2.0 * f);
-    float a = hashCell(i);
-    float b = hashCell(i + vec2(1.0, 0.0));
-    float c = hashCell(i + vec2(0.0, 1.0));
-    float d = hashCell(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    vec2 u = f*f*(vec2(3.0)-2.0*f);
+    float y0 = wrapMod(i.y,period);
+    float y1 = wrapMod(i.y+1.0,period);
+    return mix(mix(hash21(vec2(i.x,y0)),hash21(vec2(i.x+1.0,y0)),u.x),
+               mix(hash21(vec2(i.x,y1)),hash21(vec2(i.x+1.0,y1)),u.x),u.y);
 }
 
-// Seamless integer-periodic Y noise
-float noise2Z(vec2 p, float repY) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (vec2(3.0) - 2.0 * f);
-    float y0 = wrapMod(i.y, repY);
-    float y1 = wrapMod(i.y + 1.0, repY);
-    float a = hashCell(vec2(i.x, y0));
-    float b = hashCell(vec2(i.x + 1.0, y0));
-    float c = hashCell(vec2(i.x, y1));
-    float d = hashCell(vec2(i.x + 1.0, y1));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+float mineralAt(vec3 p, float cycles) {
+    vec3 v = p*(cycles*64.0/PERIOD_Z);
+    float y = floor(v.y);
+    float f = fract(v.y);
+    vec2 q = vec2(v.x+113.0*y,v.z);
+    return mix(mappedNoise(q,cycles*64.0),mappedNoise(q+vec2(113.0,0.0),cycles*64.0),f*f*(3.0-2.0*f));
 }
 
-// Seamless multi-octave FBM periodic along Y with exact integer repY
-float fbm3Z(vec2 p, float repY) {
-    float v = 0.0;
-    float a = 0.52;
-    vec2 q = p;
-    float r = repY;
-    for (int k = 0; k < 3; k++) {
-        v += a * noise2Z(q, r);
-        q = vec2(q.x * 2.0 + 7.13, q.y * 2.0);
-        r *= 2.0;
-        a *= 0.48;
+// Intersect a tapered circular frustum and close each end with a sphere.
+// Keep the normal in world coordinates for grazing and wet-bark highlights.
+vec4 limbHit(vec3 eye, vec3 ray, vec4 a, vec4 b, float clipDepth, float limit) {
+    vec3 axis = b.xyz-a.xyz;
+    float len = max(0.001,length(axis));
+    axis /= len;
+    vec3 q = eye-a.xyz;
+    float w = dot(axis,ray);
+    float s = dot(axis,q);
+    float slope = (b.w-a.w)/len;
+    vec3 delta = q-axis*s;
+    vec3 v = ray-axis*w;
+    float r = a.w+s*slope;
+    float k = w*slope;
+    float A = dot(v,v)-k*k;
+    float B = dot(v,delta)-k*r;
+    float C = dot(delta,delta)-r*r;
+    float disc = B*B-A*C;
+    float d = limit;
+    vec3 normal = vec3(0.0);
+    if (disc>0.0 && abs(A)>1e-7) {
+        float t = (-B-sqrt(disc))/A;
+        float h = s+t*w;
+        if (h>=0.0 && h<=len && t>clipDepth && t<d) {
+            d = t;
+            normal = (delta+t*v)-axis*(slope*(r+k*t));
+        }
     }
-    return v;
-}
-
-float fbm4(vec2 q) {
-    vec2 p = q;
-    float a = 0.50;
-    float v = 0.0;
-    for (int i = 0; i < 4; i++) {
-        v += a * noise2(p);
-        p = vec2(1.62 * p.x - 1.22 * p.y, 1.22 * p.x + 1.62 * p.y) + vec2(7.13, 4.29);
-        a *= 0.50;
+    float nearT = -dot(q,ray);
+    vec3 da = q+ray*nearT;
+    float da2 = a.w*a.w-dot(da,da);
+    if (da2>0.0) {
+        float t = nearT-sqrt(da2);
+        if (t>clipDepth && t<d) { d = t; normal = q+t*ray; }
     }
-    return v;
+    vec3 db = da-axis*len+ray*(w*len);
+    float db2 = b.w*b.w-dot(db,db);
+    if (db2>0.0) {
+        float t = nearT+w*len-sqrt(db2);
+        if (t>clipDepth && t<d) { d = t; normal = q-axis*len+t*ray; }
+    }
+    return vec4(normal,d);
 }
 
-// Irregular polygonal Kyoto garden flagstones via seamless integer-periodic 2D Voronoi.
-vec3 flagstoneVoronoiZ(vec2 p, float repY) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    float d1 = 8.0;
-    float d2 = 8.0;
-    float id = 0.0;
-    for (int dy = -1; dy <= 1; dy++) {
-        for (int dx = -1; dx <= 1; dx++) {
-            vec2 g = vec2(float(dx), float(dy));
-            vec2 cell = vec2(i.x + g.x, wrapMod(i.y + g.y, repY));
-            vec2 o = vec2(hashCell(cell), hashCell(cell + vec2(19.0, 47.0)));
-            vec2 r = g + 0.14 + 0.72 * o - f;
-            float dd = dot(r, r);
-            if (dd < d1) {
-                d2 = d1;
-                d1 = dd;
-                id = hashCell(cell + vec2(53.0, 11.0));
-            } else if (dd < d2) {
-                d2 = dd;
+vec4 forestTrace(vec3 eye, vec3 ray, float limit, int layer) {
+    // A reflected ray only sees geometry above the water plane.
+    float clipDepth = 0.025;
+    if (layer==1) { clipDepth = -eye.y/max(0.0001,ray.y); }
+    vec2 uv = ray.xy/max(ray.z,0.001)*vec2(0.3125,0.45)+vec2(0.5);
+    ivec2 tile = ivec2(clamp(uv,vec2(0.0),vec2(0.99999))*vec2(72.0,48.0));
+    vec4 closest = vec4(0.0,0.0,0.0,limit);
+    vec4 jump = texelFetch(standTex,tile+ivec2(0,48*layer),0);
+    for (int block = 0; block<2; block++) {
+        uint activeSet = uint(jump[block]);
+        for (int j = 0; j<16; j++) {
+            if (activeSet==0u) { break; }
+            uint lowest = activeSet & (~activeSet+1u);
+            int col = int(floatBitsToUint(float(lowest)) >> 23u)-127;
+            activeSet = activeSet & (activeSet-1u);
+            int groupId = block*16+col;
+            // Include the two rear stands, cell phase and full cane lean.
+            if (float(groupId)-3.58>closest.w*ray.z) { return closest; }
+            vec4 bits = texelFetch(listTex,tile+ivec2((groupId%16)*72,layer*96+48*block),0);
+            uint left = uint(bits.x) | (uint(bits.y)<<16u);
+            uint right = uint(bits.z) | (uint(bits.w)<<16u);
+            for (int i = 0; i<64; i++) {
+                uint mask = left;
+                int offset = 0;
+                if (left==0u) { mask = right; offset = 32; }
+                if (mask==0u) { break; }
+                uint lowBit = mask & (~mask+1u);
+                int index = int(floatBitsToUint(float(lowBit)) >> 23u)-127;
+                if (offset==0) { left = left & (left-1u); }
+                else { right = right & (right-1u); }
+                int id = groupId*64+offset+index;
+                vec4 a = texelFetch(stemTex,ivec2(id,0),0);
+                vec4 b = texelFetch(stemTex,ivec2(id,1),0);
+                vec4 hit = limbHit(eye,ray,a,b,clipDepth,closest.w);
+                if (hit.w<closest.w) { closest = vec4(normalize(hit.xyz+vec3(0.000001))*(float(id)+1.0),hit.w); }
             }
         }
     }
-    float edge = sqrt(d2) - sqrt(d1);
-    return vec3(edge, id, sqrt(d1));
+    return closest;
 }
 
-// Gently curving Kyoto Arashiyama shrine walkway centerline .
-float pathCenterX(float pzLin) {
-    float a = pzLin * (TAU / PERIOD_Z);
-    return 0.68 * sin(a) - 0.24 * cos(2.0 * a + 0.4);
+// The roof, collar, fluted neck and pierced firebox share the same
+// profile in both views. The air behind the openings is empty.
+vec2 toro(vec3 p, float size) {
+    float r = length(p.xz);
+    float box = max(abs(p.x),abs(p.z));
+    float oct = max(box,0.7071*(abs(p.x)+abs(p.z)));
+    float base = max(abs(p.y-0.09)-0.137,box-0.319+0.223*p.y);
+    float skirt = max(abs(p.y-0.236)-0.052,oct-0.185+0.46*(p.y-0.23));
+    float trunk = max(abs(p.y-0.503)-0.239,oct-0.102+0.012*sin(p.y*8.22));
+    float ring = max(abs(p.y-0.72)-0.041,oct-0.147);
+    float seat = max(abs(p.y-0.798)-0.061,oct-0.201-0.97*(p.y-0.798));
+    seat = min(seat,max(abs(p.y-0.879)-0.032,oct-0.274));
+    float chamber = max(box-0.167,abs(p.y-1.073)-0.169);
+    float cutout = max(min(abs(p.x),abs(p.z))-0.092,abs(p.y-1.073)-0.111);
+    chamber = max(chamber,-cutout);
+    float apex = 1.437-0.165*smoothstep(0.02,0.319,oct);
+    float rim = 1.168+0.071*smoothstep(0.244,0.374,oct);
+    float cap = max(oct-0.368,max(rim-p.y,p.y-apex));
+    float knob = length(vec2(r,1.06*(p.y-1.471)))-0.094;
+    float top = max(abs(p.y-1.571)-0.057,r-0.052+0.61*(p.y-1.571));
+    float d = min(min(min(base,skirt),min(trunk,ring)),min(min(seat,chamber),min(cap,min(knob,top))));
+    float flame = length((p-vec3(0.0,1.055,0.0))*vec3(1.04,0.68,1.04))-0.063;
+    if (size>0.717 && flame<d) { return vec2(flame,1.0); }
+    return vec2(d,0.0);
 }
 
-// Embankment ground profile: wet slate walkway, shallow flooded ditch, rough mossy fern bank.
-float groundHeight(vec2 xz, float zScroll) {
-    float pzLin = xz.y + zScroll;
-    float lx = abs(xz.x - pathCenterX(pzLin));
-    float ditch = -0.045 * smoothstep(1.14, 1.30, lx) * (1.0 - smoothstep(1.52, 1.72, lx));
-    float bank = smoothstep(1.58, 3.45, lx) * 1.18 + smoothstep(3.2, 7.6, lx) * 1.15;
-    float bump = (noise2Z(vec2(xz.x * 1.5, pzLin * 1.5), 36.0) - 0.5) * 0.28 * smoothstep(1.52, 2.35, lx);
-    return ditch + bank + bump;
-}
-
-vec3 camera(float t) {
-    float stepBob = 0.022 * sin(4.0 * t);
-    return vec3(0.42 * (travel - 0.5), 1.34 + 0.34 * (altitude - 0.5) + stepBob, 1.8 * (approach - 0.5));
-}
-
-vec3 viewRay(vec2 uv, float t) {
-    vec2 film = (uv - vec2(0.5)) * resolution / min(resolution.y, resolution.x * 1.24);
-    vec2 yz = turn(vec2(film.y, 0.96), -(0.032 - 0.03 * (altitude - 0.5)));
-    vec2 xz = turn(vec2(film.x, yz.y), -0.06 * (travel - 0.5));
-    return normalize(vec3(xz.x, yz.x, xz.y));
-}
-
-// Luminous rainy bamboo forest canopy backdrop with dense lateral foliage wall and bright central mist cleft.
-vec3 evalMonsoonSky(vec3 ray, float t) {
-    float up = sat(ray.y * 0.85 + 0.20);
-    vec3 mistHorizon = vec3(0.22, 0.34, 0.25);
-    vec3 silverZenith = vec3(0.76, 0.88, 0.80);
-    vec3 sky = mix(mistHorizon, silverZenith, pow(up, 0.65));
-    float cleftGlow = exp(-sq((ray.x + 0.02) * 3.4)) * smoothstep(-0.04, 0.42, ray.y);
-    sky += vec3(0.36, 0.44, 0.38) * cleftGlow;
-
-    // Dense arched bamboo foliage and distant misty grove walls closing both lateral flanks down to the banks.
-    if (ray.y > -0.22) {
-        vec2 cuv = ray.xz / max(0.18, max(ray.y, -0.04) + 0.22);
-        float sway = (0.09 + 0.20 * wind) * sin(t + cuv.y * 0.35);
-        float sideSign = (ray.x >= 0.0) ? 1.0 : -1.0;
-        vec2 leafP = vec2(cuv.x * 3.0 + cuv.y * 1.15 * sideSign + sway, cuv.y * 2.1 - cuv.x * 1.75 * sideSign);
-        float c1 = noise2(leafP * 0.85) * 0.65 + noise2(leafP * 1.9 + vec2(3.7, 1.9)) * 0.35;
-        float c2 = noise2(leafP * 5.2 + vec2(c1 * 1.8, -c1 * 1.4));
-        float archGap = smoothstep(0.05, 0.36, abs(ray.x + 0.015) + 0.28 * (c1 - 0.5));
-        float fineLeaf = smoothstep(0.24, 0.70, c2 * 0.65 + c1 * 0.55);
-        float sideWall = smoothstep(0.10, 0.34, abs(ray.x)) * (1.0 - smoothstep(0.02, 0.28, ray.y));
-        float leafDensity = sat(archGap * 0.96 + fineLeaf * 0.58 * smoothstep(0.03, 0.28, abs(ray.x)) + sideWall * 0.92);
-        vec3 leafDark = vec3(0.022, 0.072, 0.024);
-        vec3 leafLit = vec3(0.20, 0.38, 0.14);
-        vec3 leafCanopy = mix(leafDark, leafLit, sat(c2 * 0.62 + 0.38 * (1.0 - archGap)));
-        vec3 mistyUnder = mix(vec3(0.07, 0.14, 0.08), vec3(0.18, 0.28, 0.18), c2);
-        leafCanopy = mix(leafCanopy, mistyUnder, sideWall * 0.55);
-        sky = mix(sky, leafCanopy, leafDensity * 0.96);
+vec4 station(float k, float side) {
+    float id = wrapMod(k,4.0);
+    float seed = hash21(vec2(id+6.0,side));
+    float a = 0.75+0.21*seed;
+    float z = (k+0.921+0.13*seed+0.11*side)*6.0;
+    float offset = 1.69+0.11*seed;
+    float plinth = -0.031;
+    if (fract(k)>0.1) {
+        offset = 1.97+0.18*seed;
+        a = 0.624+0.091*seed;
+        plinth = 0.019;
     }
-    return sky;
+    return vec4(pathX(z)+side*offset,0.081*sin(z*TAU/12.0)+plinth,z,a);
 }
 
-// Warm golden shrine tōrō lantern point lights illuminating flagstones, puddles, bamboo & mossy banks.
-vec3 evalToroLights(vec3 p, vec3 n, float zScroll, float t) {
-    float lBoost = 0.35 + 1.05 * lanterns;
-    float pz = p.z + zScroll;
-    float b0 = floor(pz / BAY_Z);
-    vec3 acc = vec3(0.0);
-    for (int k = -1; k <= 1; k++) {
-        float b = b0 + float(k);
-        float bMod = wrapMod(b, 4.0);
-        for (int s = 0; s < 2; s++) {
-            float side = (s == 0) ? -1.0 : 1.0;
-            float lz = (b + (s == 0 ? 0.58 : 0.94)) * BAY_Z - zScroll;
-            float lpz = lz + zScroll;
-            float lx = pathCenterX(lpz) + side * 1.56;
-            float ly = 1.08;
-            vec3 toL = vec3(lx, ly, lz) - p;
-            float d2 = dot(toL, toL);
-            if (d2 > 42.0) { continue; }
-            vec3 lDir = toL / max(0.05, sqrt(d2));
-            float flicker = 0.92 + 0.08 * sin(3.0 * t + bMod * 2.3 + side * 1.7);
-            float diff = 0.18 + 0.82 * sat(dot(n, lDir));
-            float atten = 1.0 / (0.45 + 0.62 * d2);
-            acc += vec3(2.45, 1.24, 0.34) * lBoost * flicker * diff * atten;
-        }
-    }
-    return acc;
-}
-
-// SDF for one authentic mossy carved-stone Japanese tōrō pagoda shrine lantern centered at (0, 0, 0).
-// Returns vec2(dist, matId): matId 1 = carved mossy granite, 2 = glowing warm amber firebox core.
-vec2 mapToro(vec3 q) {
-    float rXZ = length(q.xz);
-    // Broad weathered square-chamfered pedestal base (kiso): y in [0, 0.28]
-    vec2 baseB = abs(q.xz) - vec2(0.32 - 0.10 * sat(q.y / 0.28));
-    float dBase = max(max(baseB.x, baseB.y), max(-q.y, q.y - 0.28));
-    // Slightly tapered carved pillar shaft (sao): y in [0.24, 0.88]
-    float dShaft = max(rXZ - (0.148 - 0.018 * sin(q.y * 8.0)), max(0.22 - q.y, q.y - 0.88));
-    // Flared hexagonal lotus platform (chūdai): y in [0.84, 1.02]
-    float uPlat = sat((q.y - 0.84) / 0.18);
-    float dPlat = max(rXZ - (0.18 + 0.15 * uPlat), max(0.84 - q.y, q.y - 1.02));
-    // Open stone firebox (hibukuro): y in [1.00, 1.32], carved corner posts framing glowing amber window.
-    vec2 bBox = abs(q.xz) - vec2(0.195);
-    float dBoxOuter = max(max(bBox.x, bBox.y), max(1.00 - q.y, q.y - 1.32));
-    bool inWindow = (q.y > 1.04 && q.y < 1.28) && (min(abs(q.x), abs(q.z)) < 0.11);
-    float dFireboxStone = inWindow ? max(dBoxOuter, 0.11 - min(abs(q.x), abs(q.z))) : dBoxOuter;
-    float dFlame = length((q - vec3(0.0, 1.15, 0.0)) * vec3(1.15, 0.85, 1.15)) - 0.115;
-    // Wide upturned pagoda stone roof (kasa) with flared mossy eaves: y in [1.30, 1.64]
-    float uRoof = sat((q.y - 1.30) / 0.34);
-    float roofR = 0.47 * (1.0 - 0.70 * pow(uRoof, 0.68)) + 0.05 * sq(1.0 - uRoof);
-    float dRoof = max(rXZ - roofR, max(1.30 - q.y, q.y - 1.64));
-    // Lotus-bud stone finial jewel (hōju): y in [1.62, 1.86]
-    float dJewel = length((q - vec3(0.0, 1.73, 0.0)) * vec3(1.1, 0.82, 1.1)) - 0.105;
-
-    float dStone = min(min(dBase, dShaft), min(min(dPlat, dFireboxStone), min(dRoof, dJewel)));
-    if (dFlame < dStone) { return vec2(dFlame, 2.0); }
-    return vec2(dStone, 1.0);
-}
-
-// Trace carved stone toro shrine lanterns flanking the winding flagstone path.
-bool traceToros(vec3 eye, vec3 ray, float tMax, float zScroll, float t, out float outT, out vec3 outN, out vec3 outCol, out bool isFlame) {
-    outT = tMax;
-    outN = vec3(0.0, 1.0, 0.0);
-    outCol = vec3(0.0);
-    isFlame = false;
-    if (ray.z < 0.05) { return false; }
-
-    float pzStart = eye.z + zScroll;
-    float b0 = floor(pzStart / BAY_Z);
-    bool hitAny = false;
-    vec3 bestQ = vec3(0.0);
-    vec3 bestP = vec3(0.0);
-    float bestBMod = 0.0;
-    float bestSide = 1.0;
-
-    for (int k = 0; k < 4; k++) {
-        float b = b0 + float(k);
-        float bMod = wrapMod(b, 4.0);
-        for (int s = 0; s < 2; s++) {
-            float side = (s == 0) ? -1.0 : 1.0;
-            float lz = (b + (s == 0 ? 0.58 : 0.94)) * BAY_Z - zScroll;
-            if (lz < eye.z + 0.35 || lz > eye.z + 22.5) { continue; }
-            float lpz = lz + zScroll;
-            float lx = pathCenterX(lpz) + side * 1.56;
-            float ly = -0.08;
-            vec3 cPos = vec3(lx, ly + 0.92, lz);
-
-            vec3 oc = eye - cPos;
-            float bDot = dot(oc, ray);
-            float cDot = dot(oc, oc) - 1.15;
-            float disc = bDot * bDot - cDot;
-            if (disc < 0.0) { continue; }
-            float sqD = sqrt(disc);
-            float tNear = max(0.18, -bDot - sqD);
-            float tFar = min(outT, -bDot + sqD);
-            if (tNear >= tFar) { continue; }
-
-            float tm = tNear;
-            for (int step = 0; step < 11; step++) {
-                if (tm > tFar) { break; }
-                vec3 p = eye + ray * tm;
-                vec3 q = p - vec3(lx, ly, lz);
-                vec2 res = mapToro(q);
-                if (res.x < 0.008) {
-                    outT = tm;
-                    hitAny = true;
-                    isFlame = (res.y > 1.5);
-                    bestQ = q;
-                    bestP = p;
-                    bestBMod = bMod;
-                    bestSide = side;
+vec4 toroHit(vec3 eye, vec3 ray, float limit, float start) {
+    float d = limit;
+    float face = -1.0;
+    float key = floor(eye.z/6.0)-2.0;
+    float sideHit = 0.0;
+    float keyHit = 0.0;
+    for (int j = 0; j<14; j++) {
+        float k = key+0.5*float(j);
+        if (6.0*k+4.48>eye.z+d*ray.z) { break; }
+        for (int i = 0; i<2; i++) {
+            float side = 2.0*float(i)-1.0;
+            vec4 s = texelFetch(stationTex,ivec2(j,i),0);
+            vec3 rel = eye-s.xyz;
+            float a = max(start,(-0.378*s.w-rel.z)/ray.z);
+            float end = min(d,(0.378*s.w-rel.z)/ray.z);
+            if (end<a) { continue; }
+            vec3 mid = rel+ray*(0.5*(a+end));
+            if (abs(mid.x)>0.378*s.w+0.5*(end-a)*abs(ray.x) || abs(mid.y-0.799*s.w)>0.863*s.w+0.5*(end-a)*abs(ray.y)) { continue; }
+            for (int l = 0; l<45; l++) {
+                if (a>=end) { break; }
+                vec2 h = toro((rel+ray*a)/s.w,s.w);
+                if (h.x<0.001+0.00032*a) {
+                    d = a;
+                    keyHit = k;
+                    sideHit = side;
+                    face = h.y;
                     break;
                 }
-                tm += max(0.020, res.x * 0.88);
+                a += s.w*max(0.001,0.81*h.x);
             }
         }
     }
-    if (hitAny) {
-        if (isFlame) {
-            float lBoost = 0.35 + 1.05 * lanterns;
-            float flick = 0.92 + 0.08 * sin(3.0 * t + bestBMod * 2.3 + bestSide * 1.7);
-            outN = normalize(bestQ - vec3(0.0, 1.15, 0.0));
-            outCol = vec3(4.3, 2.45, 0.72) * lBoost * flick;
-        } else {
-            float e = 0.006;
-            vec3 k1 = vec3(1.0, -1.0, -1.0);
-            vec3 k2 = vec3(-1.0, -1.0, 1.0);
-            vec3 k3 = vec3(-1.0, 1.0, -1.0);
-            vec3 k4 = vec3(1.0, 1.0, 1.0);
-            vec3 n = normalize(
-                k1 * mapToro(bestQ + k1 * e).x + k2 * mapToro(bestQ + k2 * e).x +
-                k3 * mapToro(bestQ + k3 * e).x + k4 * mapToro(bestQ + k4 * e).x
-            );
-            float gran = fbm4(vec2(atan(bestQ.z, bestQ.x) * 4.5, bestQ.y * 9.5) + vec2(bestBMod * 5.0));
-            float pit = noise2(vec2(atan(bestQ.z, bestQ.x) * 18.0, bestQ.y * 28.0));
-            float moss = smoothstep(0.24, 0.72, n.y) * smoothstep(0.22, 0.62, gran) * smoothstep(0.08, 1.35, bestQ.y);
-            vec3 stoneCol = mix(vec3(0.056, 0.062, 0.056), vec3(0.155, 0.165, 0.148), gran) * (0.76 + 0.44 * pit);
-            stoneCol = mix(stoneCol, vec3(0.036, 0.125, 0.024), moss * 0.94);
-            float inBox = 1.0 - smoothstep(0.14, 0.32, length(bestQ - vec3(0.0, 1.15, 0.0)));
-            vec3 lLit = evalToroLights(bestP, n, zScroll, t) * 0.62 + vec3(2.4, 1.25, 0.35) * inBox * (0.35 + 1.05 * lanterns);
-            vec3 skyAmb = vec3(0.32, 0.44, 0.35) * (0.42 + 0.58 * sat(n.y * 0.5 + 0.5));
-            vec3 refl = reflect(ray, n);
-            float wetSpec = pow(sat(refl.y), 14.0) * (0.12 + 0.22 * rain);
-            outN = n;
-            outCol = stoneCol * (skyAmb + lLit) + vec3(0.45, 0.56, 0.50) * wetSpec;
-        }
-    }
-    return hitAny;
+    return vec4(keyHit,sideHit,face,d);
 }
 
-// Trace segmented bamboo culms flanking the winding path.
-bool traceBambooForest(vec3 eye, vec3 ray, float tMax, float zScroll, float t, bool isRefl, out float outT, out vec3 outN, out vec3 outCol) {
-    outT = tMax;
-    outN = vec3(0.0, 0.0, -1.0);
-    outCol = vec3(0.0);
-    if (ray.z < 0.04) { return false; }
-
-    float pzStart = eye.z + zScroll;
-    float rowStep = 2.0;
-    float r0 = floor(pzStart / rowStep);
-    int maxRows = isRefl ? 4 : 10;
-    bool hitAny = false;
-    float wAmp = 0.04 + 0.14 * wind;
-    vec3 bestHp = vec3(0.0);
-    vec3 bestBaseP = vec3(0.0);
-    vec3 bestAxis = vec3(0.0, 1.0, 0.0);
-    float bestH1 = 0.0;
-    float bestH3 = 0.0;
-    float bestFc = 0.0;
-
-    for (int rk = 0; rk < 10; rk++) {
-        if (rk >= maxRows) { break; }
-        float rIdx = r0 + float(rk);
-        float rowZ = (rIdx + 0.5) * rowStep - zScroll;
-        if (rowZ < eye.z - 0.8 || rowZ > eye.z + 20.8) { continue; }
-        float rMod = wrapMod(rIdx, 12.0);
-        float rpz = rowZ + zScroll;
-        float cx = pathCenterX(rpz);
-
-        float approxT = (rowZ - eye.z) / ray.z;
-        if (approxT >= outT) { break; }
-        vec3 approxP = eye + ray * approxT;
-        if (abs(approxP.x - cx) + abs(ray.x) * 0.72 < 1.56) { continue; }
-        float side = (approxP.x - cx < 0.0) ? -1.0 : 1.0;
-
-        int maxCulms = isRefl ? 2 : 3;
-        for (int ci = 0; ci < 3; ci++) {
-            if (ci >= maxCulms) { break; }
-            float fc = float(ci);
-            float h1 = hashCell(vec2(rMod * 7.0 + fc * 3.0, side * 19.0 + 11.0));
-            float h2 = hashCell(vec2(rMod * 11.0 + fc * 5.0, side * 29.0 + 3.0));
-            float h3 = hashCell(vec2(rMod * 13.0 + fc * 9.0, side * 37.0 + 7.0));
-
-            float bx = cx + side * (2.15 + fc * 1.02 + 0.62 * (h1 - 0.5));
-            float bz = rowZ + (h2 - 0.5) * 1.05;
-            if (bz < eye.z - 0.25) { continue; }
-
-            float leanX = (h3 - 0.5) * 0.080 - side * (0.022 + 0.024 * h1) + wAmp * 0.16 * sin(t + rMod * 1.15 + fc * 1.7);
-            float leanZ = (h1 - 0.5) * 0.050;
-            vec3 axis = normalize(vec3(leanX, 1.0, leanZ));
-            vec3 baseP = vec3(bx, 0.0, bz);
-            float rad = 0.052 + 0.038 * h2;
-
-            vec3 oc = eye - baseP;
-            vec3 dPerp = ray - axis * dot(ray, axis);
-            vec3 oPerp = oc - axis * dot(oc, axis);
-            float qa = dot(dPerp, dPerp);
-            if (qa < 1e-6) { continue; }
-            float qb = dot(oPerp, dPerp);
-            float qc = dot(oPerp, oPerp) - rad * rad;
-            float disc = qb * qb - qa * qc;
-            if (disc < 0.0) { continue; }
-            float ht = (-qb - sqrt(disc)) / qa;
-            if (ht <= 0.18 || ht >= outT) { continue; }
-
-            vec3 hp = eye + ray * ht;
-            if (hp.y < -0.1 || hp.y > 11.5) { continue; }
-
-            outT = ht;
-            bestHp = hp;
-            bestBaseP = baseP;
-            bestAxis = axis;
-            bestH1 = h1;
-            bestH3 = h3;
-            bestFc = fc;
-            hitAny = true;
-        }
-    }
-    if (hitAny) {
-        vec3 rel = bestHp - bestBaseP;
-        float hAlong = dot(rel, bestAxis);
-        vec3 n = normalize(rel - bestAxis * hAlong);
-
-        float nodeSpacing = 0.42 + 0.12 * bestH3;
-        float nodePos = fract(hAlong / nodeSpacing + bestH1);
-        float dNode = min(nodePos, 1.0 - nodePos);
-        float ringRidge = exp(-sq(dNode * 28.0));
-        float ringWhite = exp(-sq((dNode - 0.045) * 32.0));
-        float ang = atan(n.z, n.x);
-        float fibers = noise2(vec2(ang * 9.0 + bestH1 * 13.0, hAlong * 1.8));
-        float wetMoss = (1.0 - smoothstep(0.2, 1.9, bestHp.y)) * smoothstep(0.40, 0.78, noise2(vec2(ang * 4.0, hAlong * 3.5)));
-
-        vec3 culmDark = vec3(0.036, 0.090, 0.026);
-        vec3 culmMid = vec3(0.112, 0.215, 0.062);
-        vec3 culmCol = mix(culmDark, culmMid, sat(0.24 + 0.56 * bestH3 + 0.28 * (fibers - 0.5) + 0.22 * nodePos));
-        culmCol = mix(culmCol, vec3(0.022, 0.044, 0.016), ringRidge * 0.74);
-        culmCol = mix(culmCol, vec3(0.28, 0.36, 0.22), ringWhite * 0.55);
-        culmCol = mix(culmCol, vec3(0.044, 0.135, 0.028), wetMoss * 0.72);
-
-        vec3 skyAmb = vec3(0.36, 0.50, 0.39) * (0.40 + 0.60 * sat(n.y * 0.5 + 0.5)) * (0.48 + 0.52 * smoothstep(0.0, 4.2, bestHp.y));
-        vec3 lLit = evalToroLights(bestHp, n, zScroll, t) * 0.82;
-        vec3 refl = reflect(ray, n);
-        float spec = pow(sat(refl.y * 0.8 + 0.2), 14.0) * (0.16 + 0.30 * rain) * (0.45 + 0.55 * smoothstep(0.0, 2.5, bestHp.y));
-        float groveAO = 0.34 + 0.66 * exp(-bestFc * 0.42);
-
-        outN = n;
-        outCol = culmCol * groveAO * (skyAmb + lLit) + vec3(0.56, 0.72, 0.60) * spec * groveAO;
-    }
-    return hitAny;
+float lanternLight(vec4 place, float t) {
+    float f = 0.67+0.49*lanterns;
+    float phase = TAU*place.z/6.0;
+    float warm = smoothstep(0.717,0.757,place.w);
+    return warm*f*(0.879+0.086*sin(7.0*t+phase)+0.035*sin(13.0*t-3.0*phase));
 }
 
-// Trace rain-slicked flagstones, dark flooded reflective ditches & mossy forest banks via heightfield march.
-float traceGround(vec3 eye, vec3 ray, float maxDist, float zScroll) {
-    if (ray.y > 0.16) { return maxDist; }
-    float t = 0.25;
-    float lastT = t;
-    for (int i = 0; i < 20; i++) {
-        if (t > maxDist) { break; }
-        vec3 p = eye + ray * t;
-        float h = groundHeight(p.xz, zScroll);
-        if (p.y <= h) {
-            float lo = lastT;
-            float hi = t;
-            float mid = 0.5 * (lo + hi);
-            vec3 mp = eye + ray * mid;
-            if (mp.y <= groundHeight(mp.xz, zScroll)) { hi = mid; }
+vec3 lantern(vec3 p, vec3 ray, vec4 hit, float t) {
+    vec4 s = station(hit.x,hit.y);
+    vec3 q = (p-s.xyz)/s.w;
+    float hot = lanternLight(s,t);
+    if (hit.z>0.5) { return vec3(0.059,0.039,0.011)+vec3(5.16,2.19,0.47)*hot; }
+    vec2 e = vec2(0.0025,0.0);
+    float h = toro(q,s.w).x;
+    vec3 n = normalize(vec3(toro(q+e.xyy,s.w).x,toro(q+e.yxy,s.w).x,toro(q+e.yyx,s.w).x)-vec3(h)+vec3(0.000001));
+    float lichen = mineralAt(q,3.0);
+    float grit = mineralAt(q,34.0);
+    float dust = mineralAt(q,58.0);
+    float stain = mineralAt(q,9.0);
+    float erosion = 0.42*stain+0.28*lichen+0.39*grit+0.33*dust;
+    float tuft = smoothstep(0.54,0.86,0.31*n.y+0.73*lichen+0.45*grit-0.224);
+    vec3 stone = mix(vec3(0.153,0.147,0.132),vec3(0.133,0.185,0.052),tuft);
+    vec3 surf = normalize(n+vec3(lichen-0.5,grit-0.5,dust-0.5)*0.46);
+    float ao = smoothstep(0.0,0.17,q.y)*(1.0-0.41*exp(-sq((q.y-0.711)*14.7)));
+    vec3 base = stone*erosion*erosion*(0.43+0.63*grit+0.69*dust)*ao;
+    vec3 fill = vec3(0.51,0.566,0.57)+vec3(0.64,0.84,0.93)*sat(dot(surf,normalize(vec3(-hit.y,1.82,0.97))));
+    vec3 toFire = vec3(0.0,1.06,0.0)-q;
+    float light = sat(dot(surf,normalize(toFire)))*hot*exp(-dot(toFire,toFire)*18.7);
+    float shine = pow(sat(dot(reflect(ray,surf),normalize(vec3(0.25,0.62,0.89)))),11.0);
+    return base*fill+vec3(1.07,0.382,0.058)*light*(0.73+0.49*grit)+vec3(0.086,0.117,0.16)*shine;
+}
+
+vec3 stalk(vec3 p, vec4 hit, vec3 ray, float t) {
+    int id = int(round(length(hit.xyz)))-1;
+    vec4 foot = texelFetch(stemTex,ivec2(clamp(id,0,2047),0),0);
+    vec3 n = normalize(hit.xyz);
+    float seed = fract(13.73*foot.w+0.42*foot.x);
+    float course = p.y*(1.89+0.48*seed)+4.93*seed;
+    float y = fract(course)-0.5;
+    // Close the grain around the entire culm, including its reflected side.
+    float az = atan(n.x,-n.z+0.00001)/TAU;
+    float pitch = hit.w/(0.765625*max(0.021,foot.w)*TAU*min(resolution.y,resolution.x*1.24)*max(0.23,-dot(n,ray)));
+    float ridge = smoothstep(0.004,0.018,abs(y+0.015))*(1.0-smoothstep(0.020,0.035,abs(y)));
+    float channel = 1.0-smoothstep(0.0,0.024,abs(y-0.032));
+    float grain = mix(0.5,mappedNoise(vec2(p.y*1.69,az*123.0+seed*36.0),123.0),1.0-smoothstep(0.33,1.43,pitch*123.0));
+    float mold = mappedNoise(vec2(p.y*6.92,az*12.0+seed*27.0),12.0);
+    float drops = mix(0.5,mappedNoise(vec2(p.y*39.83,az*63.0+seed),63.0),1.0-smoothstep(0.36,1.53,pitch*63.0));
+    vec3 skin = mix(vec3(0.074,0.142,0.04),vec3(0.232,0.291,0.125),seed);
+    skin = mix(skin,vec3(0.175,0.181,0.141),smoothstep(0.59,0.85,mold+0.13*drops));
+    float bloom = exp(-max(0.0,y+0.46)*6.7);
+    skin += vec3(0.034,0.048,0.033)*bloom;
+    vec3 seam = mix(skin,vec3(0.231,0.211,0.113),0.71*ridge)*(1.0-0.83*channel);
+    vec3 normal = normalize(n+vec3(grain-0.5,0.024*(drops-0.4),mold-0.5)*0.14+vec3(0.0,0.73*ridge,0.0));
+    vec3 sky = normalize(vec3(0.28*sign(pathX(p.z)-p.x),0.79,0.56));
+    float light = sat(dot(normal,sky));
+    float wet = pow(sat(dot(reflect(ray,normal),normalize(vec3(0.32,0.32,0.83)))),37.0);
+    float occl = smoothstep(0.0,0.81,p.y)*(1.0-smoothstep(2.52,7.3,abs(p.x-pathX(p.z))));
+    float speckle = smoothstep(0.81,0.961,drops);
+    float inset = smoothstep(0.28,0.87,mappedNoise(vec2(p.x*1.93-0.72*p.y,p.z*1.5+0.26*p.y),36.0));
+    vec3 lum = seam*(0.36+0.88*light+0.22*inset)*(0.17+0.91*grain+0.59*drops+0.12*mold)*(0.64+0.36*inset);
+    float rim = pow(1.0-sat(dot(normal,-ray)),5.0);
+    vec3 spec = vec3(0.55,0.75,0.86)*(0.032*rim+0.009*speckle+wet*0.231)*(0.51+rain*0.49);
+    return (lum+spec)*(0.21+occl*0.79);
+}
+
+// Leaf blades grow in opposing fans along a fine drooping rachis.
+// The same ranks of sprays occlude the stems, sky and reflected grove.
+float frond(vec2 uv, float key) {
+    float ax = abs(uv.x);
+    float y = uv.y+0.38*ax*ax+0.074*sin(3.0*uv.x+key);
+    float twig = 1.0-smoothstep(0.005,0.022,abs(y));
+    float width = 0.264*(1.0-0.32*ax);
+    float k = floor((uv.x+0.61*y)*6.7);
+    float w = fract((uv.x+0.61*y)*6.7);
+    float id = hash21(vec2(k,key));
+    float u = abs(y)/(width*(0.55+0.83*id));
+    float f = abs(w-0.5+0.179*sin(3.11*u));
+    float blade = 1.0-smoothstep(0.0,0.081,f-0.30*sat(3.65*u*(1.0-u)));
+    return max(blade*(1.0-smoothstep(0.89,1.01,u)),twig)*(1.0-smoothstep(0.56,0.96,ax));
+}
+vec3 roof(vec3 eye, vec3 ray, float limit, vec3 bg, float t) {
+    vec3 col = vec3(0.0);
+    float through = 1.0;
+    for (int i = 0; i<12; i++) {
+        float row = floor(eye.z*0.5)+float(i);
+        float k = wrapMod(row,12.0);
+        float d = (row*2.0+0.75-eye.z)/ray.z;
+        if (d>=limit || through<0.029) { break; }
+        if (d<0.61 || eye.y+ray.y*d<0.0) { continue; }
+        vec3 p = eye+ray*d;
+        float x = p.x-pathX(p.z);
+        float outer = smoothstep(1.87,4.12,abs(x));
+        float vault = smoothstep(2.44,6.41,p.y+0.30*abs(x));
+        float edge = max(vault,0.87*outer);
+        if (edge<0.13) { continue; }
+        float gust = 0.16*wind*sin(t+0.82*x+2.67*k);
+        vec2 q = vec2(x+gust,p.y+0.47*gust)+vec2(13.5*k,2.65*k);
+        float bough = mappedNoise(q*vec2(0.77,1.17),256.0);
+        float clump = mappedNoise(q*vec2(2.41,1.96),512.0);
+        float mass = bough*0.52+clump*0.48;
+        if (mass+0.25*edge<0.49) { continue; }
+        vec2 u = vec2(q.x+0.23*q.y,q.y-0.21*q.x);
+        float strand = frond((fract(u*vec2(0.47,0.99))-vec2(0.5))*vec2(1.83,1.03),k);
+        float needles = mappedNoise(vec2(q.x*23.74+q.y*13.9,q.y*6.73),1024.0);
+        float fleck = mappedNoise(vec2(q.x*12.37-q.y*10.32,q.y*22.71),2048.0);
+        float bulk = mass*0.53+needles*0.32+fleck*0.15;
+        float a = smoothstep(0.658,0.742,bulk+0.167*edge);
+        a = max(a,strand*0.99)*smoothstep(0.09,0.65,edge)*smoothstep(0.0,0.66,limit-d);
+        a *= smoothstep(0.61,1.34,d)*(1.0-smoothstep(18.3,21.24,d));
+        float silver = smoothstep(0.53,0.92,fleck*0.68+0.51*needles-0.13*clump);
+        float back = sat(1.0-0.15*abs(x))*smoothstep(2.7,7.8,p.y);
+        vec3 green = mix(vec3(0.016,0.038,0.011),vec3(0.142,0.25,0.061),sq(needles)*bough);
+        vec3 leavesLit = green*(0.54+0.94*fleck+2.59*back)+vec3(0.105,0.16,0.18)*silver*silver;
+        leavesLit *= 1.0-0.36*strand;
+        leavesLit += vec3(0.093,0.138,0.128)*smoothstep(5.8,22.0,d);
+        col += leavesLit*a*through;
+        through *= 1.0-a;
+    }
+    return col+bg*through;
+}
+vec3 groveSky(vec3 ray) {
+    float cleft = exp(-sq((ray.x-0.07)*4.5))*smoothstep(0.012,0.51,ray.y);
+    return vec3(0.046,0.073,0.058)+vec3(2.53,3.35,3.44)*cleft;
+}
+vec3 humidAir(vec3 p, vec3 ray, float depth, vec3 col) {
+    float shaft = pow(sat(dot(ray,normalize(vec3(0.08,0.42,1.0)))),14.0);
+    float distanceFade = smoothstep(17.0,25.4,depth);
+    float haze = 1.0-exp(-max(0.0,depth-1.40)*(0.043+0.039*mist));
+    vec3 fog = vec3(0.134,0.171,0.157)+vec3(0.81,0.924,0.961)*shaft;
+    vec3 c = mix(col,fog,haze*haze);
+    if (distanceFade>0.0) {
+        float t = TAU*fract(time);
+        vec3 eye = camera(t);
+        vec3 farColor = groveSky(ray);
+        for (int j = 0; j<4; j++) {
+            float i = float(j);
+            vec3 q = eye+ray*(43.0-i*4.84);
+            float x = q.x-pathX(q.z);
+            float rise = 1.97+abs(x)*0.94+0.23*sin(x*1.58)+0.82*(3.0-i);
+            float tier = mineralAt(q*vec3(0.63,0.61,1.0),1.0);
+            float foliage = mineralAt(q,3.0);
+            float edge = rise+tier*2.43+foliage*1.08;
+            float stand = mappedNoise(vec2(x*2.86+q.y*0.21,q.z),24.0);
+            float seeds = mappedNoise(vec2(x*14.71+q.y*7.23,q.z*6.0),144.0);
+            float mask = smoothstep(-0.97,0.46,edge-q.y);
+            float gap = 1.0-smoothstep(0.46,0.78,stand);
+            vec3 leavesColor = vec3(0.017,0.039,0.011)*(0.48*seeds+0.51*tier+foliage);
+            float distant = mappedNoise(vec2(x*3.9+q.y*0.41,q.y*0.63),64.0);
+            float leaf = mappedNoise(vec2(x*16.3+q.y*2.7,q.y*14.61),128.0);
+            vec3 distanceMist = fog*(0.758-0.103*i)*(0.32+0.26*tier+0.11*seeds+0.52*distant+0.48*leaf);
+            farColor = mix(farColor,distanceMist+leavesColor,mask*(0.71+0.23*gap));
+        }
+        c = mix(c,farColor,distanceFade);
+    }
+    return c;
+}
+vec4 readBed(vec2 p) {
+    vec2 q = vec2(clamp(p.x*53.333333+319.5,0.0,638.999),clamp(wrapMod(p.y/0.025-0.5,960.0),0.0,959.9999));
+    ivec2 i = ivec2(q);
+    ivec2 j = ivec2(i.x,(i.y+1)%960);
+    vec2 f = fract(q);
+    return mix(mix(texelFetch(bedTex,i,0),texelFetch(bedTex,i+ivec2(1,0),0),f.x),
+               mix(texelFetch(bedTex,j,0),texelFetch(bedTex,j+ivec2(1,0),0),f.x),f.y);
+}
+
+float heightAt(vec2 p) {
+    vec2 q = vec2(clamp(p.x*53.333333+319.5,0.0,638.999),clamp(wrapMod(p.y/0.025-0.5,960.0),0.0,959.9999));
+    vec4 c = texelFetch(patchTex,ivec2(q),0);
+    vec2 f = fract(q);
+    return mix(mix(c.x,c.y,f.x),mix(c.z,c.w,f.x),f.y);
+}
+
+float floorDepth(vec3 eye, vec3 ray) {
+    float d = 0.63;
+    float prev = 0.0;
+    for (int i = 0; i<224; i++) {
+        vec3 p = eye+d*ray;
+        if (abs(p.x)>5.95 || p.y>3.78 || d>=26.5) { break; }
+        float delta = p.y-heightAt(p.xz);
+        if (delta<=0.0) {
+            float lo = prev;
+            float hi = d;
+            for (int j = 0; j<6; j++) {
+                float mid = 0.5*(lo+hi);
+                vec3 pt = eye+ray*mid;
+                if (pt.y<heightAt(pt.xz)) { hi = mid; } else { lo = mid; }
+            }
             return hi;
         }
-        lastT = t;
-        t += max(0.09, (p.y - h) * 0.78 + 0.040 * t);
+        prev = d;
+        float clearance = max(0.0,1.75-abs(p.x-pathX(p.z)))/max(0.08,abs(ray.x)+0.56*ray.z);
+        float stride = max(0.0,p.y-0.156)/max(0.022,-ray.y);
+        float grazing = max(0.0,float(i)-93.0);
+        float advance = 0.008+0.0021*d+0.000024*grazing*grazing;
+        d += max(max(advance,0.264*delta),min(clearance,stride));
     }
-    return maxDist;
+    return 27.0;
 }
 
-vec3 shadeGround(vec3 p, vec3 ray, float zScroll, float t) {
-    float pzLin = p.z + zScroll;
-    float cx = pathCenterX(pzLin);
-    float lx = abs(p.x - cx);
-    float e = 0.04;
-    float hL = groundHeight(p.xz - vec2(e, 0.0), zScroll);
-    float hR = groundHeight(p.xz + vec2(e, 0.0), zScroll);
-    float hD = groundHeight(p.xz - vec2(0.0, e), zScroll);
-    float hU = groundHeight(p.xz + vec2(0.0, e), zScroll);
-    vec3 n = normalize(vec3(hL - hR, 2.0 * e, hD - hU));
-
-    // Irregular wet dark slate flagstones (|lx| < 1.12m), mossy stone curb (0.98.1.18m), dark flooded puddle ditch (1.14.1.66m), lush moss & sword ferns (> 1.62m).
-    float onPath = 1.0 - smoothstep(1.00, 1.18, lx);
-    float mossCurb = smoothstep(0.92, 1.06, lx) * (1.0 - smoothstep(1.10, 1.22, lx));
-    float inDitch = smoothstep(1.10, 1.26, lx) * (1.0 - smoothstep(1.54, 1.74, lx));
-
-    // Ground noise and Voronoi strictly integer-periodic mod PERIOD_Z for seamless travel.
-    vec3 vor = (lx < 1.32) ? flagstoneVoronoiZ(vec2((p.x - cx) * 1.5, pzLin * 1.5), 36.0) : vec3(0.5, 0.5, 0.5);
-    float joint = 1.0 - smoothstep(0.022, 0.078, vor.x);
-    float stoneTex = fbm3Z(vec2(p.x * 4.0 + vor.y * 5.0, pzLin * 4.0), 96.0);
-    float mossBank = fbm3Z(vec2(p.x * 2.0, pzLin * 2.0), 48.0);
-    float fernPatch = noise2Z(vec2(p.x * 10.0, pzLin * 10.0), 240.0);
-    float fernBlade = sin((p.x - cx) * 18.0 + sin(pzLin * (11.0 * TAU / PERIOD_Z)) * 2.5) * 0.5 + 0.5;
-    float fernMask = smoothstep(1.56, 2.25, lx) * smoothstep(0.36, 0.78, mossBank) * smoothstep(0.32, 0.80, fernPatch * 0.65 + fernBlade * 0.45);
-
-    // Cool wet dark charcoal-blue Kyoto slate flagstones with lush emerald mossy joints & curbs.
-    vec3 slateCol = mix(vec3(0.044, 0.052, 0.058), vec3(0.118, 0.132, 0.140), sat(0.22 + 0.48 * vor.y + 0.34 * (stoneTex - 0.5)));
-    slateCol = mix(slateCol, vec3(0.022, 0.078, 0.018), sat(joint * 0.82 + mossCurb * 0.90));
-
-    // Damp mossy forest bank with fern fronds, mossy stones, and fallen bamboo needles.
-    vec3 bankCol = mix(vec3(0.032, 0.052, 0.020), vec3(0.084, 0.175, 0.038), sat(mossBank * 0.78 + fernPatch * 0.28));
-    bankCol = mix(bankCol, vec3(0.135, 0.285, 0.058), fernMask * 0.88);
-    float bankStone = smoothstep(0.68, 0.86, noise2Z(vec2(p.x * 3.5, pzLin * 3.5), 84.0)) * smoothstep(1.52, 2.15, lx);
-    bankCol = mix(bankCol, vec3(0.068, 0.074, 0.064), bankStone * 0.52 * (1.0 - fernMask));
-    float leafLitter = smoothstep(0.66, 0.88, noise2Z(vec2(p.x * 12.0, pzLin * 12.0), 288.0));
-    bankCol = mix(bankCol, vec3(0.13, 0.088, 0.036), leafLitter * 0.45 * (1.0 - fernMask) * smoothstep(1.62, 2.35, lx));
-
-    vec3 baseCol = mix(bankCol, slateCol, onPath);
-    baseCol = mix(baseCol, vec3(0.006, 0.011, 0.008), inDitch * 0.94);
-
-    float puddle = sat(inDitch * 0.68 + onPath * (1.0 - mossCurb) * (0.45 + 0.45 * rain) * smoothstep(0.20, 0.72, stoneTex));
-    vec2 rCoord = vec2(p.x * 3.0, pzLin * 3.0);
-    vec2 rCell = vec2(floor(rCoord.x), wrapMod(floor(rCoord.y), 72.0));
-    float rId = hashCell(rCell);
-    vec2 rOff = fract(rCoord) - vec2(0.5);
-    float rDist = length(rOff);
-    float rPhase = fract(time * 2.0 + rId);
-    float dropRing = sin((rDist - rPhase * 0.45) * 42.0) * exp(-abs(rDist - rPhase * 0.45) * 18.0) * (1.0 - rPhase) * rain * puddle;
-
-    vec3 surfN = mix(n, vec3(0.0, 1.0, 0.0), sat(inDitch * 0.94 + onPath * 0.45));
-    vec3 wetN = normalize(surfN + vec3(
-        (stoneTex - 0.5) * mix(0.12, 0.22, inDitch) * (1.0 - puddle * 0.55) + dropRing * 0.12,
-        0.0,
-        (mossBank - 0.5) * mix(0.12, 0.22, inDitch) * (1.0 - puddle * 0.55) + dropRing * 0.12
-    ));
-    vec3 skyAmb = vec3(0.34, 0.46, 0.38) * (0.45 + 0.55 * sat(wetN.y));
-    vec3 lLit = evalToroLights(p, wetN, zScroll, t) * mix(0.82, 0.34, inDitch);
-    vec3 col = baseCol * (skyAmb + lLit);
-
-    if (puddle > 0.05) {
-        vec3 bounce = reflect(ray, wetN);
-        bounce.y = max(0.02, bounce.y);
-        bounce = normalize(bounce);
-        float rT = 16.0;
-        vec3 rCol = evalMonsoonSky(bounce, t) * mix(0.76, 0.22, inDitch);
-        if (p.z < 9.0) {
-            vec3 bN; vec3 bCol; float bT;
-            if (traceBambooForest(p + vec3(0.0, 0.02, 0.0), bounce, rT, zScroll, t, true, bT, bN, bCol)) {
-                rT = bT;
-                rCol = bCol;
-            }
-        }
-        float lSpec = 0.0;
-        float b0 = floor(pzLin / BAY_Z);
-        for (int k = 0; k <= 2; k++) {
-            float b = b0 + float(k);
-            for (int s = 0; s < 2; s++) {
-                float side = (s == 0) ? -1.0 : 1.0;
-                float lz = (b + (s == 0 ? 0.58 : 0.94)) * BAY_Z - zScroll;
-                float lxL = pathCenterX(lz + zScroll) + side * 1.56;
-                vec3 toL = normalize(vec3(lxL, 1.15, lz) - p);
-                lSpec += pow(sat(dot(bounce, toL)), 48.0) * (0.40 + 0.85 * lanterns) / (1.0 + 0.06 * sq(lz - p.z));
-            }
-        }
-        rCol += vec3(2.45, 1.30, 0.36) * lSpec * mix(1.08, 0.42, inDitch);
-        float fres = mix(0.12, mix(0.76, 0.42, inDitch), pow(1.0 - sat(dot(wetN, -ray)), 3.0)) * puddle;
-        col = mix(col, rCol, fres);
-    }
-    return col;
+// Distort the mirror image around local impacts in the gutter and
+// shallow depressions in the stone. The mirror pass uses a virtual eye.
+vec3 reflection(vec2 uv) {
+    vec2 extent = vec2(textureSize(mirrorTex,0));
+    vec2 q = clamp(uv*extent-vec2(0.5),vec2(0.0),extent-vec2(1.001));
+    ivec2 i = ivec2(q);
+    vec2 f = fract(q);
+    return mix(mix(texelFetch(mirrorTex,i,0).rgb,texelFetch(mirrorTex,i+ivec2(1,0),0).rgb,f.x),
+               mix(texelFetch(mirrorTex,i+ivec2(0,1),0).rgb,texelFetch(mirrorTex,i+ivec2(1),0).rgb,f.x),f.y);
 }
 
-// Depth-layered overhead arching bamboo foliage sprays and valley monsoon mist.
-vec3 applyBambooCanopyAndMist(vec3 eye, vec3 ray, vec3 col, float depth, float zScroll, float t) {
-    float wAmp = 0.06 + 0.18 * wind;
+vec2 ripple(vec2 p, float t) {
+    vec2 uv = p*3.0;
+    vec2 cell = floor(uv);
+    vec2 id = vec2(cell.x,wrapMod(cell.y,72.0));
+    float seed = hash21(id);
+    vec2 r = fract(uv)-vec2(0.34)-0.32*vec2(seed,hash21(id+vec2(31.0,4.0)));
+    float h = length(r);
+    float phase = fract(t*3.0/TAU+seed);
+    float wave = h-0.32*phase;
+    float d = sin(wave*71.0)*exp(-sq(wave*12.0))*(1.0-phase);
+    return r/max(0.01,h)*d*smoothstep(0.0,0.11,phase)*(1.0-smoothstep(0.225,0.332,h));
+}
 
-    // Apply valley monsoon mist to distant geometry BEFORE compositing overhead bamboo leaf sprays,
-    // and smoothly dissolve far geometry into the sky/mist backdrop strictly before far bamboo/toro cutoffs.
-    vec3 fogCol = mix(vec3(0.15, 0.25, 0.18), vec3(0.48, 0.64, 0.54), sat(ray.y * 0.65 + 0.35));
-    vec3 outCol = col;
-    if (depth < 35.0) {
-        float d = max(0.0, min(depth, 24.0) - 2.6);
-        float tau = d * (0.032 + 0.044 * mist);
-        float farHorizon = smoothstep(14.5, 20.5, depth);
-        vec3 skyDissolve = mix(fogCol, evalMonsoonSky(ray, t), smoothstep(-0.02, 0.26, ray.y) * 0.65);
-        outCol = mix(col, skyDissolve, sat(max(1.0 - exp(-tau), farHorizon)));
-    } else {
-        // Gentle horizon mist veil on low sky rays while preserving upper arched bamboo canopy foliage.
-        float lowVeil = (1.0 - smoothstep(-0.04, 0.28, ray.y)) * (0.35 + 0.45 * mist);
-        outCol = mix(col, fogCol, sat(lowVeil));
+// Project the pixel onto the sloping pavement. Integrate microstructure
+// into its mean as the sample spans more than a noise cell.
+float gravel(vec3 p, float freq, float span) {
+    float fade = smoothstep(0.34,1.35,span*freq);
+    if (fade>=1.0) { return 0.5; }
+    return mix(mineralAt(p,freq),0.5,fade);
+}
+
+vec3 paving(vec2 uv, vec3 p, vec3 ray, float depth, float t) {
+    float x = abs(p.x-pathX(p.z));
+    vec4 bed = readBed(p.xz);
+    vec2 e = vec2(0.012+0.0011*depth,0.0);
+    vec2 g = vec2(heightAt(p.xz-e)-heightAt(p.xz+e),heightAt(p.xz-e.yx)-heightAt(p.xz+e.yx));
+    vec3 n = normalize(vec3(g.x,2.0*e.x,g.y));
+    float footprint = depth/(0.765625*0.98*min(resolution.y,resolution.x*1.24)*max(0.16,abs(dot(n,ray))));
+    float span = footprint*(64.0/PERIOD_Z);
+    float grit = gravel(p,29.0,span);
+    float mica = gravel(p,46.0,span);
+    float vein = gravel(p,4.0,span);
+    float patchy = gravel(p,1.0,span);
+    float chips = gravel(p,13.0,span);
+    float dirt = 0.51*grit+0.26*mica+0.33*chips+0.38*vein;
+    vec3 stone = mix(vec3(0.079,0.086,0.09),vec3(0.264,0.253,0.231),bed.z);
+    float joint = 1.0-bed.y;
+    float wet = sat(bed.w*0.88+rain*0.32-0.16*chips);
+    float growth = smoothstep(0.616,0.833,0.26*patchy+0.26*vein+0.31*chips+0.16*grit+0.16*joint);
+    vec3 moss = mix(vec3(0.017,0.037,0.006),vec3(0.114,0.197,0.048),dirt*grit);
+    vec3 base = mix(stone,moss,growth);
+    float ao = 0.67+0.33*bed.y;
+    if (x>=1.51 && x<1.70) {
+        base = vec3(0.011,0.018,0.012);
+        wet = 1.0;
+        n = vec3(0.0,1.0,0.0);
+    } else if (x>=1.70) {
+        float dark = smoothstep(0.54,0.78,0.65*bed.y+0.51*patchy);
+        vec3 soil = mix(vec3(0.085,0.058,0.029),vec3(0.14,0.132,0.099),bed.z);
+        base = mix(soil,moss,smoothstep(0.32,0.74,0.63*dirt+0.36*patchy+0.18*n.y-0.35*dark));
+        ao = smoothstep(0.13,0.71,bed.w)*0.64+0.36;
+        wet = 0.08+0.13*dark;
+        float straw = mappedNoise(vec2(p.x*68.31+63.1*p.y-0.126*sin(p.z*TAU),p.z*11.0),264.0);
+        base += vec3(0.206,0.146,0.066)*smoothstep(0.68,0.885,straw)*(1.0-smoothstep(0.008,0.024,footprint));
     }
+    vec3 sky = vec3(0.84,0.97,1.09)*(0.42+0.58*sat(n.y));
+    float aoLamp = 1.0;
+    vec3 light = vec3(0.0);
+    float glint = 0.0;
+    float k = floor(p.z/6.0-0.914);
+    for (int j = -1; j<2; j++) {
+        for (int m = 0; m<2; m++) {
+            vec4 s = station(k+float(j),2.0*float(m)-1.0);
+            vec3 l = s.xyz-p;
+            aoLamp *= 1.0-0.93*exp(-dot(l.xz,l.xz)*8.13);
+            l.y += s.w*1.06;
+            float pathLight = lanternLight(s,t);
+            vec3 bounce = normalize(l);
+            float shine = sat(dot(bounce,reflect(ray,vec3(0.0,1.0,0.0))));
+            glint += pathLight*pow(shine,24.0)*exp(-sq((ray.x-bounce.x)*7.0)-0.11*dot(l,l));
+            light += vec3(0.317,0.146,0.032)*pathLight*sat(dot(n,normalize(l)))*exp(-dot(l,l)*0.71);
+        }
+    }
+    vec3 rgb = base*(sky+light)*aoLamp*ao*sq(0.032+1.28*dirt);
+    if (x>=1.7) {
+        float mud = smoothstep(0.31,0.78,vein*0.54+patchy*0.58);
+        rgb = mix(rgb,vec3(0.093,0.066,0.04)*dirt,0.33*mud);
+    }
+    if (x<1.7) {
+        vec2 rippleN = rain*(1.0-smoothstep(0.012,0.046,footprint))*(ripple(p.xz,t)+0.74*ripple(p.xz+vec2(2.61,0.48),t));
+        float gutter = smoothstep(1.46,1.51,x);
+        vec2 offset = n.xz*0.179+vec2(grit-0.5,mica-0.5)*mix(0.029,0.006,gutter)+rippleN*0.035;
+        vec3 reflected = reflection(uv+offset);
+        float fres = 0.191+0.69*pow(1.0-sat(-dot(n,ray)),3.0);
+        float mask = sat(1.09*wet+0.31*vein)*(1.0-0.86*growth);
+        rgb = mix(rgb,reflected,mask*fres);
+        rgb += vec3(0.774,0.323,0.066)*glint*mask*sat(0.13+0.8*grit+0.54*n.x);
+        rgb += vec3(0.116,0.154,0.16)*length(rippleN)*wet;
+    }
+    return rgb;
+}
 
-    // Pointed slender lanceolate bamboo leaf sprays arching across the upper frame in landscape and portrait.
-    if (ray.z > 0.14 && ray.y > -0.08) {
-        float layerStep = 8.0;
-        float pz0 = eye.z + zScroll;
-        float k0 = floor(pz0 / layerStep);
-        for (int k = 2; k >= 0; k--) {
-            float bIdx = k0 + float(k);
-            float lz = (bIdx + 0.45) * layerStep - zScroll;
-            float lt = (lz - eye.z) / ray.z;
-            if (lt <= 0.7 || lt >= depth || lt > 20.5) { continue; }
-            float nearFade = smoothstep(0.9, 3.2, lt);
-            float farFade = 1.0 - smoothstep(13.5, 19.5, lt);
-            float rangeFade = nearFade * farFade;
-            if (rangeFade <= 0.002) { continue; }
-
-            vec3 lp = eye + ray * lt;
-            float lpz = lz + zScroll;
-            float cx = pathCenterX(lpz);
-            float dx = lp.x - cx;
-            float bMod = wrapMod(bIdx, 3.0);
-            float sideSign = (dx >= 0.0) ? 1.0 : -1.0;
-
-            float archFloor = 2.85 - 0.78 * abs(dx) + 0.36 * sin(bMod * 2.1 + sideSign * 1.2);
-            if (lp.y < archFloor - 0.5) { continue; }
-
-            // Pointed slender drooping bamboo leaf sprays with randomized per-cluster jitter and angle (no rigid grid).
-            float sway = wAmp * sin(t + bMod * 2.094 + lp.y * 0.45);
-            vec2 sp = vec2(dx + sway, lp.y);
-            float warpX = (noise2(sp * 0.72 + vec2(bMod * 5.3, 1.7)) - 0.5) * 0.95;
-            float warpY = (noise2(sp * 0.72 + vec2(9.1, bMod * 3.7)) - 0.5) * 0.75;
-            vec2 wsp = sp + vec2(warpX, warpY);
-
-            // Drooping fan spray coordinate angled naturally downward and inward toward the misty cleft.
-            vec2 g = wsp * vec2(1.85, 2.25);
-            vec2 ci = floor(g);
-            vec2 cf = fract(g) - vec2(0.5);
-            float hA = hashCell(ci + vec2(bMod * 17.0, sideSign * 9.0));
-            float hB = hashCell(ci + vec2(bMod * 31.0 + 7.0, sideSign * 13.0));
-            float hC = hashCell(ci + vec2(bMod * 43.0 + 3.0, sideSign * 21.0));
-
-            vec2 jitter = (vec2(hA, hB) - vec2(0.5)) * 0.36;
-            vec2 lc = cf - jitter;
-            float leafAng = sideSign * (0.45 + 0.75 * hC) + (hA - 0.5) * 0.65;
-            vec2 lr = turn(lc, leafAng);
-            // Slender pointed lanceolate bamboo blade curving gently downward along its tip.
-            float curveY = lr.y + 0.42 * lr.x * lr.x;
-            float bLen = 0.24 + 0.16 * hB;
-            float uB = sat(abs(lr.x) / bLen);
-            float halfW = 0.062 * (1.0 - uB * uB) * smoothstep(0.0, 0.28, 1.0 - uB) * step(abs(lr.x), bLen);
-            float leaf1 = (1.0 - smoothstep(halfW * 0.45, max(0.008, halfW), abs(curveY))) * step(0.008, halfW) * step(0.22, hC);
-
-            // Second offset randomized spray layer only on foreground/mid canopy layers for headroom.
-            float leaf2 = 0.0;
-            if (lt < 11.5) {
-                vec2 g2 = (wsp + vec2(0.37, 0.29)) * vec2(2.15, 2.55);
-                vec2 ci2 = floor(g2);
-                vec2 cf2 = fract(g2) - vec2(0.5);
-                float hA2 = hashCell(ci2 + vec2(bMod * 23.0 + 5.0, sideSign * 17.0));
-                float hB2 = hashCell(ci2 + vec2(bMod * 37.0 + 11.0, sideSign * 29.0));
-                vec2 lr2 = turn(cf2 - (vec2(hA2, hB2) - vec2(0.5)) * 0.34, sideSign * (0.30 + 0.85 * hA2) + (hB2 - 0.5) * 0.70);
-                float bLen2 = 0.22 + 0.15 * hA2;
-                float uB2 = sat(abs(lr2.x) / bLen2);
-                float halfW2 = 0.056 * (1.0 - uB2 * uB2) * smoothstep(0.0, 0.28, 1.0 - uB2) * step(abs(lr2.x), bLen2);
-                leaf2 = (1.0 - smoothstep(halfW2 * 0.45, max(0.008, halfW2), abs(lr2.y + 0.38 * lr2.x * lr2.x))) * step(0.008, halfW2) * step(0.28, hB2) * (1.0 - smoothstep(8.5, 11.5, lt));
-            }
-
-            float macroCluster = noise2(sp * 0.80 + vec2(bMod * 5.3, sideSign * 2.7));
-            float cleftClear = smoothstep(0.32, 1.45, abs(dx) + max(0.0, lp.y - 4.4) * 0.65);
-            float edge = smoothstep(archFloor - 0.35, archFloor + 1.05, lp.y + (macroCluster - 0.5) * 1.45) * cleftClear;
-            float leafMask = max(leaf1, leaf2 * 0.82);
-            float alpha = sat(edge * leafMask * 0.90 * rangeFade);
-            if (alpha > 0.005) {
-                float dMist = 1.0 - exp(-max(0.0, lt - 3.5) * (0.028 + 0.036 * mist));
-                vec3 mistCol = mix(vec3(0.15, 0.25, 0.18), vec3(0.46, 0.62, 0.52), sat(ray.y * 0.65 + 0.35));
-                float veinLit = sat(0.35 * hA + 0.35 * smoothstep(2.0, 6.0, lp.y) + 0.30 * (1.0 - uB));
-                vec3 leafCol = mix(vec3(0.018, 0.088, 0.020), vec3(0.20, 0.42, 0.10), veinLit);
-                if (leaf1 < 0.35) { leafCol *= 0.68; }
-                leafCol = mix(leafCol, mistCol, dMist * 0.72);
-                outCol = mix(outCol, leafCol, alpha);
+// Each crown grows out of the sampled bank. Intersect the arch of the
+// fronds, then cut the radial pinnae back toward each central stem.
+vec4 ferns(vec3 eye, vec3 ray, vec4 bg, float t, int layer, float clipDepth) {
+    // Composite the two closest silhouettes back to front. Faint
+    // tips transmit the depth behind them to the rain and mist.
+    vec4 nearLeaf = vec4(0.0);
+    vec4 farLeaf = vec4(0.0);
+    float firstD = bg.a;
+    float secondD = bg.a;
+    vec2 uv = ray.xy/max(ray.z,0.001)*vec2(0.3125,0.45)+vec2(0.5);
+    ivec2 tile = ivec2(clamp(uv,vec2(0.0),vec2(0.99999))*vec2(72.0,48.0));
+    float A = dot(ray.xz,ray.xz);
+    vec4 jump = texelFetch(standTex,tile+ivec2(0,48*layer),0);
+    for (int block = 0; block<2; block++) {
+        uint activeSet = uint(jump[block]);
+        for (int j = 0; j<16; j++) {
+            if (activeSet==0u) { break; }
+            uint lowest = activeSet & (~activeSet+1u);
+            int groupIndex = int(floatBitsToUint(float(lowest)) >> 23u)-127;
+            activeSet = activeSet & (activeSet-1u);
+            int groupId = block*16+groupIndex;
+            if (float(groupId*2-13)>1.5*secondD*ray.z+0.91) { break; }
+            vec4 bits = texelFetch(listTex,tile+ivec2((groupId%16)*72,layer*96+48*block),0);
+            uint left = uint(bits.x) | (uint(bits.y)<<16u);
+            uint right = uint(bits.z) | (uint(bits.w)<<16u);
+            for (int i = 0; i<64; i++) {
+                uint mask = left;
+                int offset = 0;
+                if (left==0u) { mask = right; offset = 32; }
+                if (mask==0u) { break; }
+                uint lowBit = mask & (~mask+1u);
+                int index = int(floatBitsToUint(float(lowBit)) >> 23u)-127;
+                if (offset==0) { left = left & (left-1u); }
+                else { right = right & (right-1u); }
+                int id = groupId*64+offset+index;
+                vec4 bush = texelFetch(stemTex,ivec2(id,2),0);
+                vec2 root = bush.xz;
+                float radius = bush.w;
+                vec2 q = eye.xz-root;
+                float along = dot(q,ray.xz);
+                float D = along*along-A*(dot(q,q)-radius*radius);
+                if (D<0.0 || along>0.0) { continue; }
+                vec4 seed = texelFetch(stemTex,ivec2(id,3),0);
+                vec2 key = seed.xy;
+                float a = seed.z;
+                float b = seed.w;
+                float h = 0.24+0.28*b;
+                float rootY = bush.y;
+                float inv = radius*radius/h;
+                float B = along+0.5*ray.y*inv;
+                float C = dot(q,q)+(eye.y-rootY-h)*inv;
+                float disc = B*B-A*C;
+                if (disc<0.0) { continue; }
+                for (int side = 0; side<2; side++) {
+                    float d = (-B+(2.0*float(side)-1.0)*sqrt(disc))/max(0.001,A);
+                    if (d>secondD || d<max(0.2,clipDepth)) { continue; }
+                    vec2 leaf = q+ray.xz*d;
+                    float u = length(leaf)/radius;
+                    if (u>1.0) { continue; }
+                    float tilt = 0.082*wind*sin(t+2.9*root.x+3.7*b);
+                    float angle = atan(leaf.y,leaf.x+0.000001)+tilt+1.31*a;
+                    float count = 7.0+floor(5.0*b);
+                    float w = (angle+0.142*u*u*sin(angle*3.0+4.35*a))*count/TAU;
+                    float ribs = hash21(vec2(wrapMod(floor(w),count),key.y+key.x));
+                    u *= 0.91+0.33*ribs;
+                    float az = abs(fract(w)-0.5)*u;
+                    float taper = 4.0*u*(1.0-u);
+                    float blade = 0.184*taper*abs(sin((u*15.0-az*5.2)*3.14159))+0.007;
+                    float opacity = 1.0-smoothstep(blade-0.011,blade+0.012,az);
+                    if (opacity<0.04) { continue; }
+                    float vein = 1.0-smoothstep(0.0,0.014,az);
+                    float shine = sq(sat(0.46+0.61*cos(angle+0.76)*u+0.19*cos(u*71.1)));
+                    float scatter = 0.16+0.43*b+0.35*sq(sin(28.0*az+11.3*u));
+                    vec3 fern = mix(vec3(0.025,0.076,0.008),vec3(0.229,0.383,0.053),scatter);
+                    fern *= (0.17+0.51*taper+0.32*vein)*(0.31+1.06*ribs);
+                    fern += vec3(0.127,0.194,0.21)*shine*scatter*scatter;
+                    float sideLight = sign(root.x-pathX(root.y));
+                    float stationId = floor(root.y/6.0-0.49-0.11*sideLight);
+                    vec4 fixture = station(stationId,sideLight);
+                    vec3 delta = fixture.xyz+vec3(0.0,1.06*fixture.w,0.0)-(eye+ray*d);
+                    float glow = lanternLight(fixture,t)*exp(-2.18*dot(delta,delta));
+                    fern += vec3(0.438,0.252,0.047)*glow*(0.37+0.64*vein+shine);
+                    if (d<firstD) {
+                        secondD = firstD;
+                        farLeaf = nearLeaf;
+                        firstD = d;
+                        nearLeaf = vec4(fern,opacity);
+                    } else {
+                        secondD = d;
+                        farLeaf = vec4(fern,opacity);
+                    }
+                }
             }
         }
     }
-
-    // Warm misty amber halos around visible stone toro fireboxes.
-    if (ray.z > 0.12) {
-        float lBoost = 0.35 + 1.05 * lanterns;
-        float b0 = floor((eye.z + zScroll) / BAY_Z);
-        for (int k = 0; k < 4; k++) {
-            float b = b0 + float(k);
-            float bMod = wrapMod(b, 4.0);
-            for (int s = 0; s < 2; s++) {
-                float side = (s == 0) ? -1.0 : 1.0;
-                float lz = (b + (s == 0 ? 0.58 : 0.94)) * BAY_Z - zScroll;
-                float dz = lz - eye.z;
-                if (dz <= 0.6 || dz > 22.5) { continue; }
-                float lx = pathCenterX(lz + zScroll) + side * 1.56;
-                float ly = 1.08;
-                vec3 toL = vec3(lx, ly, lz) - eye;
-                float lDist = length(toL);
-                if (lDist > depth + 0.45) { continue; }
-                vec3 lDir = toL / max(0.01, lDist);
-                float angDist = length(ray - lDir) * lDist;
-                float vis = smoothstep(lDist - 0.65, lDist + 0.10, depth);
-                float rangeFade = smoothstep(0.8, 2.2, dz) * (1.0 - smoothstep(15.5, 21.5, dz));
-                float flick = 0.92 + 0.08 * sin(3.0 * t + bMod * 2.3 + side * 1.7);
-                float halo = exp(-angDist * 5.8) * 0.52 + exp(-angDist * 1.6) * 0.14;
-                outCol += vec3(2.85, 1.55, 0.46) * lBoost * flick * halo * vis * rangeFade * (0.45 + 0.65 * mist) / (1.0 + 0.015 * lDist * lDist);
-            }
-        }
-    }
-    return outCol;
+    vec3 behind = mix(bg.rgb,farLeaf.rgb,farLeaf.a);
+    float depth = bg.a;
+    if (farLeaf.a>=0.5) { depth = secondD; }
+    if (nearLeaf.a>=0.5) { depth = firstD; }
+    return vec4(mix(behind,nearLeaf.rgb,nearLeaf.a),depth);
 }
 
 vec4 draw(vec2 uv) {
-    float t = TAU * fract(time);
-    float zScroll = fract(time) * PERIOD_Z;
+    float t = TAU*fract(time);
     vec3 eye = camera(t);
-    vec3 ray = viewRay(uv, t);
-
-    float bestT = 36.0;
-    int hitKind = 0;
-    vec3 col = vec3(0.0);
-
-    float gT = traceGround(eye, ray, bestT, zScroll);
-    if (gT < bestT) {
-        bestT = gT;
-        hitKind = 1;
-    }
-
-    float tT; vec3 tN; vec3 tCol; bool isFlame;
-    if (traceToros(eye, ray, bestT, zScroll, t, tT, tN, tCol, isFlame)) {
-        bestT = tT;
-        col = tCol;
-        hitKind = 3;
-    }
-
-    float bT; vec3 bN; vec3 bCol;
-    if (traceBambooForest(eye, ray, bestT, zScroll, t, false, bT, bN, bCol)) {
-        bestT = bT;
-        col = bCol;
-        hitKind = 2;
-    }
-
-    if (hitKind == 1) {
-        col = shadeGround(eye + ray * bestT, ray, zScroll, t);
-    } else if (hitKind == 0) {
-        col = evalMonsoonSky(ray, t);
-    }
-
-    col = applyBambooCanopyAndMist(eye, ray, col, bestT, zScroll, t);
-    return vec4(max(col, vec3(0.0)), bestT);
+    vec3 ray = viewRay(uv,t);
+    float floorT = floorDepth(eye,ray);
+    float clipDepth = 0.027;
+    vec4 lamp = toroHit(eye,ray,floorT,clipDepth);
+    vec4 canes = forestTrace(eye,ray,lamp.w,0);
+    float depth = canes.w;
+    vec3 p = eye+ray*depth;
+    vec3 col = groveSky(ray);
+    if (depth<lamp.w) { col = stalk(p,canes,ray,t); }
+    else if (lamp.z>=0.0) { col = lantern(p,ray,lamp,t); }
+    else if (floorT<26.5) { col = paving(uv,p,ray,depth,t); }
+    vec4 flora = ferns(eye,ray,vec4(col,depth),t,2,clipDepth);
+    depth = flora.a;
+    p = eye+depth*ray;
+    col = flora.rgb;
+    col = humidAir(p,ray,depth,col);
+    col = roof(eye,ray,depth,col,t);
+    return vec4(max(col,vec3(0.0)),depth);
 }
 
 void main() { fragColor = draw(v_texCoord); }
