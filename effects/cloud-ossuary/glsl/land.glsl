@@ -50,7 +50,7 @@ vec2 turn(vec2 p, float a) {
 }
 
 float spine(float z) {
-    return 1.831*sin(0.291*z)+0.093*z+8.691*smoothstep(13.0,29.0,z);
+    return 0.213*z+0.197*sin(0.493*z)+0.276*smoothstep(4.0,8.0,z)+10.63*smoothstep(11.0,26.0,z);
 }
 float scaleAt(float z) {
     return 1.0-0.842*smoothstep(11.0,27.0,z);
@@ -59,44 +59,71 @@ float crest(float z) {
     return 0.251*sin(z*0.631)+0.049*z+1.137*smoothstep(16.0,22.0,z)-1.31*smoothstep(22.0,26.3,z);
 }
 
-// Transverse vertebral saddles support a narrow, eroded ridge.
+// Trabecular cavities deepen toward the outer sockets.
+float marrowPit(vec2 p, float scale) {
+    vec2 q = turn(p, 0.42) * scale;
+    vec2 id = floor(q);
+    float bestD = 1.0;
+    for (int iy = -1; iy <= 1; iy++) {
+        for (int ix = -1; ix <= 1; ix++) {
+            vec2 g = id + vec2(float(ix), float(iy));
+            vec2 o = vec2(hashCell(g + vec2(11.0, 3.0)), hashCell(g + vec2(29.0, 17.0)));
+            vec2 d = (g + vec2(0.18) + 0.64 * o) - q;
+            bestD = min(bestD, dot(d, d));
+        }
+    }
+    return 1.0 - smoothstep(0.02, 0.28, bestD);
+}
+
 float heightAt(vec2 p) {
     float size = scaleAt(p.y);
-    float x = min(2.7,abs(p.x-spine(p.y))/size);
-    float z = (p.y-2.569-0.213*sin((p.y-2.569)*1.153))/1.663;
-    float fold = abs(fract(z+0.5)-0.5);
-    float baseY = crest(p.y)+0.067+0.036*noise2(p*1.11)+0.069*fbm(p*4.71);
-    float inlet = max(0.0,1.0-1.53*fold);
-    float buckle = abs(fract(z+0.5+0.043*sin(4.71*x+0.93*p.y)+0.063*(noise2(2.1*p)-0.5))-0.5);
-    float ridge = 0.209*exp(-71.0*buckle*buckle)+0.161*x*x*smoothstep(0.37,1.56,x)*inlet;
-    ridge -= 0.059*exp(-761.0*sq(buckle-0.173))*(0.31+noise2(3.0*p));
-    float m = smoothstep(0.51,0.763,fbm(p*2.0));
-    ridge += m*(0.039+0.183*noise2(p*3.71))*smoothstep(0.17,1.46,x);
-    float edge = smoothstep(1.491,2.091,x+0.111*noise2(3.13*p)+0.339*fold);
-    vec2 grit = turn(p,0.371)*4.39;
+    float x = min(2.7, abs(p.x - spine(p.y)) / size);
+    float z = (p.y - 2.51 - 0.107 * sin((p.y - 2.51) * 1.138)) / 1.687;
+    float fold = abs(fract(z + 0.5) - 0.5);
+    float macroWear = fbm(p * 1.45);
+    float fineBone = fbm(p * 4.20);
+    float baseY = crest(p.y) + 0.047 + 0.032 * (macroWear - 0.5) + 0.022 * (fineBone - 0.5);
+
+    float inlet = max(0.0, 1.0 - 1.45 * fold);
+    float buckle = abs(fract(z + 0.5 + 0.036 * sin(3.4 * x + 0.72 * p.y) + 0.045 * (noise2(1.8 * p) - 0.5)) - 0.5);
+
+    // Hollow the track between the flared rib roots.
+    float pathDip = -0.027 * (1.0 - smoothstep(0.18, 0.92, x));
+
+    float saddle = 0.247 * exp(-61.07 * buckle * buckle) * (0.193 + 0.807 * smoothstep(0.29, 1.113, x));
+    float ribFlare = 0.119 * sq(smoothstep(0.55, 1.58, x)) * (0.42 + 0.58 * inlet);
+    float ridge = pathDip + saddle + ribFlare;
+
+    // Marrow cavities cut into both edges of the saddle.
+    float flankZone = smoothstep(0.58, 1.38, x) * (1.0 - smoothstep(1.62, 2.02, x));
+    float pitBig = marrowPit(p, 1.85);
+    float pitMid = marrowPit(p + vec2(4.7, -2.3), 3.65);
+    ridge -= (0.071 * pitBig + 0.041 * pitMid) * flankZone * (0.45 + 0.55 * smoothstep(0.32, 0.76, macroWear));
+
+    vec2 grit = turn(p, 0.371) * 6.71;
     vec2 id = floor(grit);
-    vec2 drift = vec2(hashCell(id),hashCell(id+vec2(3.0)))-vec2(0.5);
-    vec2 q = fract(grit)-vec2(0.5)-0.229*drift;
-    float r = 0.117+0.251*hashCell(id+vec2(5.0));
-    float gritH = sqrt(max(0.0,r*r-dot(q,q)))*0.413;
-    vec2 coarse = turn(p,0.917)*1.97;
-    vec2 toothCell = floor(coarse);
-    vec2 gOffset = vec2(hashCell(toothCell+vec2(67.0)),hashCell(toothCell+vec2(43.0)))-vec2(0.5);
-    vec2 lip = fract(coarse)-vec2(0.5)-gOffset*0.247;
-    float w = 0.13+0.223*hashCell(toothCell+vec2(31.0));
-    float tooth = sqrt(max(0.0,w*w-dot(lip,lip)))*(0.33+0.395*hashCell(toothCell));
-    ridge += tooth*smoothstep(0.513,0.813,noise2(p*0.83)+0.083*x);
-    ridge += 0.041*noise2(p*17.41)*noise2(2.9*p);
-    ridge += gritH*smoothstep(0.406,0.712,noise2(p*0.951)+x*0.13);
-    return baseY+ridge*size-edge*2.07-smoothstep(1.86,2.237,x)*8.0-smoothstep(24.11,28.0,p.y)*9.0;
+    vec2 drift = vec2(hashCell(id), hashCell(id + vec2(3.0))) - vec2(0.5);
+    vec2 q = fract(grit) - vec2(0.5) - 0.431 * drift;
+    float r = 0.067 + 0.214 * hashCell(id + vec2(5.0));
+    float pebble = sqrt(max(0.0, r * r - dot(q, q))) * 0.067;
+    float scree = smoothstep(0.637,1.227,x);
+    ridge += pebble * scree * smoothstep(0.271, 0.721, 0.511 * hashCell(id+vec2(13.0)) + 0.389*noise2(p * 1.15) + x * 0.131);
+
+    vec2 ledge = turn(p, -0.31) * 2.217;
+    vec2 key = floor(ledge);
+    vec2 grain = fract(ledge) - vec2(0.5) - 0.367 * (vec2(hashCell(key),hashCell(key+vec2(11.0)))-vec2(0.5));
+    float large = sqrt(max(0.0,sq(0.117+0.201*hashCell(key+vec2(3.1,4.1))) - dot(grain,grain)));
+    ridge += large * 0.193 * scree * smoothstep(0.547,0.803,0.71*macroWear+0.347*hashCell(key+vec2(13.0))+0.167*x);
+    ridge += 0.013 * noise2(p*19.13) * (macroWear+0.217);
+    float edge = smoothstep(1.611, 2.171, x + 0.12 * (macroWear - 0.5) + 0.381 * fold);
+    return baseY + ridge * size - edge * 2.07 - smoothstep(1.86, 2.237, x) * 8.0 - smoothstep(24.11, 28.0, p.y) * 9.0;
 }
 
 vec4 draw(vec2 pixel) {
-    // Follow the meandering spine so lateral samples are concentrated
-    // on the narrow walkable ledge, even where it curves away.
-    float z = (pixel.y-65.0)*0.027;
-    vec2 p = vec2(spine(z)+(pixel.x-160.0)*0.014,z);
-    return vec4(heightAt(p),0.0,0.0,1.0);
+
+    float z = (pixel.y - 65.0) * 0.027;
+    vec2 p = vec2(spine(z) + (pixel.x - 160.0) * 0.014, z);
+    return vec4(heightAt(p), 0.0, 0.0, 1.0);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

@@ -50,25 +50,40 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 
 // The narrow walls between irregular cavities form the trabecular
 // lattice. Keep broad channels, small pits and fine grain separate.
-fn draw(pixel: vec2f) -> vec4f {
-    var uv: vec2f = pixel/640.0;
-    var field: f32 = fbm(uv*8.77);
-    var p: vec2f = uv*11.21+vec2f(field*0.973,0.231*noise2(uv*17.0));
+// A second octave erodes the walls of the larger marrow spaces.
+fn trabecularWebCavity(uv: vec2f, field: f32, grit: f32) -> f32 {
+  var cav: f32 = 0.0;
+  for (var oct: i32 = 0; oct < 2; oct++) {
+    var fOct: f32 = f32(oct);
+    var sc: f32 = mix(11.93, 29.7, fOct);
+    var p: vec2f = uv * sc + vec2f(field * 0.92 + fOct * 5.3, 0.25 * noise2(uv * 17.0));
     var a: f32 = 9.0;
     var b: f32 = 9.0;
     var key: f32 = 0.0;
-    for (var i: i32 = 0; i<9; i++) {
-        var cell: vec2f = floor(p)+vec2f(f32(i%3),f32(i/3))-vec2f(1.0);
-        var q: vec2f = cell-p+vec2f(hashCell(cell),hashCell(cell+vec2f(1.13,4.71)));
-        var r: f32 = dot(q,q);
-        b = min(b,max(a,r));
-        if (r<a) { a = r; key = hashCell(cell+vec2f(17.0,21.0)); }
+    for (var i: i32 = 0; i < 9; i++) {
+      var cell: vec2f = floor(p) + vec2f(f32(i % 3), f32(i / 3)) - vec2f(1.0);
+      var q: vec2f = cell - p + vec2f(hashCell(cell), hashCell(cell + vec2f(1.13, 4.71)));
+      var r: f32 = dot(q, q);
+      b = min(b, max(a, r));
+      if (r < a) {
+        a = r;
+        key = hashCell(cell + vec2f(17.0, 21.0));
+      }
     }
-    var trabecula: f32 = sqrt(b)-sqrt(a);
+    var webWall: f32 = sqrt(b) - sqrt(a);
+    var cMask: f32 = smoothstep(0.097 + 0.051 * grit, 0.413, webWall) * smoothstep(0.371, 0.861, key + 0.307 * field);
+    cav = max(cav, cMask * mix(1.0, 0.68, fOct));
+  }
+  return cav;
+}
+
+fn draw(pixel: vec2f) -> vec4f {
+    var uv: vec2f = pixel/640.0;
+    var field: f32 = fbm(uv*8.77);
     var grit: f32 = noise2(uv*231.0);
-    var cavity: f32 = smoothstep(0.041+0.067*grit,0.369,trabecula)*smoothstep(0.251,0.719,key+0.28*field);
+    var cavity: f32 = trabecularWebCavity(uv,field,grit);
     var mineral: f32 = fbm(uv*49.0+vec2f(field));
-    var relief: f32 = 0.391*field+0.13*grit+0.211*mineral-0.36*cavity;
+    var relief: f32 = 0.391*field+0.091*grit+0.211*mineral-0.371*cavity;
     return vec4f(field,relief,cavity,grit);
 }
 

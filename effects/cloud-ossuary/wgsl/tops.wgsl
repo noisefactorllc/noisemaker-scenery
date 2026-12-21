@@ -65,12 +65,12 @@ fn caps(p: vec2f) -> f32 {
 
 fn draw(pixel: vec2f) -> vec4f {
     var p: vec2f = pixel/512.0;
-    var drift: vec2f = vec2f(cos(uniforms.time*6.28318530718),sin(uniforms.time*6.28318530718));
+    var drift: vec2f = vec2f(cos(fract(uniforms.time)*6.28318530718),sin(fract(uniforms.time)*6.28318530718));
     var f: f32 = fbm(p*7.971);
-    var q: vec2f = p*10.7+vec2f(0.713*f,0.44*f);
+    var q: vec2f = p*9.471+vec2f(0.713*f,0.44*f);
     var large: f32 = caps(q);
     var small: f32 = caps(q*2.796+vec2f(0.33*f)+drift*0.19);
-    var details: f32 = 0.781*caps(q*6.53+drift*0.47)+0.219*noise2(q*16.17);
+    var details: f32 = 0.621*caps(q*6.53+drift*0.47)+0.279*noise2(q*16.17)+0.1*noise2(q*21.1-drift);
     return vec4f(f,large,small,details);
 }
 

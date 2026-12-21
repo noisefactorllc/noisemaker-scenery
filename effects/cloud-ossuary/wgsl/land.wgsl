@@ -49,7 +49,7 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 }
 
 fn spine(z: f32) -> f32 {
-    return 1.831*sin(0.291*z)+0.093*z+8.691*smoothstep(13.0,29.0,z);
+    return 0.213*z+0.197*sin(0.493*z)+0.276*smoothstep(4.0,8.0,z)+10.63*smoothstep(11.0,26.0,z);
 }
 fn scaleAt(z: f32) -> f32 {
     return 1.0-0.842*smoothstep(11.0,27.0,z);
@@ -58,44 +58,71 @@ fn crest(z: f32) -> f32 {
     return 0.251*sin(z*0.631)+0.049*z+1.137*smoothstep(16.0,22.0,z)-1.31*smoothstep(22.0,26.3,z);
 }
 
-// Transverse vertebral saddles support a narrow, eroded ridge.
+// Trabecular cavities deepen toward the outer sockets.
+fn marrowPit(p: vec2f, scale: f32) -> f32 {
+    var q: vec2f = turn(p, 0.42) * scale;
+    var id: vec2f = floor(q);
+    var bestD: f32 = 1.0;
+    for (var iy: i32 = -1; iy <= 1; iy++) {
+        for (var ix: i32 = -1; ix <= 1; ix++) {
+            var g: vec2f = id + vec2f(f32(ix), f32(iy));
+            var o: vec2f = vec2f(hashCell(g + vec2f(11.0, 3.0)), hashCell(g + vec2f(29.0, 17.0)));
+            var d: vec2f = (g + vec2f(0.18) + 0.64 * o) - q;
+            bestD = min(bestD, dot(d, d));
+        }
+    }
+    return 1.0 - smoothstep(0.02, 0.28, bestD);
+}
+
 fn heightAt(p: vec2f) -> f32 {
     var size: f32 = scaleAt(p.y);
-    var x: f32 = min(2.7,abs(p.x-spine(p.y))/size);
-    var z: f32 = (p.y-2.569-0.213*sin((p.y-2.569)*1.153))/1.663;
-    var fold: f32 = abs(fract(z+0.5)-0.5);
-    var baseY: f32 = crest(p.y)+0.067+0.036*noise2(p*1.11)+0.069*fbm(p*4.71);
-    var inlet: f32 = max(0.0,1.0-1.53*fold);
-    var buckle: f32 = abs(fract(z+0.5+0.043*sin(4.71*x+0.93*p.y)+0.063*(noise2(2.1*p)-0.5))-0.5);
-    var ridge: f32 = 0.209*exp(-71.0*buckle*buckle)+0.161*x*x*smoothstep(0.37,1.56,x)*inlet;
-    ridge -= 0.059*exp(-761.0*sq(buckle-0.173))*(0.31+noise2(3.0*p));
-    var m: f32 = smoothstep(0.51,0.763,fbm(p*2.0));
-    ridge += m*(0.039+0.183*noise2(p*3.71))*smoothstep(0.17,1.46,x);
-    var edge: f32 = smoothstep(1.491,2.091,x+0.111*noise2(3.13*p)+0.339*fold);
-    var grit: vec2f = turn(p,0.371)*4.39;
+    var x: f32 = min(2.7, abs(p.x - spine(p.y)) / size);
+    var z: f32 = (p.y - 2.51 - 0.107 * sin((p.y - 2.51) * 1.138)) / 1.687;
+    var fold: f32 = abs(fract(z + 0.5) - 0.5);
+    var macroWear: f32 = fbm(p * 1.45);
+    var fineBone: f32 = fbm(p * 4.20);
+    var baseY: f32 = crest(p.y) + 0.047 + 0.032 * (macroWear - 0.5) + 0.022 * (fineBone - 0.5);
+
+    var inlet: f32 = max(0.0, 1.0 - 1.45 * fold);
+    var buckle: f32 = abs(fract(z + 0.5 + 0.036 * sin(3.4 * x + 0.72 * p.y) + 0.045 * (noise2(1.8 * p) - 0.5)) - 0.5);
+
+    // Hollow the track between the flared rib roots.
+    var pathDip: f32 = -0.027 * (1.0 - smoothstep(0.18, 0.92, x));
+
+    var saddle: f32 = 0.247 * exp(-61.07 * buckle * buckle) * (0.193 + 0.807 * smoothstep(0.29, 1.113, x));
+    var ribFlare: f32 = 0.119 * sq(smoothstep(0.55, 1.58, x)) * (0.42 + 0.58 * inlet);
+    var ridge: f32 = pathDip + saddle + ribFlare;
+
+    // Marrow cavities cut into both edges of the saddle.
+    var flankZone: f32 = smoothstep(0.58, 1.38, x) * (1.0 - smoothstep(1.62, 2.02, x));
+    var pitBig: f32 = marrowPit(p, 1.85);
+    var pitMid: f32 = marrowPit(p + vec2f(4.7, -2.3), 3.65);
+    ridge -= (0.071 * pitBig + 0.041 * pitMid) * flankZone * (0.45 + 0.55 * smoothstep(0.32, 0.76, macroWear));
+
+    var grit: vec2f = turn(p, 0.371) * 6.71;
     var id: vec2f = floor(grit);
-    var drift: vec2f = vec2f(hashCell(id),hashCell(id+vec2f(3.0)))-vec2f(0.5);
-    var q: vec2f = fract(grit)-vec2f(0.5)-0.229*drift;
-    var r: f32 = 0.117+0.251*hashCell(id+vec2f(5.0));
-    var gritH: f32 = sqrt(max(0.0,r*r-dot(q,q)))*0.413;
-    var coarse: vec2f = turn(p,0.917)*1.97;
-    var toothCell: vec2f = floor(coarse);
-    var gOffset: vec2f = vec2f(hashCell(toothCell+vec2f(67.0)),hashCell(toothCell+vec2f(43.0)))-vec2f(0.5);
-    var lip: vec2f = fract(coarse)-vec2f(0.5)-gOffset*0.247;
-    var w: f32 = 0.13+0.223*hashCell(toothCell+vec2f(31.0));
-    var tooth: f32 = sqrt(max(0.0,w*w-dot(lip,lip)))*(0.33+0.395*hashCell(toothCell));
-    ridge += tooth*smoothstep(0.513,0.813,noise2(p*0.83)+0.083*x);
-    ridge += 0.041*noise2(p*17.41)*noise2(2.9*p);
-    ridge += gritH*smoothstep(0.406,0.712,noise2(p*0.951)+x*0.13);
-    return baseY+ridge*size-edge*2.07-smoothstep(1.86,2.237,x)*8.0-smoothstep(24.11,28.0,p.y)*9.0;
+    var drift: vec2f = vec2f(hashCell(id), hashCell(id + vec2f(3.0))) - vec2f(0.5);
+    var q: vec2f = fract(grit) - vec2f(0.5) - 0.431 * drift;
+    var r: f32 = 0.067 + 0.214 * hashCell(id + vec2f(5.0));
+    var pebble: f32 = sqrt(max(0.0, r * r - dot(q, q))) * 0.067;
+    var scree: f32 = smoothstep(0.637,1.227,x);
+    ridge += pebble * scree * smoothstep(0.271, 0.721, 0.511 * hashCell(id+vec2f(13.0)) + 0.389*noise2(p * 1.15) + x * 0.131);
+
+    var ledge: vec2f = turn(p, -0.31) * 2.217;
+    var key: vec2f = floor(ledge);
+    var grain: vec2f = fract(ledge) - vec2f(0.5) - 0.367 * (vec2f(hashCell(key),hashCell(key+vec2f(11.0)))-vec2f(0.5));
+    var large: f32 = sqrt(max(0.0,sq(0.117+0.201*hashCell(key+vec2f(3.1,4.1))) - dot(grain,grain)));
+    ridge += large * 0.193 * scree * smoothstep(0.547,0.803,0.71*macroWear+0.347*hashCell(key+vec2f(13.0))+0.167*x);
+    ridge += 0.013 * noise2(p*19.13) * (macroWear+0.217);
+    var edge: f32 = smoothstep(1.611, 2.171, x + 0.12 * (macroWear - 0.5) + 0.381 * fold);
+    return baseY + ridge * size - edge * 2.07 - smoothstep(1.86, 2.237, x) * 8.0 - smoothstep(24.11, 28.0, p.y) * 9.0;
 }
 
 fn draw(pixel: vec2f) -> vec4f {
-    // Follow the meandering spine so lateral samples are concentrated
-    // on the narrow walkable ledge, even where it curves away.
-    var z: f32 = (pixel.y-65.0)*0.027;
-    var p: vec2f = vec2f(spine(z)+(pixel.x-160.0)*0.014,z);
-    return vec4f(heightAt(p),0.0,0.0,1.0);
+
+    var z: f32 = (pixel.y - 65.0) * 0.027;
+    var p: vec2f = vec2f(spine(z) + (pixel.x - 160.0) * 0.014, z);
+    return vec4f(heightAt(p), 0.0, 0.0, 1.0);
 }
 
 @fragment

@@ -57,7 +57,7 @@ vec2 turn(vec2 p, float a) {
 }
 
 float spine(float z) {
-    return 1.831*sin(0.291*z)+0.093*z+8.691*smoothstep(13.0,29.0,z);
+    return 0.213*z+0.197*sin(0.493*z)+0.276*smoothstep(4.0,8.0,z)+10.63*smoothstep(11.0,26.0,z);
 }
 float scaleAt(float z) {
     return 1.0-0.842*smoothstep(11.0,27.0,z);
@@ -67,16 +67,16 @@ float crest(float z) {
 }
 vec3 camera() {
     float phase = 6.28318530718*fract(time);
-    return vec3(spine(6.3*approach-0.27)+0.113+0.591*(travel-0.5),1.539+0.846*altitude+crest(6.3*approach-0.27),6.3*approach-0.27);
+    return vec3(spine(6.3*approach-0.27)+0.113+0.591*(travel-0.5),1.419+0.699*altitude+crest(6.3*approach-0.27),6.3*approach-0.27);
 
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
     float phase = 6.28318530718*fract(time);
-    film = turn(film,0.053*cos(phase));
-    vec2 yz = turn(vec2(film.y,0.679),0.228+0.021*sin(phase));
-    vec2 xz = turn(vec2(film.x,yz.y),-(0.386*cos(0.291*(6.3*approach+2.97))+0.263));
+    film = turn(film,0.013*cos(phase));
+    vec2 yz = turn(vec2(film.y,0.749),0.211+0.021*sin(phase));
+    vec2 xz = turn(vec2(film.x,yz.y),-(0.029*cos(0.417*(6.3*approach+2.47))+0.417));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -124,8 +124,7 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
                 float t = -rel-sqrt(r);
                 if (t>0.0 && t<best.x) { best = vec3(t,float(i),sqrt(r)); }
             }
-            // Assign shared joints to the next segment's initial sphere,
-            // including the transverse connector back to the first rib.
+            // Assign shared joints to the next segment's initial sphere.
             // Preserve an enlarged cap when the taper had to be limited.
             vec3 tail = eye-endP.xyz;
             float u = dot(tail,ray);
@@ -169,7 +168,7 @@ float terrain(vec3 eye, vec3 ray, float limit) {
         if (separation>0.5) {
             if (d>=limit || d>=38.0) { break; }
             last = d;
-            d += separation/(abs(ray.x)+0.621*abs(ray.z)+0.001+0.889*smoothstep(6.0,13.0,p.z));
+            d += separation/(abs(ray.x)+0.511*abs(ray.z)+0.001+1.291*smoothstep(6.0,13.0,p.z));
             continue;
         }
         float h = p.y-floorAt(p.xz);
@@ -202,37 +201,53 @@ vec3 cancellous(vec3 p, vec3 rawN, vec3 ray, vec2 patchUV, vec3 tangent, float w
     float quality = 1.0-smoothstep(3.0,23.0,distance);
     vec2 slope = vec2(dot(ray,east),dot(ray,north));
     vec2 uv = patchUV;
-    // March into the porous layer at oblique angles so the mouth
-    // of a cavity masks its back wall, even on a moving rib.
+    // The compact crust gives way to a cellular core. Intersect the
+    // visible wall before sampling its normal and aperture to the sky.
+    float view = sat(-dot(ray,n));
+    vec2 delta = slope*(0.049*quality/(0.47+0.53*view));
+    float lumen = mineral(patchUV).z*weathering;
     float recess = 0.0;
-    for (int j = 0; j<5; j++) {
-        float level = float(j)*0.2;
-        vec2 q = patchUV+slope*0.031*level*quality;
-        float weight = smoothstep(level,level+0.15,mineral(q).z*weathering);
-        recess += (1.0-recess)*weight*0.31;
-        uv += slope*(0.0062*quality*weight);
+    if (lumen>0.017 && quality>0.03) {
+        float prev = lumen;
+        for (int j = 1; j<=9; j++) {
+            float level = float(j)*0.111111111;
+            float gap = mineral(patchUV+delta*level).z*weathering-level;
+            if (gap<0.0) {
+                recess = level-0.111111111*(-gap)/max(0.0001,prev-gap);
+                break;
+            }
+            prev = gap;
+            recess = level;
+        }
+        uv = patchUV+delta*recess;
     }
     vec4 base = mineral(uv);
     vec4 micro = mineral(uv*4.0);
     vec4 fibers = mineral(uv*vec2(3.0,0.331));
     float density = sat(weathering*(0.57+base.x));
-    float coarse = base.y+0.36*base.z*(1.0-density);
+    float coarse = base.y+(0.371-0.86*density)*base.z;
     vec4 du = mineral(uv+stepUV);
     vec4 dv = mineral(uv+stepUV.yx);
-    float ex = du.y+0.36*du.z*(1.0-density)-coarse;
-    float ey = dv.y+0.36*dv.z*(1.0-density)-coarse;
+    float ex = du.y+(0.371-0.86*density)*du.z-coarse;
+    float ey = dv.y+(0.371-0.86*density)*dv.z-coarse;
     float fissure = smoothstep(0.62,0.81,micro.z+0.23*base.z);
     float knot = smoothstep(0.39,0.81,fibers.x+base.y*0.31);
-    float rough = sat(0.217+0.283*base.x+0.173*micro.a+0.213*weathering+0.19*recess);
-    n = normalize(n-(east*ex+north*ey)*(0.35+1.61*quality)+north*(micro.w-0.5)*0.32*quality+east*(fibers.y-0.449)*0.731*quality);
-    float wear = sat(-0.129+0.911*base.x+0.34*micro.y+0.32*knot);
-    vec3 ivory = mix(vec3(0.176,0.137,0.091),vec3(0.963,0.872,0.751),wear);
-    float ambient = sat(0.417+0.479*n.y);
+    float rough = sat(0.19+0.273*base.x+0.173*micro.a+0.213*weathering+0.19*recess);
+    n = normalize(n-(east*ex+north*ey)*(0.471+1.61*quality)+north*(micro.w-0.5)*0.173*quality+east*(fibers.y-0.449)*0.351*quality);
+    float wear = sat(0.013+0.873*base.x+0.34*micro.y+0.32*knot);
+    vec3 ivory = mix(vec3(0.246,0.19,0.151),vec3(0.957,0.897,0.803),wear);
+    float ambient = sat(0.517+0.431*n.y);
     float direct = sat(dot(n,sun()))*lit;
     float rim = pow(sat(1.0-dot(n,-ray)),4.0);
-    float occl = 1.0-sat(0.619*recess+0.636*base.z*density+0.527*fissure*density*quality);
-    vec3 diffuse = vec3(0.244,0.235,0.261)*(0.519+2.449*ambient)+vec3(0.171,0.086,0.037)*sat(-n.y);
-    diffuse += vec3(5.19,3.657,2.139)*direct;
+    float occl = 1.0-sat(0.543*recess+0.351*lumen+0.193*fissure*density*quality);
+    vec2 lateralSun = vec2(dot(east,sun()),dot(north,sun()));
+    float roof = mineral(uv+lateralSun*0.017).z*weathering;
+    float recessShadow = smoothstep(0.031,0.471,recess-roof);
+    direct *= 1.0-0.93*recessShadow;
+    float up = sat(0.311-0.547*n.y);
+    vec3 diffuse = vec3(0.447,0.451,0.486)*(0.219+1.087*ambient);
+    diffuse += vec3(0.899,0.471,0.203)*up*(0.721+0.417*veil)*sat(1.0-0.37*recess);
+    diffuse += vec3(4.59,3.17,1.91)*direct;
     // Mineral gloss follows the individual lamellae. Broad porous patches
     // scatter their glint across a wider angle than polished ivory.
     float alpha = max(0.084,rough*rough);
@@ -246,9 +261,10 @@ vec3 cancellous(vec3 p, vec3 rawN, vec3 ray, vec2 patchUV, vec3 tangent, float w
     float d = sq(alpha)/max(0.00001,3.14159265*sq(1.0+sq(nh)*(sq(alpha)-1.0)));
     float fresnel = 0.038+0.962*pow(1.0-sat(dot(sun(),halfDir)),5.0);
     float glaze = nl*d*0.5*fresnel/max(0.005,vm+lm);
-    vec3 backlit = vec3(1.0,0.673,0.418)*(0.694*rim+3.31*glaze)*lit;
+    vec3 backlit = vec3(1.0,0.673,0.418)*(0.613*rim*(0.19+0.81*lit)+3.31*glaze*lit);
     float contact = mix(0.867,1.0,smoothstep(0.07,1.11,p.y-crest(p.z)));
-    return (ivory*diffuse*mix(0.673,1.431,micro.w)+backlit)*(0.071+0.929*occl)*contact;
+    vec3 poreTint = mix(vec3(1.0),vec3(1.29,0.839,0.533),sat(1.1*recess));
+    return (poreTint*ivory*diffuse*mix(0.793,1.253,micro.w)+backlit)*(0.227+0.773*occl)*contact;
 }
 
 vec3 objectLight(vec3 p, vec3 ray, vec3 hit, float lit) {
@@ -266,24 +282,26 @@ vec3 objectLight(vec3 p, vec3 ray, vec3 hit, float lit) {
     vec2 circle = vec2(-dot(n,field),dot(n,lateral));
     float phi = atan(circle.y,circle.x+0.00001)*0.3183098862;
     float s = key.z+f+dot(n,basis.xyz)*0.219;
-    vec2 uv = vec2(phi+0.21*key.y,s*0.51+key.y*3.611);
-    uv += vec2(0.13,-0.061)*mineral(uv).x;
+    vec2 uv = vec2(phi+0.21*key.y,s*0.769+key.y*3.611);
+    uv += vec2(0.047,-0.037)*mineral(uv).x;
     vec3 tangent = cross(basis.xyz,n)+0.00001*lateral;
-    float damage = 0.089+0.927*(1.0-smoothstep(0.0,1.63,s));
-    damage += 0.47*smoothstep(0.53,0.78,mineral(uv).x);
+    float damage = 0.063+0.811*(1.0-smoothstep(0.0,2.491,s));
+    damage += 0.191*smoothstep(0.53,0.78,mineral(uv).x);
     if (key.w>0.5) {
-        damage = 0.117+0.111*key.y;
+        damage = 0.197+0.311*key.y;
         uv = vec2(p.z+0.319*p.y,p.x+0.547*p.y)*0.491;
     }
     damage = min(1.0,damage);
-    float foot = 0.46+0.54*smoothstep(-0.12,0.39,p.y-floorAt(p.xz+n.xz*0.13));
+    float foot = 0.717+0.283*smoothstep(-0.17,0.203,p.y-floorAt(p.xz+n.xz*0.13));
     return foot*cancellous(p,n,ray,uv,tangent,damage,hit.x,lit);
 }
 
 vec3 ground(vec3 p, vec3 ray, float d, float lit) {
-    vec2 e = vec2(0.015+min(0.037,d*0.002),0.0);
+    vec2 e = vec2(0.021+min(0.073,d*0.0043),0.0);
     vec3 n = normalize(vec3(floorAt(p.xz-e)-floorAt(p.xz+e),2.0*e.x,floorAt(p.xz-e.yx)-floorAt(p.xz+e.yx)));
-    float dirt = 1.0-smoothstep(0.671,1.37,abs(p.x-spine(p.z)));
+    float center = (p.x-spine(p.z))/scaleAt(p.z);
+    float drift = 0.079*sin(1.97*p.z)+0.129*(mineral(p.xz*0.267).x-0.47);
+    float dirt = 1.0-smoothstep(0.389,1.011,abs(center+drift));
     // Local horizons also shade the recesses between transverse ridges.
     float horizon = 0.0;
     for (int j = 0; j<5; j++) {
@@ -291,14 +309,20 @@ vec3 ground(vec3 p, vec3 ray, float d, float lit) {
         vec3 testP = p+stepSize*sun();
         horizon = max(horizon,(floorAt(testP.xz)-testP.y-0.007)/stepSize);
     }
-    float visible = 1.0-smoothstep(0.009,0.137,horizon);
+    float visible = 1.0-smoothstep(0.021,0.191,horizon);
     vec2 q = vec2(p.x-0.29*spine(p.z),p.z+0.18*p.y);
-    vec3 bone = cancellous(p,n,ray,q*0.57,vec3(n.y,-n.x,0.0),0.09+0.336*(1.0-dirt),d,lit*visible);
+    vec3 bone = cancellous(p,n,ray,q*0.79,vec3(n.y,-n.x,0.0),0.029+0.271*(1.0-dirt),d,lit*visible);
     float pebbles = mineral(p.xz*0.941).y;
     vec2 off = vec2(0.21,0.0);
     float bowl = floorAt(p.xz+off)+floorAt(p.xz-off)+floorAt(p.xz+off.yx)+floorAt(p.xz-off.yx)-4.0*p.y;
     float cavities = smoothstep(0.0,0.391,bowl);
-    return (1.0-0.547*cavities)*mix(bone,bone*vec3(0.99,0.894,0.79)*(0.721+pebbles),dirt);
+    vec4 gravel = mineral(q*2.317);
+    float driftSand = mineral(q*0.381+vec2(gravel.x*0.013)).x;
+    vec3 pigment = mix(vec3(0.291,0.19,0.103),vec3(0.549,0.387,0.273),sat(pebbles+0.31*gravel.a));
+    vec3 warmSun = vec3(3.83,2.37,1.39)*lit*visible*sat(dot(n,sun()));
+    vec3 gravelLight = vec3(0.363,0.343,0.349)*(0.69+0.431*n.y)+warmSun;
+    vec3 track = pigment*gravelLight*(0.379+0.871*gravel.a+0.317*driftSand);
+    return (1.0-0.571*cavities*(1.0-0.769*dirt))*mix(bone,track,dirt*0.763);
 }
 
 vec4 background(vec2 uv) {
@@ -333,7 +357,7 @@ vec4 draw(vec2 uv) {
     }
     float air = 1.0-exp(-0.013*depth*(0.48+veil));
     float edge = max(smoothstep(23.0,32.0,depth),1.0-smoothstep(-4.21,-1.01,p.y));
-    vec3 mist = vec3(0.639,0.394,0.243)*(0.471+0.611*exp(-4.17*glare));
+    vec3 mist = vec3(0.621,0.479,0.411)*(0.471+0.611*exp(-4.17*glare));
     color = mix(color,mist,air);
     return vec4(mix(color,bg,edge),depth);
 }

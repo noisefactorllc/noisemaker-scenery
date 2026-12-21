@@ -158,10 +158,10 @@
     },
     "_bank": {
       "width": {
-        "scale": 0.541
+        "scale": 0.5625
       },
       "height": {
-        "scale": 0.541
+        "scale": 0.5625
       },
       "format": "rgba16f"
     }

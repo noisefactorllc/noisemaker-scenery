@@ -51,25 +51,40 @@ vec2 turn(vec2 p, float a) {
 
 // The narrow walls between irregular cavities form the trabecular
 // lattice. Keep broad channels, small pits and fine grain separate.
-vec4 draw(vec2 pixel) {
-    vec2 uv = pixel/640.0;
-    float field = fbm(uv*8.77);
-    vec2 p = uv*11.21+vec2(field*0.973,0.231*noise2(uv*17.0));
+// A second octave erodes the walls of the larger marrow spaces.
+float trabecularWebCavity(vec2 uv, float field, float grit) {
+  float cav = 0.0;
+  for (int oct = 0; oct < 2; oct++) {
+    float fOct = float(oct);
+    float sc = mix(11.93, 29.7, fOct);
+    vec2 p = uv * sc + vec2(field * 0.92 + fOct * 5.3, 0.25 * noise2(uv * 17.0));
     float a = 9.0;
     float b = 9.0;
     float key = 0.0;
-    for (int i = 0; i<9; i++) {
-        vec2 cell = floor(p)+vec2(float(i%3),float(i/3))-vec2(1.0);
-        vec2 q = cell-p+vec2(hashCell(cell),hashCell(cell+vec2(1.13,4.71)));
-        float r = dot(q,q);
-        b = min(b,max(a,r));
-        if (r<a) { a = r; key = hashCell(cell+vec2(17.0,21.0)); }
+    for (int i = 0; i < 9; i++) {
+      vec2 cell = floor(p) + vec2(float(i % 3), float(i / 3)) - vec2(1.0);
+      vec2 q = cell - p + vec2(hashCell(cell), hashCell(cell + vec2(1.13, 4.71)));
+      float r = dot(q, q);
+      b = min(b, max(a, r));
+      if (r < a) {
+        a = r;
+        key = hashCell(cell + vec2(17.0, 21.0));
+      }
     }
-    float trabecula = sqrt(b)-sqrt(a);
+    float webWall = sqrt(b) - sqrt(a);
+    float cMask = smoothstep(0.097 + 0.051 * grit, 0.413, webWall) * smoothstep(0.371, 0.861, key + 0.307 * field);
+    cav = max(cav, cMask * mix(1.0, 0.68, fOct));
+  }
+  return cav;
+}
+
+vec4 draw(vec2 pixel) {
+    vec2 uv = pixel/640.0;
+    float field = fbm(uv*8.77);
     float grit = noise2(uv*231.0);
-    float cavity = smoothstep(0.041+0.067*grit,0.369,trabecula)*smoothstep(0.251,0.719,key+0.28*field);
+    float cavity = trabecularWebCavity(uv,field,grit);
     float mineral = fbm(uv*49.0+vec2(field));
-    float relief = 0.391*field+0.13*grit+0.211*mineral-0.36*cavity;
+    float relief = 0.391*field+0.091*grit+0.211*mineral-0.371*cavity;
     return vec4(field,relief,cavity,grit);
 }
 

@@ -66,12 +66,12 @@ float caps(vec2 p) {
 
 vec4 draw(vec2 pixel) {
     vec2 p = pixel/512.0;
-    vec2 drift = vec2(cos(time*6.28318530718),sin(time*6.28318530718));
+    vec2 drift = vec2(cos(fract(time)*6.28318530718),sin(fract(time)*6.28318530718));
     float f = fbm(p*7.971);
-    vec2 q = p*10.7+vec2(0.713*f,0.44*f);
+    vec2 q = p*9.471+vec2(0.713*f,0.44*f);
     float large = caps(q);
     float small = caps(q*2.796+vec2(0.33*f)+drift*0.19);
-    float details = 0.781*caps(q*6.53+drift*0.47)+0.219*noise2(q*16.17);
+    float details = 0.621*caps(q*6.53+drift*0.47)+0.279*noise2(q*16.17)+0.1*noise2(q*21.1-drift);
     return vec4(f,large,small,details);
 }
 

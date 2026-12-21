@@ -65,7 +65,7 @@ vec3 expose(vec3 c) {
 
 
 float spine(float z) {
-    return 1.831*sin(0.291*z)+0.093*z+8.691*smoothstep(13.0,29.0,z);
+    return 0.213*z+0.197*sin(0.493*z)+0.276*smoothstep(4.0,8.0,z)+10.63*smoothstep(11.0,26.0,z);
 }
 float scaleAt(float z) {
     return 1.0-0.842*smoothstep(11.0,27.0,z);
@@ -75,16 +75,16 @@ float crest(float z) {
 }
 vec3 camera() {
     float phase = 6.28318530718*fract(time);
-    return vec3(spine(6.3*approach-0.27)+0.113+0.591*(travel-0.5),1.539+0.846*altitude+crest(6.3*approach-0.27),6.3*approach-0.27);
+    return vec3(spine(6.3*approach-0.27)+0.113+0.591*(travel-0.5),1.419+0.699*altitude+crest(6.3*approach-0.27),6.3*approach-0.27);
 
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
     float phase = 6.28318530718*fract(time);
-    film = turn(film,0.053*cos(phase));
-    vec2 yz = turn(vec2(film.y,0.679),0.228+0.021*sin(phase));
-    vec2 xz = turn(vec2(film.x,yz.y),-(0.386*cos(0.291*(6.3*approach+2.97))+0.263));
+    film = turn(film,0.013*cos(phase));
+    vec2 yz = turn(vec2(film.y,0.749),0.211+0.021*sin(phase));
+    vec2 xz = turn(vec2(film.x,yz.y),-(0.029*cos(0.417*(6.3*approach+2.47))+0.417));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -107,6 +107,7 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         float blur = 0.0024*abs(dist-6.0*focus-1.2);
         float rad = (0.0027+0.004*id+blur+dist*0.00074)/span;
         float r = dot(delta,delta)/sq(rad);
+        if (r>41.0) { continue; }
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
         light += vec3(0.94302,1.73,1.73)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
@@ -129,13 +130,13 @@ vec4 draw(vec2 uv) {
     vec3 radiance = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
     vec3 halo = vec3(0.0);
     ivec2 hi = ivec2(textureSize(worldTex,0))-ivec2(1);
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 5; i++) {
         float a = float(i)*2.39996;
-        vec2 delta = vec2(cos(a),sin(a))*(0.96+0.14*float(i*i))*resolution.y/720.0;
+        vec2 delta = vec2(cos(a),sin(a))*(0.96+0.371*float(i*i))*resolution.y/720.0;
         vec3 spill = texelFetch(worldTex,clamp(pixel+ivec2(round(delta)),ivec2(0),hi),0).rgb;
         halo += max(spill-vec3(0.54),vec3(0.0));
     }
-    radiance += halo*0.031;
+    radiance += halo*0.0417;
     float peak = max(max(radiance.r,radiance.g),radiance.b);
     float surplus = max(peak-0.89,0.0);
     radiance *= (0.89+surplus/(1.0+surplus*0.831))/max(0.89,peak);
