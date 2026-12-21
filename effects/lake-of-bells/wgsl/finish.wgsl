@@ -51,6 +51,27 @@ fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
+fn ridge(d: f32, w: f32) -> f32 { return exp(-sq(d/w)); }
+fn flank(x: f32) -> f32 { return mix(-1.0,1.0,step(0.0,x)); }
+fn safeUnit(p: vec3f) -> vec3f { return p*inverseSqrt(max(1.0e-12,dot(p,p))); }
+
+fn clockPhase() -> f32 { return 6.28318530718*fract(uniforms.time); }
+fn camera() -> vec3f {
+    var t: f32 = clockPhase();
+    return vec3f((uniforms.travel-0.5)*1.72,0.638+0.29*(uniforms.altitude-0.5)+0.033*sin(3.0*t),1.96*(uniforms.approach-0.5));
+}
+
+fn viewRay(uv: vec2f) -> vec3f {
+    var t: f32 = clockPhase();
+    var upright: f32 = 1.0-smoothstep(0.6,1.48,uniforms.resolution.x/uniforms.resolution.y);
+    var p: vec2f = turn((uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.16),0.014*sin(2.0*t));
+    var yz: vec2f = turn(vec2f(p.y,0.989+0.028*upright),-0.096-0.068*upright+0.016*cos(2.0*t));
+    var xz: vec2f = turn(vec2f(p.x,yz.y),0.084*(uniforms.travel-0.5)-0.205*upright+0.014*sin(t));
+    return normalize(vec3f(xz.x,yz.x,xz.y));
+}
+fn sunway() -> vec3f {
+    return normalize(vec3f(-0.367,0.142+0.168*uniforms.dawn,1.0));
+}
 
 fn expose(c: vec3f) -> vec3f {
     var light: vec3f = max(c,vec3f(0.0));
@@ -62,25 +83,6 @@ fn expose(c: vec3f) -> vec3f {
     var colorGain: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
-
-fn clockPhase() -> f32 { return 6.28318530718*fract(uniforms.time); }
-fn camera() -> vec3f {
-    var t: f32 = clockPhase();
-    return vec3f((uniforms.travel-0.5)*1.98,0.638+0.29*(uniforms.altitude-0.5)+0.033*sin(3.0*t),2.44*(uniforms.approach-0.5));
-}
-
-fn viewRay(uv: vec2f) -> vec3f {
-    var t: f32 = clockPhase();
-    var upright: f32 = 1.0-smoothstep(0.6,1.48,uniforms.resolution.x/uniforms.resolution.y);
-    var p: vec2f = turn((uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.16),0.014*sin(2.0*t));
-    var yz: vec2f = turn(vec2f(p.y,0.989+0.028*upright),-0.085-0.068*upright+0.016*cos(2.0*t));
-    var xz: vec2f = turn(vec2f(p.x,yz.y),0.084*(uniforms.travel-0.5)-0.205*upright+0.014*sin(t));
-    return normalize(vec3f(xz.x,yz.x,xz.y));
-}
-fn sunway() -> vec3f {
-    return normalize(vec3f(-0.367,0.184+0.172*uniforms.dawn,1.0));
-}
-
 // World-aligned sheets, each with its own wind phase and focus distance.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     var light: vec3f = vec3f(0.0);
@@ -101,7 +103,7 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3f(0.94,0.657,0.37)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += (1.0-smoothstep(0.072,0.096,length(delta)))*vec3f(0.94,0.657,0.37)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*uniforms.motes;
 }

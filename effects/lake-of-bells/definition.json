@@ -161,15 +161,77 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_atlas": {
+      "width": 768,
+      "height": 768,
+      "format": "rgba16f"
+    },
+    "_chase": {
+      "width": 770,
+      "height": 672,
+      "format": "rgba16f"
+    },
+    "_beds": {
+      "width": 2,
+      "height": 80,
+      "format": "rgba32f"
+    },
+    "_reeds": {
+      "width": 128,
+      "height": 96,
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
-      "name": "world",
-      "program": "world",
+      "name": "atlas",
+      "program": "atlas",
       "inputs": {},
       "outputs": {
+        "color": "_atlas"
+      }
+    },
+    {
+      "name": "chase",
+      "program": "chase",
+      "inputs": {},
+      "outputs": {
+        "color": "_chase"
+      }
+    },
+    {
+      "name": "beds",
+      "program": "beds",
+      "inputs": {},
+      "outputs": {
+        "color": "_beds"
+      }
+    },
+    {
+      "name": "reeds",
+      "program": "reeds",
+      "inputs": {
+        "bedsTex": "_beds"
+      },
+      "outputs": {
+        "color": "_reeds"
+      }
+    },
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {
+        "atlasTex": "_atlas",
+        "chaseTex": "_chase",
+        "bedsTex": "_beds",
+        "reedsTex": "_reeds"
+      },
+      "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {

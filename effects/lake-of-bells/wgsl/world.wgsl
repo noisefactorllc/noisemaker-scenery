@@ -17,6 +17,11 @@ struct Uniforms {
     focus: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var fieldSampler: sampler;
+@group(0) @binding(2) var atlasTex: texture_2d<f32>;
+@group(0) @binding(3) var chaseTex: texture_2d<f32>;
+@group(0) @binding(4) var bedsTex: texture_2d<f32>;
+@group(0) @binding(5) var reedsTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -50,32 +55,36 @@ fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
+fn ridge(d: f32, w: f32) -> f32 { return exp(-sq(d/w)); }
+fn flank(x: f32) -> f32 { return mix(-1.0,1.0,step(0.0,x)); }
+fn safeUnit(p: vec3f) -> vec3f { return p*inverseSqrt(max(1.0e-12,dot(p,p))); }
 
 fn clockPhase() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn camera() -> vec3f {
     var t: f32 = clockPhase();
-    return vec3f((uniforms.travel-0.5)*1.98,0.638+0.29*(uniforms.altitude-0.5)+0.033*sin(3.0*t),2.44*(uniforms.approach-0.5));
+    return vec3f((uniforms.travel-0.5)*1.72,0.638+0.29*(uniforms.altitude-0.5)+0.033*sin(3.0*t),1.96*(uniforms.approach-0.5));
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = clockPhase();
     var upright: f32 = 1.0-smoothstep(0.6,1.48,uniforms.resolution.x/uniforms.resolution.y);
     var p: vec2f = turn((uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.16),0.014*sin(2.0*t));
-    var yz: vec2f = turn(vec2f(p.y,0.989+0.028*upright),-0.085-0.068*upright+0.016*cos(2.0*t));
+    var yz: vec2f = turn(vec2f(p.y,0.989+0.028*upright),-0.096-0.068*upright+0.016*cos(2.0*t));
     var xz: vec2f = turn(vec2f(p.x,yz.y),0.084*(uniforms.travel-0.5)-0.205*upright+0.014*sin(t));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 fn sunway() -> vec3f {
-    return normalize(vec3f(-0.367,0.184+0.172*uniforms.dawn,1.0));
+    return normalize(vec3f(-0.367,0.142+0.168*uniforms.dawn,1.0));
 }
 
-// Inverse perspective from the sunward slopes. Each profile has its own
-// distance to the boat so that the gaps change as the boat crosses the bay.
+fn fieldAt(p: vec2f) -> vec4f {
+    let q = abs(fract(p/9.0)*2.0-vec2f(1.0))*766.999;
+    return textureSampleLevel(atlasTex,fieldSampler,(q+vec2f(0.5))/768.0,0.0);
+}
 fn summit(x: f32, width: f32) -> f32 {
     var d: f32 = abs(x)/width;
     return 1.0/sqrt(1.0+sq(sq(d)));
 }
-
 
 // A V of egrets crosses the pass. The outer primaries open behind the
 // elbow on the downstroke, slightly out of phase from bird to bird.
@@ -91,9 +100,9 @@ fn flight(base: vec3f, eye: vec3f, ray: vec3f, t: f32) -> vec3f {
     for (var j: i32 = 0; j < 5; j++) {
         var k: f32 = f32(j);
         var side: f32 = 1.0-4.0*fract(0.5*k);
-        var z: f32 = 27.0+1.61*k+7.4*sin(t+0.1);
+        var z: f32 = 27.0+1.61*k+4.17*sin(t+0.1);
         var d: f32 = (z-eye.z)/max(0.1,ray.z);
-        var bird: vec3f = vec3f(12.6*sin(t+0.016*k)-0.11*k,6.57+0.44*k+0.585*cos(t*2.0+0.44*k),z);
+        var bird: vec3f = vec3f(-0.73+3.43*sin(t+0.016*k)-0.151*k,7.51+0.37*k+0.585*cos(t*2.0+0.44*k),z);
         bird.x += side*k*1.104;
         bird.y += side*0.537+0.068*sin(14.0*t+k);
         var q: vec2f = (eye.xy+d*ray.xy-bird.xy)*1.396;
@@ -105,90 +114,133 @@ fn flight(base: vec3f, eye: vec3f, ray: vec3f, t: f32) -> vec3f {
         var elbow: vec2f = vec2f(0.464,0.137+0.27*stroke);
         var tip: vec2f = vec2f(1.004-0.28*sq(stroke),0.109+0.687*sin(beat-0.45));
         var wing: f32 = min(feather(a,vec2f(0.0),elbow,0.044,0.084),feather(a,elbow,tip,0.082,0.002));
-        var body: f32 = length(q*vec2f(0.69,1.0))-0.112;
+        var body: f32 = length(q*vec2f(0.49,1.0))-0.112;
         var throat: f32 = feather(q,vec2f(0.0,0.025),vec2f(0.043,0.169),0.043,0.062);
-        var contour: f32 = min(min(body,throat),wing);
+        var beak: f32 = feather(q,vec2f(0.044,0.146),vec2f(0.253,0.124),0.033,0.004);
+        var tail: f32 = feather(q,vec2f(-0.057,-0.029),vec2f(-0.347,0.003),0.067,0.021);
+        var contour: f32 = min(min(min(body,throat),wing),min(beak,tail));
         var day: f32 = sat(0.42+1.6*v.y+0.27*stroke+0.19*v.x);
         var white: vec3f = mix(vec3f(0.531,0.362,0.224),vec3f(2.2,1.33,0.927),day);
         white += vec3f(0.476,0.322,0.154)*smoothstep(-0.06,0.0,contour);
+        white *= mix(0.58,1.0,smoothstep(-0.019,0.044,q.y+0.029*stroke));
         var mask: f32 = 1.0-smoothstep(-0.041,0.041,contour);
         result = mix(result,white,mask*smoothstep(0.0,11.0,d));
     }
     return result;
 }
 
+// Camera and reflected rays use the same depth planes. A rounded summit
+// breaks into almost vertical walls below the forest.
+fn tower(x: f32, w: f32) -> f32 {
+    var k: f32 = sq(x/w);
+    return inverseSqrt(1.0+sq(k)*(0.71+0.29*k));
+}
+
+fn terrace(x: f32, j: i32) -> f32 {
+    if (j==0) { return 0.099+0.183*summit(x+0.071,0.173)+0.391*summit(x-0.697,0.222); }
+    if (j==1) { return 0.021+0.151*tower(x+0.127,0.178)+0.237*summit(x-0.074,0.211)+0.41*summit(x-0.717,0.158); }
+    if (j==2) { return 0.029+0.377*tower(x-0.322,0.193)+0.17*summit(x-0.197,0.179)+0.337*tower(x-0.69,0.165); }
+    if (j==3) { return 0.038+0.461*tower(x+0.804,0.217)+0.119*tower(x+0.883,0.121)+0.553*tower(x-0.97,0.33); }
+    return -0.076+0.499*tower(x+0.998,0.352)+0.203*summit(x-0.016,0.194)+0.288*tower(x-0.582,0.315);
+}
+
+// The nearest crowns obscure the fluted limestone. Overlap lobes at the
+// cell corners and use their upper envelope for light and self-shadow.
+fn canopy(p: vec2f, relief: f32) -> vec3f {
+    var i: vec2f = floor(p);
+    var q: vec2f = p-i;
+    var crown: f32 = -2.0;
+    var d: vec2f = vec2f(0.0);
+    for (var k: i32 = 0; k<4; k++) {
+        var v: vec2f = vec2f(f32(k%2),f32(k/2));
+        var r: f32 = hashCell(i+v);
+        var a: vec2f = q-v-0.31*(vec2f(r,fract(31.139*r))-vec2f(0.5));
+        var ball: f32 = sq(0.431+0.319*r)-dot(a,a);
+        if (ball>crown) { d = a; crown = ball; }
+    }
+    return vec3f(d,sqrt(max(0.0,crown+0.19*relief)));
+}
+
 fn hills(eye: vec3f, ray: vec3f, t: f32) -> vec3f {
     var p: vec2f = ray.xy/max(ray.z,0.1);
     var light: vec3f = sunway();
     var sep: f32 = length(ray-light);
-    var air: f32 = exp(-sep*4.25);
-    var weather: vec2f = vec2f(p.x*3.5+0.21*sin(t),p.y*9.0+0.22*cos(t));
-    var vapor: f32 = fbm(weather+vec2f(fbm(weather*1.75)));
-    var sky: vec3f = mix(vec3f(1.43,0.481,0.126),vec3f(0.58,0.254,0.337),smoothstep(0.19,0.66,p.y+vapor*0.15));
-    sky += vec3f(0.48,0.105,0.106)*smoothstep(0.27,0.71,vapor);
-    var cirrus: f32 = fbm(weather*vec2f(2.8,4.2)+vec2f(0.12*cos(t),vapor*3.77));
-    sky = mix(sky,vec3f(0.8,0.209,0.126)+vec3f(0.7,0.53,0.318)*vapor,0.86*smoothstep(0.428,0.78,cirrus));
-    sky += vec3f(1.025,0.356,0.103)*air + vec3f(5.7,3.6,1.35)*exp(-35.0*sep);
-    sky += vec3f(14.0,11.0,6.0)*(1.0-smoothstep(0.015,0.018,sep));
-    if (p.y > 0.86) { return sky; }
-    for (var j: i32 = 0; j < 5; j++) {
+    var air: f32 = exp(-sep*4.15);
+    var weather: vec2f = vec2f(1.19*p.x+0.077*sin(t),3.19*p.y+0.091*cos(t));
+    var bulk: vec4f = fieldAt(weather+vec2f(0.173,4.13));
+    var curl: vec2f = weather*vec2f(1.22,1.87)+0.086*bulk.yx;
+    var cloud: vec4f = fieldAt(curl);
+    var billow: vec4f = fieldAt(curl+vec2f(0.001,-0.017));
+    var edge: f32 = sat(0.471+4.31*(cloud.y-billow.y)+0.13*cloud.z);
+    var vapor: f32 = 0.711*cloud.y+0.231*cloud.x+0.17*bulk.y+0.091*cloud.z;
+    var high: f32 = smoothstep(0.171,0.587,p.y+0.087*(bulk.x-0.5));
+    var sky: vec3f = mix(vec3f(2.19,0.419,0.117),vec3f(1.057,0.431,0.491),high);
+    var clouds: vec3f = mix(vec3f(0.631,0.311,0.391),vec3f(1.59,0.547,0.342),edge);
+    clouds += vec3f(0.571,0.244,0.16)*(cloud.z+0.81*sat(bulk.z-0.4));
+    sky = mix(sky,clouds,0.96*smoothstep(0.424,0.767,vapor)*smoothstep(0.211,0.517,p.y));
+    sky += vec3f(1.39,0.253,0.061)*air+vec3f(2.17,0.627,0.08)*exp(-25.0*sep);
+    sky += vec3f(14.0,7.3,2.01)*(1.0-smoothstep(0.0151,0.0179,sep));
+    if (p.y>0.91) { return sky; }
+    for (var j: i32 = 0; j<5; j++) {
         var f: f32 = f32(j);
-        var z: f32 = 535.0/(1.0+0.49*f*f);
-        if (z <= eye.z) { continue; }
+        var z: f32 = 507.0/(1.0+0.534*f*f);
+        if (z<=eye.z) { continue; }
         var q: vec2f = p*(1.0-eye.z/z)+eye.xy/z;
-        var x: f32 = q.x;
-        var r: f32 = x+f*17.0;
-        var h: f32 = 0.0;
-        if (j == 0) { h = 0.071+0.37*summit(x-0.76,0.58); }
-        if (j == 1) { h = 0.052+0.211*summit(x-0.02,0.25)+0.47*summit(x-0.67,0.32); }
-        if (j == 2) { h = 0.023+0.427*summit(x-0.32,0.201)+0.17*summit(x-0.81,0.34); }
-        if (j == 3) { h = -0.027+0.555*summit(x+0.821,0.256)+0.507*summit(x-0.948,0.31); }
-        if (j == 4) { h = -0.04+0.248*summit(x+0.915,0.348)+0.18*summit(x-0.064,0.172)+0.212*summit(x-0.72,0.36); }
-        if (q.y > h+0.126) { continue; }
-        h += 0.117*(fbm(vec2f(r*8.7,7.913*f))-0.462);
-        var crowns: f32 = noise2(vec2f(r*155.0,f));
-        h += 0.008*crowns+0.003*noise2(vec2f(r*485.0,f));
-        // Distinct clumped tree canopies round off the limestone crest.
-        var copse: vec2f = vec2f(r*78.0, f);
-        var lobe: f32 = 0.0;
-        for (var s: i32 = -1; s < 2; s++) {
-            var cell: vec2f = floor(copse)+vec2f(f32(s),0.0);
-            var u: f32 = abs(copse.x-cell.x-0.5);
-            lobe = max(lobe,0.012*sqrt(max(0.0,sq(0.47+0.84*hashCell(cell))-u*u)));
-        }
-        h += lobe;
-        var bank: f32 = h-q.y;
-        if (bank < -0.002) { continue; }
-        var uv: vec2f = vec2f(r,q.y);
-        var grove: f32 = fbm(uv*48.0);
-        var cut: f32 = fbm(uv*vec2f(52.0,8.0)+vec2f(0.64*grove));
-        var crown: f32 = smoothstep(0.38,0.64,grove+0.4*cut-0.24+0.5*exp(-bank*19.0));
-        var leaf: f32 = sq(sat(1.8*grove-0.46));
-        var flute: f32 = fbm(uv*vec2f(185.0,17.0)+vec2f(grove));
-        var leaflets: f32 = noise2(uv*332.0);
-        leaf += sq(sat((leaflets-0.27)*1.18))*0.39;
-        var slope: vec3f = mix(vec3f(0.091,0.067,0.057),vec3f(0.473,0.237,0.149),sq(cut)*(0.352+1.64*flute));
-        slope = mix(slope,vec3f(0.025,0.028,0.022)+leaf*vec3f(0.122,0.109,0.036),crown);
-        var fog: f32 = fbm(uv*vec2f(8.7,17.0)+vec2f(0.42*cos(t),0.11*sin(t)+f));
-        var wisp: f32 = smoothstep(0.52,0.81,fog+0.12-0.42*q.y);
-        var extinction: f32 = (0.276+uniforms.mist)*((0.13+0.59*exp(-9.0*q.y))*z*0.016+1.01*wisp+1.5*exp(-19.0*max(0.0,q.y)));
-        var veil: vec3f = mix(vec3f(0.417,0.279,0.313),vec3f(0.91,0.488,0.346),exp(-q.y*6.5));
-        veil += vec3f(1.34,0.492,0.095)*air;
-        var ridge: vec3f = mix(veil,slope,exp(-extinction));
-        ridge += vec3f(0.565,0.208,0.041)*air*air;
-        sky = mix(sky,ridge,smoothstep(-0.0017,0.0017,bank)*smoothstep(0.0,10.0,z-eye.z));
+        var r: f32 = q.x+f*3.711;
+        var y: f32 = q.y;
+        var h: f32 = terrace(q.x,j);
+        if (j==3 && q.x<0.0) { h += 0.031*tower(q.x+0.674,0.092); }
+        if (y>h+0.146) { continue; }
+        var proj: vec2f = vec2f(r,y);
+        var outcrop: f32 = fieldAt(vec2f(4.171*r,1.71*f)).x;
+        var notch: f32 = ridge(q.x+0.367,0.127);
+        h += 0.132*(outcrop-0.492)-0.037*notch;
+        var clump: vec4f = fieldAt(proj*vec2f(3.17,1.193));
+        var offset: f32 = 0.153*sqrt(max(0.0,0.49*sat(h-y)))*(clump.x+0.4);
+        var uv: vec2f = proj-p*offset;
+        var flute: vec4f = fieldAt(uv*vec2f(12.39,1.974)+0.259*clump.zy);
+        var cut: vec4f = fieldAt(uv*vec2f(19.17,6.872)+vec2f(0.037*flute.y+0.33*clump.x,flute.y*0.271));
+        var foliage: vec4f = fieldAt(uv*vec2f(9.731,10.03)+vec2f(0.035*flute.z));
+        var bough: vec3f = canopy(turn(uv*vec2f(37.7,35.1),0.731+0.31*f)+0.413*foliage.zy+clump.xy*1.7,foliage.z-0.5);
+        var leaf: f32 = 0.391*foliage.z+0.591*foliage.w+0.113*cut.w;
+        h += 0.016*clump.y+0.008*flute.z+smoothstep(0.5,2.9,f)*(0.028*bough.z+0.016*(leaf-0.5));
+        var bank: f32 = h-y;
+        if (bank< -0.003) { continue; }
+        var slope: f32 = sat(0.661-1.697*clump.y+0.871*flute.x+0.343*cut.x);
+        var crack: f32 = smoothstep(0.358,0.497,cut.y*0.641+0.457*cut.x+0.097*cut.z);
+        var ribs: f32 = sat(0.711*flute.x+0.391*cut.z+0.271*cut.y-0.149);
+        var scar: f32 = slope+0.29*(1.0-cut.y)+0.27*flute.z;
+        var rock: f32 = smoothstep(0.491,0.798,scar+0.377*(0.4-foliage.z));
+        rock *= smoothstep(0.039,0.112,bank+0.06*(0.5-foliage.x)-0.131*bough.z);
+        var cutaway: f32 = sat(rock*(1.0-smoothstep(0.31,0.64,bank)));
+        var dusk: f32 = smoothstep(0.17,0.73,flute.x*0.6+clump.x*0.43);
+        var warm: f32 = smoothstep(0.22,0.86,0.49+0.61*flute.y-0.41*cut.y);
+        var limestone: vec3f = mix(vec3f(0.118,0.091,0.087),vec3f(0.738,0.561,0.407),sat(1.17*ribs*(0.119+0.881*crack)*(0.48+0.621*dusk)*(0.411+0.71*warm)));
+        var bounce: f32 = sat(0.311+bough.y+0.381*bough.z+0.59*(leaf-0.49)+0.171*bough.x);
+        var leaflets: f32 = sq(sat(1.7*leaf-0.271));
+        var foliageLight: f32 = (0.071+0.929*bounce)*leaflets*(0.11+1.07*smoothstep(0.231,0.841,foliage.x+0.39*bough.z));
+        var jungle: vec3f = vec3f(0.006,0.016,0.023)+foliageLight*vec3f(0.148,0.181,0.042);
+        jungle += vec3f(0.141,0.104,0.031)*foliageLight*ridge(bank,0.017);
+        var stone: vec3f = mix(jungle,limestone,cutaway);
+        var waft: vec2f = proj*vec2f(1.971,4.771)+vec2f(0.122*cos(t+f),0.04*sin(t));
+        var w: vec4f = fieldAt(waft+0.193*clump.xy);
+        var steam: f32 = smoothstep(0.357,0.739,0.66*w.x+0.31*w.y+0.137*w.z-0.311*y);
+        var extinction: f32 = (0.269+uniforms.mist)*(z*0.0077*(0.27+2.6*exp(-8.4*y))+1.11*steam+1.83*exp(-15.0*max(0.0,y)));
+        var veil: vec3f = mix(vec3f(0.221,0.223,0.337),vec3f(1.013,0.441,0.344),exp(-y*6.5));
+        veil += vec3f(1.115,0.351,0.069)*air;
+        var mountain: vec3f = mix(veil,stone,exp(-extinction));
+        mountain += vec3f(0.731,0.241,0.031)*air*air;
+        sky = mix(sky,mountain,smoothstep(-0.0013,0.0013,bank)*smoothstep(0.0,10.0,z-eye.z));
     }
-    // A bank of ground fog masks the open water behind the last bells.
-    var ground: f32 = exp(-max(0.0,ray.y)*55.0-fbm(p*vec2f(8.0,27.0))*0.69);
-    sky = mix(sky,vec3f(0.803,0.419,0.299)+vec3f(0.47,0.154,0.034)*air,ground);
+    var ground: f32 = exp(-max(0.0,ray.y)*38.0-fieldAt(p*vec2f(1.3,3.1)).x*0.61);
+    sky = mix(sky,vec3f(0.941,0.453,0.313)+vec3f(0.59,0.173,0.037)*air,ground);
     return flight(sky,eye,ray,t);
 }
-
 fn bell(j: i32) -> vec4f {
-    if (j == 0) { return vec4f(3.938,-0.145,8.48,3.035); }
-    if (j == 1) { return vec4f(-12.2,-0.21,20.54,2.82); }
-    if (j == 2) { return vec4f(-9.1,-0.375,31.75,2.31); }
-    if (j == 3) { return vec4f(-5.9,-0.42,47.0,1.82); }
+    if (j == 0) { return vec4f(3.894,0.006,8.624,3.251); }
+    if (j == 1) { return vec4f(-12.2,-0.12,20.54,2.989); }
+    if (j == 2) { return vec4f(-9.31,-0.375,31.75,2.31); }
+    if (j == 3) { return vec4f(-5.4,-0.42,47.0,1.82); }
     return vec4f(1.42,-0.24,43.8,1.69);
 }
 
@@ -210,17 +262,45 @@ fn casting(p: vec3f) -> f32 {
         shoulder -= 0.37*max(0.0,0.635-p.y);
         var shoulderMix: f32 = sat(0.5+0.5*(d-shoulder)/0.047);
         d = mix(shoulder,d,shoulderMix)+0.047*shoulderMix*(1.0-shoulderMix);
-        d = min(d,max(r-0.368,abs(p.y-1.225)-0.056));
-        d = min(d,max(r-0.323,abs(p.y-1.262)-0.05));
-        var arch: vec2f = vec2f(p.x*0.85,p.y-1.454);
-        var eye: f32 = length(vec2f(length(arch)-0.178,p.z))-0.052;
-        var crown: f32 = length(vec2f(length(arch)-0.178,p.z))-0.069;
-        eye = min(eye,max(crown,abs(p.x)-0.038));
-        var coil: vec2f = vec2f(abs(p.x)-0.215,p.y-1.396);
-        eye = min(eye,length(vec2f(length(coil)-0.043,p.z+0.059))-0.021);
-        eye = min(eye,length(vec3f(coil,p.z+0.048))-0.033);
-        var cuff: f32 = length(vec3f(abs(p.x)-0.198,p.y-1.333,p.z))-0.094;
-        d = min(d,min(eye,cuff));
+        d = min(d,length(max(vec2f(r-0.362,abs(p.y-1.225)-0.050),vec2f(0.0)))-0.006);
+        d = min(d,length(max(vec2f(r-0.317,abs(p.y-1.262)-0.044),vec2f(0.0)))-0.006);
+        if (p.y>0.61 && p.y<1.12) {
+            // Fold the cast around the bell axis. In the nearest of the
+            // eight sectors, resolve the bosses as raised bronze solids.
+            var folded: vec2f = abs(turn(p.xz,0.441));
+            var along: f32 = min(min(folded.x,folded.y),abs(folded.x-folded.y)*0.70710678);
+            var across: f32 = sqrt(max(0.0,dot(folded,folded)-along*along));
+            var column: f32 = 0.087*step(0.0435,along);
+            var y: f32 = 0.861+0.092*clamp(floor((p.y-0.861)/0.092+0.5),-1.0,1.0);
+            var profile: f32 = min(1.022-y*0.235,0.234+sqrt(0.404496-sq(y-0.617)));
+            var dotP: vec3f = vec3f(along-column,p.y-y,across-profile+0.011+0.51*sq(column));
+            var stud: f32 = length(dotP)-0.027;
+            var mount: f32 = length(vec3f(dotP.xy,dotP.z*1.39+0.004))-0.033;
+            d = min(d,min(stud,mount));
+        }
+        if (p.y>1.10) {
+            var arch: vec2f = vec2f(p.x*0.884,p.y-1.454);
+            var tube: vec2f = vec2f(length(arch)-0.177,p.z);
+            var eye: f32 = length(tube)-0.049;
+            var band: f32 = abs(p.x)-0.047;
+            var collar: f32 = length(vec2f(max(band,0.0),max(0.0,length(tube)-0.052)))-0.009;
+            eye = min(eye,collar);
+            var coil: vec3f = vec3f(abs(p.x)-0.207,p.y-1.358,abs(p.z));
+            var cuff: f32 = length((coil-vec3f(0.003,0.032,0.0))*vec3f(1.13,0.64,1.02))-0.083;
+            var face: vec2f = turn(coil.xy,-0.42);
+            var snout: f32 = length(vec3f(face.x*0.69,face.y,coil.z*1.2))-0.073;
+            var brow: vec3f = vec3f(coil.x-0.03,coil.y-0.091,coil.z-0.044);
+            var bead: f32 = length(brow)-0.028;
+            var lid: f32 = length(vec2f(length(brow.xy)-0.031,brow.z+0.008))-0.011;
+            var crest: f32 = length(vec3f(coil.x+0.011,0.89*(coil.y-0.131),coil.z))-0.064;
+            var top: vec2f = coil.xy-vec2f(-0.047,0.17);
+            var curl: f32 = length(vec2f(length(top)-0.052,coil.z-0.012))-0.017;
+            var lip: vec2f = coil.xy-vec2f(-0.077,-0.003);
+            var fang: f32 = length(vec2f(length(lip)-0.036,coil.z-0.058))-0.014;
+            var whisker: f32 = length(vec2f(length(coil.xy-vec2f(0.04,0.022))-0.069,coil.z-0.038))-0.014;
+            var dragon: f32 = min(min(min(cuff,snout),min(bead,lid)),min(min(crest,curl),min(whisker,fang)));
+            d = min(d,min(eye,dragon));
+        }
     }
     d = min(d,length(vec2f(max(0.0,r-1.001),p.y-0.042))-0.029);
     return d;
@@ -228,7 +308,7 @@ fn casting(p: vec3f) -> f32 {
 
 fn castNormal(p: vec3f) -> vec3f {
     var b: vec2f = vec2f(0.001,-0.001);
-    return normalize(b.xyy*casting(p+b.xyy)+b.yyx*casting(p+b.yyx)+b.yxy*casting(p+b.yxy)+b.xxx*casting(p+b.xxx));
+    return safeUnit(b.xyy*casting(p+b.xyy)+b.yyx*casting(p+b.yyx)+b.yxy*casting(p+b.yxy)+b.xxx*casting(p+b.xxx));
 }
 
 fn bellRay(ro: vec3f, rd: vec3f, farD: f32) -> vec2f {
@@ -237,138 +317,141 @@ fn bellRay(ro: vec3f, rd: vec3f, farD: f32) -> vec2f {
     for (var k: i32 = 0; k < 5; k++) {
         var b: vec4f = bell(k);
         var q: vec3f = (ro-b.xyz)/b.w;
-        var v: vec3f = q-vec3f(0.0,0.55,0.0);
+        var v: vec3f = q-vec3f(0.0,0.406,0.0);
         var nearD: f32 = -dot(v,rd);
-        var h: f32 = nearD*nearD+1.68-dot(v,v);
-        if (h <= 0.0 || nearD < -1.3 || (nearD-sqrt(h))*b.w > best) { continue; }
+        var h: f32 = nearD*nearD+1.717-dot(v,v);
+        if (h <= 0.0 || nearD < -1.311 || (nearD-sqrt(h))*b.w > best) { continue; }
         q = vec3f(turn(q.xy,-lean(k)),q.z);
         var dir: vec3f = vec3f(turn(rd.xy,-lean(k)),rd.z);
         var a: f32 = max(0.0,nearD-sqrt(h));
         var e: f32 = min(nearD+sqrt(h),best/b.w);
-        for (var i: i32 = 0; i < 53; i++) {
+        // Clip to the bronze flare. In the local frame the crown, raised
+        // bosses and rolled lip all fit inside this cone. Near its axis the
+        // quadratic degenerates so keep the outer sphere alone.
+        var slope: f32 = 0.226;
+        var r: f32 = 1.067-slope*q.y;
+        var dr: f32 = slope*dir.y;
+        var aa: f32 = dot(dir.xz,dir.xz)-dr*dr;
+        var bb: f32 = dot(q.xz,dir.xz)+r*dr;
+        var cc: f32 = dot(q.xz,q.xz)-r*r;
+        if (aa > 0.07) {
+            var disc: f32 = bb*bb-aa*cc;
+            if (disc<=0.0) { continue; }
+            var halfChord: f32 = sqrt(disc);
+            a = max(a,(-bb-halfChord)/aa);
+            e = min(e,(-bb+halfChord)/aa);
+        }
+        for (var i: i32 = 0; i < 336; i++) {
             if (a > e) { break; }
             var pos: vec3f = q+a*dir;
             var d: f32 = casting(pos);
+            if (pos.y>0.57 && pos.y<1.24 && length(pos.xz)<1.1) { d = min(d,0.063); }
             if (d < 0.00048) {
                 best = a*b.w;
                 which = f32(k);
                 break;
             }
-            a += d*0.875;
+            // Test the clipped waterline once before ending a grazing ray.
+            if (a>=e) { break; }
+            // Approach the hit envelope conservatively, including the
+            // narrow part of a limb where two surfaces almost touch.
+            var stride: f32 = max(0.00023,(d-0.000371)*0.81);
+            // A ray skimming the broad round shoulder can still meet
+            // the handle behind it. Clear the tangent before testing it.
+            if (pos.y>1.061 && pos.y<1.199 && length(pos.xz)>0.393) {
+                stride = max(stride,0.00069);
+            }
+            a = min(e,a+stride);
         }
     }
     return vec2f(best,which);
 }
 
-fn ridge(d: f32, w: f32) -> f32 { return exp(-sq(d/w)); }
-
-// Periodic chisel relief. UV.x is azimuth in turns, with the seam behind
-// the bell. Alternate scalloped rosette nest between the ribs.
-fn emboss(uv: vec2f) -> f32 {
-    var a: f32 = uv.x;
-    var y: f32 = uv.y;
-    var g: f32 = 0.0;
-    if (y < 0.476) {
-        var x: f32 = 2.0*abs(fract(a*19.0)-0.5);
-        var s: f32 = (y-0.071)/0.362;
-        var edge: f32 = pow(max(0.0,1.0-sq(s)),0.60)*(1.0-0.191*cos(6.71*s));
-        var d: f32 = x-edge*0.89;
-        var furrow: f32 = ridge(d+0.326,0.016);
-        var behind: f32 = ridge(x-0.993,0.023)*ridge(s-0.668,0.282);
-        g = 0.009*furrow+0.008*behind+0.028*sat(-d)*(1.0+0.2*cos(28.0*x));
-        g += 0.009*ridge(d,0.046)+0.0045*ridge(d+0.145,0.022);
-        g *= smoothstep(0.0,0.08,s)*(1.0-smoothstep(0.95,1.0,s));
-        g += 0.005*ridge(y-0.094,0.006);
-        g += 0.008*ridge(y-0.445,0.009);
-    }
-    if ((y > 0.45 && y < 0.68) || (y > 1.015 && y < 1.19)) {
-        var point: vec2f = vec2f(fract(a*14.0)-0.5,(y-0.56)*3.42);
-        if (y > 1.0) { point = vec2f(fract(a*18.0)-0.5,(y-1.105)*5.0); }
-        var z: f32 = abs(point.y);
-        var u: f32 = abs(point.x);
-        g += 0.007*ridge(z-0.253,0.019)+0.004*ridge(z-0.341,0.012);
-        var rad: f32 = length(point);
-        var rosette: f32 = cos(8.0*atan2(point.y,point.x));
-        g += 0.0065*ridge(rad-0.138-0.043*rosette,0.02)+0.009*ridge(rad,0.058);
-        var scroll: vec2f = vec2f(u-0.361,z-0.099);
-        var path: f32 = fract(7.5*length(scroll)+atan2(scroll.y,scroll.x)*0.159155);
-        g += 0.004*ridge(path-0.5,0.124)*smoothstep(0.19,0.26,u)*(1.0-smoothstep(0.115,0.156,length(scroll)));
-    }
-    if (y > 0.68 && y < 1.01) {
-        var p: vec2f = vec2f((fract(a*6.0+0.185)-0.5)*0.843,y-0.864);
-        var bead: vec2f = clamp(floor(p*10.5+vec2f(0.5)),vec2f(-1.0),vec2f(1.0))/10.5;
-        var gap: f32 = length(p-bead);
-        g += 0.034*sqrt(sat(1.0-sq(gap/0.036)))+0.004*ridge(gap-0.038,0.003);
-    }
-    if (y > 1.17) {
-        g += 0.006*ridge(y-1.201,0.008)+0.008*ridge(y-1.264,0.009);
-        var cable: f32 = cos(150.79645*a+28.0*y);
-        g += (0.004+0.003*cable)*smoothstep(1.292,1.314,y);
-    }
-    return g;
+fn carving(p: vec2f) -> vec4f {
+    let q = vec2f(0.5+fract(p.x*4.0)*768.0,clamp(p.y*480.0,0.0,670.99));
+    return textureSampleLevel(chaseTex,fieldSampler,(q+vec2f(0.5))/vec2f(770.0,672.0),0.0);
 }
-
+fn emboss(uv: vec2f) -> f32 { return carving(uv).x; }
 fn bronze(point: vec3f, ray: vec3f, dist: f32, j: i32) -> vec3f {
     var b: vec4f = bell(j);
-    var q: vec3f = (point-b.xyz)/b.w;
-    var p: vec3f = vec3f(turn(q.xy,-lean(j)),q.z);
+    var q: vec3f = (point - b.xyz) / b.w;
+    var p: vec3f = vec3f(turn(q.xy, -lean(j)), q.z);
     var n: vec3f = castNormal(p);
-    var a: f32 = atan2(p.x,-p.z)*0.159154943;
-    var uv: vec2f = vec2f(a,p.y);
-    var v: vec3f = vec3f(turn(ray.xy,-lean(j)),ray.z);
+    var a: f32 = atan2(p.x, -p.z) * 0.159154943;
+    var uv: vec2f = vec2f(a, p.y);
+    var v: vec3f = vec3f(turn(ray.xy, -lean(j)), ray.z);
     if (p.y > 0.104 && p.y < 1.16 && dist < 24.0) {
-        // Intersect recessed relief in a local tangent frame. Fade to
-        // normal detail at grazing angles where the profile takes over.
-        var stop: f32 = -dot(n,v);
-        var limit: f32 = smoothstep(0.16,0.47,stop)/max(0.25,stop);
-        var driftUV: vec2f = vec2f(dot(v.xz,vec2f(-p.z,p.x))/(6.2831853*max(0.08,dot(p.xz,p.xz))),v.y);
+        var stop: f32 = -dot(n, v);
+        var limit: f32 = smoothstep(0.16, 0.47, stop) / max(0.25, stop);
+        var driftUV: vec2f = vec2f(dot(v.xz, vec2f(-p.z, p.x)) / (6.2831853 * max(0.08, dot(p.xz, p.xz))), v.y);
         driftUV *= -limit;
         var top: f32 = 0.036;
         for (var k: i32 = 0; k < 7; k++) {
-            var delta: f32 = top-emboss(uv+driftUV*top);
-            top -= 0.52*clamp(delta,-0.004,0.011);
+            var delta: f32 = top - emboss(uv + driftUV * top);
+            top -= 0.59 * clamp(delta, -0.004, 0.011);
         }
-        uv += driftUV*top;
+        uv += driftUV * top;
     }
     var r: f32 = length(p.xz);
-    var e: f32 = clamp(0.00079*dist/b.w,0.00183,0.0112);
-    var da: vec2f = vec2f(e/(6.28318*max(r,0.18)),0.0);
-    var dh: vec2f = vec2f(0.0,e);
-    var g: f32 = emboss(uv);
-    var grad: vec2f = vec2f(emboss(uv+da)-emboss(uv-da),emboss(uv+dh)-emboss(uv-dh))/(2.0*e);
-    var tangent: vec3f = normalize(vec3f(-p.z,0.0,p.x)+vec3f(0.0001,0.0,0.0001));
+    var e: f32 = clamp(0.00079 * dist / b.w, 0.00183, 0.0112);
+    var da: vec2f = vec2f(e / (6.28318 * max(r, 0.18)), 0.0);
+    var dh: vec2f = vec2f(0.0, e);
+    var trim: vec4f = carving(uv);
+    var g: f32 = trim.x;
+    var neck: f32 = max(0.0,p.y-0.617);
+    var form: f32 = min(1.022-0.235*p.y,0.234+sqrt(max(0.0,0.404496-neck*neck)));
+    var dome: f32 = smoothstep(0.001,0.019,r-form)*smoothstep(0.688,0.716,p.y)*(1.0-smoothstep(0.995,1.051,p.y));
+    var handle: f32 = smoothstep(1.269,1.338,p.y);
+    var polish: f32 = max(dome,0.61*handle);
+    var line: f32 = sat(trim.y);
+    var grad: vec2f = vec2f(emboss(uv + da) - emboss(uv - da), emboss(uv + dh) - emboss(uv - dh)) / (2.0 * e);
+    var tangent: vec3f = normalize(vec3f(-p.z, 0.0, p.x) + vec3f(0.0001, 0.0, 0.0001));
     var metal: vec2f = vec2f(uv.x*5.7+f32(j)*7.2,uv.y);
-    var stain: f32 = fbm(metal*7.0);
-    var pit: f32 = fbm(metal*52.0+vec2f(stain*3.91));
-    var grain: f32 = noise2(metal*vec2f(407.0,183.0));
-    var oxide: f32 = smoothstep(0.767-0.342*uniforms.patina,0.798-0.342*uniforms.patina,stain*0.83+pit*0.3+grain*0.076-0.125-g*7.0);
-    var wear: f32 = sat((pit-0.28)*1.7+0.42*grain+g*29.0);
-    var chip: f32 = smoothstep(0.64,0.83,pit)*0.66;
-    var rim: f32 = sat(length(grad)*1.16)*(1.0-0.42*smoothstep(13.0,24.0,dist));
-    var scar: vec2f = vec2f(grain-0.5,pit-0.5);
-    grad += scar*(0.147+chip*0.3);
-    var cut: vec3f = tangent*grad.x+vec3f(0.0,grad.y,0.0);
-    n = normalize(n-(0.923-0.38*smoothstep(11.5,26.0,dist))*(cut-n*dot(n,cut)));
-    n = vec3f(turn(n.xy,lean(j)),n.z);
-    var refl: vec3f = reflect(ray,n);
+    var rust: vec4f = fieldAt(1.77*metal+vec2f(0.766,0.191));
+    var stain: f32 = 0.731*rust.x+0.269*rust.y;
+    var pit: f32 = fieldAt(3.791*metal+vec2f(0.13*rust.z,0.27*stain)).z;
+    var grain: f32 = noise2(metal * vec2f(407.0, 183.0));
+    // Weathering settles in hollows. Wear exposes the boss caps and raised ornament.
+    var crevice: f32 = 1.0 - sat(g * 22.0);
+    var oxide: f32 = smoothstep(0.767 - 0.255 * uniforms.patina, 0.974 - 0.255 * uniforms.patina, stain * 0.68 + pit * 0.34 + 0.109 * crevice + 0.07 * grain - 0.23*polish + 0.067*trim.z + 0.061*(rust.w-0.5));
+    var wear: f32 = sat((pit - 0.24) * 1.65 + 0.42 * grain + g * 11.0 + 0.41*line + 0.62*polish);
+    var chip: f32 = smoothstep(0.64, 0.83, pit) * 0.62;
+    var rim: f32 = sat(length(grad) * 1.24) * (1.0 - 0.42 * smoothstep(13.0, 24.0, dist));
+    var scar: vec2f = vec2f(grain - 0.5, pit - 0.5);
+    grad += scar * (0.14 + chip * 0.28);
+    var cut: vec3f = tangent * grad.x + vec3f(0.0, grad.y, 0.0);
+    n = normalize(n - (0.94 - 0.38 * smoothstep(11.5, 26.0, dist)) * (cut - n * dot(n, cut)));
+    n = vec3f(turn(n.xy, lean(j)), n.z);
+    var refl: vec3f = reflect(ray, n);
     var sun: vec3f = sunway();
-    var diff: f32 = max(0.0,dot(n,sun));
-    var fres: f32 = 1.0-sat(dot(-ray,n));
-    var fleck: f32 = pow(sat(dot(refl,sun)),52.0);
-    var glint: f32 = pow(sat(dot(refl,sun)),618.0);
-    var warmth: f32 = sat(0.35+0.65*n.y);
-    var umber: vec3f = mix(vec3f(0.021,0.016,0.014),vec3f(0.112,0.083,0.052),wear*wear);
-    var alloy: vec3f = mix(umber,vec3f(0.073,0.215,0.152)*(0.4+1.5*pit),oxide);
-    var gild: f32 = (0.21+wear*0.68+rim*0.37)*(1.0-0.93*oxide);
-    var col: vec3f = alloy*(vec3f(0.32,0.39,0.54)+warmth*vec3f(0.33,0.32,0.247)+vec3f(2.2,1.03,0.21)*diff);
-    col += vec3f(1.11,0.532,0.155)*(0.226*rim*warmth+3.64*fleck+7.6*glint+1.27*diff*diff)*gild;
-    col += vec3f(0.1,0.075,0.052)*sat(refl.y)*(0.125+0.72*gild);
-    col += vec3f(0.47,0.258,0.143)*pow(fres,3.0)*(0.58+1.55*diff);
-    col *= 0.76+0.25*grain+0.15*wear;
-    col *= mix(0.54,1.0,smoothstep(-0.01,0.20,point.y));
-    var fog: f32 = (0.58+uniforms.mist)*(0.000399*dist*dist)*(0.549+1.44*exp(-1.65*max(0.0,point.y)));
-    var haze: vec3f = vec3f(0.78,0.403,0.314)+vec3f(0.74,0.25,0.082)*exp(-length(ray-sun)*6.7);
-    return mix(haze,col,exp(-fog));
+    var diff: f32 = max(0.0, dot(n, sun));
+    var fres: f32 = 1.0 - sat(dot(-ray, n));
+    var fleck: f32 = pow(sat(dot(refl, sun)), 48.0);
+    var glint: f32 = pow(sat(dot(refl, sun)), 116.0);
+    var warmth: f32 = sat(0.35 + 0.65 * n.y);
+    // A worn alloy catches the bright edge of the dawn.
+    var umber: vec3f = mix(vec3f(0.027, 0.023, 0.021), vec3f(0.153, 0.107, 0.057), wear * wear);
+    var verdigris: vec3f = vec3f(0.061, 0.275, 0.204) * (0.48 + 1.15 * pit);
+    var alloy: vec3f = mix(umber, verdigris, oxide * 0.96);
+    var boss: f32 = smoothstep(0.697,0.736,p.y)*(1.0-smoothstep(0.981,1.025,p.y));
+    var gild: f32 = (0.24 + wear * 0.67 + rim * 0.27 + 0.39*polish + 0.22*line) * (1.0 - 0.82 * oxide);
+    var col: vec3f = alloy * (vec3f(0.36, 0.41, 0.48) + warmth * vec3f(0.42, 0.36, 0.26) + vec3f(2.55, 1.32, 0.34) * diff);
+    col += vec3f(1.38, 0.72, 0.22) * ((0.039*rim+0.097*line+0.107*polish)*warmth + 3.8 * fleck + 3.91 * glint + 2.61 * diff * diff) * gild;
+    col += vec3f(0.081, 0.065, 0.043) * sat(refl.y) * (0.11 + 0.53*gild + 0.65*polish);
+    col += vec3f(0.68, 0.38, 0.18) * pow(fres, 2.8) * (0.64 + 1.65 * diff);
+    var skyKey: f32 = pow(sat(dot(refl,normalize(vec3f(-0.61,0.70,-0.56)))),39.0);
+    col += (0.023+0.65*boss*polish)*gild*vec3f(1.44,0.85,0.393)*skyKey;
+    col += vec3f(0.039,0.054,0.07)*sat(refl.y+0.271)*(1.0-0.31*wear);
+    var curl: f32 = sat(-n.x*1.21+0.037)*smoothstep(0.201,0.663,fres+0.671*diff);
+    col += vec3f(1.071,0.286,0.047)*curl*gild*(0.521+0.47*pit);
+    var petalsBand: f32 = smoothstep(0.097,0.121,p.y)*(1.0-smoothstep(0.407,0.437,p.y));
+    col += vec3f(0.037,0.021,0.011)*petalsBand*sat(1.4*pit-0.239);
+    col *= 1.0-0.273*handle;
+    col *= 0.78 + 0.24 * grain + 0.15 * wear;
+    col *= mix(0.73, 1.0, smoothstep(-0.01, 0.20, point.y));
+    var fog: f32 = (0.54 + uniforms.mist) * (0.00038 * dist * dist) * (0.55 + 1.42 * exp(-1.65 * max(0.0, point.y)));
+    var haze: vec3f = vec3f(0.90, 0.54, 0.38) + vec3f(0.82, 0.34, 0.10) * exp(-length(ray - sun) * 6.5);
+    return mix(haze, col, exp(-fog));
 }
 
 fn lakeNormal(p: vec3f, t: f32) -> vec3f {
@@ -382,146 +465,257 @@ fn lakeNormal(p: vec3f, t: f32) -> vec3f {
         var outward: vec2f = p.xz-b.xz;
         var x: f32 = length(outward)-b.w;
         var pulse: f32 = 0.59+0.41*cos(t*2.0-f32(j)*3.0-x*2.3);
-        tilt += normalize(outward)*cos(19.0*x-6.0*t+chop)*pulse*exp(-abs(x)*1.24)*(0.09+uniforms.rings*0.46);
+        tilt += outward*inverseSqrt(max(dot(outward,outward),0.000001))*cos(19.0*x-6.0*t+chop)*pulse*exp(-abs(x)*1.24)*(0.09+uniforms.rings*0.46);
     }
     var catspaw: f32 = noise2(12.0*flow+adv*2.04);
     tilt += vec2f(catspaw-0.5,noise2(20.0*flow-adv)-0.5)*0.135/(1.0+sq(p.z*0.17));
-    tilt *= (0.032+0.134*uniforms.ripples)/(1.0+max(0.0,p.z)*0.011);
+    tilt *= (0.027+0.107*uniforms.ripples)/(1.0+max(0.0,p.z)*0.019);
     return normalize(vec3f(tilt.x,1.0,tilt.y));
 }
 
-// The inside and outside faces of the weathered bow converge on one stem.
+// The bow pitches about the seat. Both gunwales meet a short cap over
+// the stem. Side planks, ribs and boards use their own grain directions.
 fn prow(ro: vec3f, ray: vec3f, t: f32) -> vec4f {
-    var plan: vec2f = turn(ray.xz,-0.105+0.042*sin(t));
-    var rd: vec3f = vec3f(plan.x,ray.y+0.018*sin(2.0*t),plan.y);
-    var z: f32 = 2.14;
-    var roof: f32 = -0.39+0.018*cos(3.0*t);
-    var deck: f32 = (roof-0.105)/rd.y;
-    var lip: f32 = roof/rd.y;
-    if (rd.y > -0.041 || lip*rd.z > z) { return vec4f(0.0); }
-    var side: f32 = sign(rd.x);
-    var slope: f32 = abs(rd.x)+0.266*rd.z;
-    var inner: f32 = (0.266*z-0.081)/max(0.01,slope);
-    if (slope*lip > 0.266*z) { return vec4f(0.0); }
-    var hit: f32 = max(lip,min(inner,deck));
-    var p: vec3f = rd*hit;
-    var rim: f32 = smoothstep(-0.003,0.006,0.081+lip*slope-0.266*z);
-    var wall: f32 = smoothstep(0.0,0.008,deck-inner);
-    var s: f32 = mix(p.x,p.y*0.81+side*1.2,wall);
-    s = mix(s,slope*lip*1.251,rim);
-    var grain: vec2f = vec2f(s,p.z);
-    var burl: f32 = fbm(grain*vec2f(32.0,2.74));
-    var knots: f32 = fbm(grain*vec2f(119.0,14.0)+vec2f(burl*1.91));
-    var stain: f32 = smoothstep(0.22,0.75,knots)*0.47+0.40*burl;
-    var board: f32 = floor(s*10.3+0.53);
-    var bead: f32 = length(vec2f(fract(s*10.3+0.53)-0.52,fract(p.z*3.5)*3.0-1.5));
-    stain += hashCell(vec2f(board,5.0))*0.24;
-    var joint: f32 = ridge(fract(s*10.3+0.53)-0.5,0.029);
-    var wet: f32 = smoothstep(0.54,0.76,knots)*0.46+0.066*rim;
-    var teak: vec3f = mix(vec3f(0.037,0.015,0.008),vec3f(0.312,0.117,0.061),stain*stain);
-    teak *= 0.906+0.421*rim-0.63*wall-0.45*joint;
-    teak += vec3f(0.294,0.181,0.145)*wet*(0.7+side*0.27);
-    teak += vec3f(1.963,0.645,0.167)*(1.0-side)*rim*wet;
-    var nail: f32 = 1.0-smoothstep(0.039,0.064,bead);
-    teak = mix(teak,vec3f(0.117,0.081,0.055)*knots,nail);
-    teak += vec3f(0.186,0.094,0.037)*ridge(bead-0.031,0.014);
-    teak *= mix(0.68,1.06,smoothstep(0.0,0.08,abs(slope*hit-0.266*z+0.081)));
-    return vec4f(teak,hit);
+    var plan: vec2f = turn(ray.xz,-0.117+0.037*sin(t));
+    var pitch: vec2f = turn(vec2f(ray.y,plan.y),0.013*sin(2.0*t));
+    var rd: vec3f = vec3f(plan.x,pitch.x,pitch.y);
+    if (rd.y>= -0.058 || rd.z<=0.0) { return vec4f(0.0); }
+    var z: f32 = 2.123;
+    var height: f32 = -0.436+0.013*cos(3.0*t);
+    var lip: f32 = height/(rd.y-0.029*rd.z);
+    var side: f32 = flank(rd.x);
+    var slope: f32 = abs(rd.x)+0.283*rd.z;
+    var bow: f32 = z-lip*rd.z;
+    var x: f32 = 0.283*z-slope*lip-0.035*bow*bow;
+    if (x<0.0 || bow<0.047+9.6*sq(rd.x*lip)) { return vec4f(0.0); }
+    var thickness: f32 = 0.033;
+    var deck: f32 = (height-0.098)/rd.y;
+    var speed: f32 = slope-0.044*(rd.y-0.029*rd.z);
+    // Solve the curved side plank in its local frame. Use the
+    // conjugate root to avoid cancellation at the outer gunwale.
+    var offset: f32 = 0.283*z-thickness-0.044*height-0.035*z*z;
+    var axial: f32 = speed-0.07*rd.z*z;
+    var wall: f32 = 2.0*offset/(axial+sqrt(axial*axial+0.14*rd.z*rd.z*offset));
+    var hit: f32 = min(wall,deck);
+    var face: f32 = 0.0;
+    if (wall<deck) { face = 1.0; }
+    if (x<thickness || bow<0.153) { hit = lip; face = 2.0; }
+    var rim: f32 = step(1.9,face);
+    var rib: f32 = 0.0;
+    var crossbar: f32 = 0.0;
+    for (var j: i32 = 0; j<3; j++) {
+        var start: f32 = 0.893+0.251*f32(j);
+        var h: f32 = max((height-0.087)/rd.y,start/rd.z);
+        if (h<hit && h*rd.z<start+0.057) {
+            hit = h;
+            rib = 1.0;
+            face = 0.0;
+            crossbar = start;
+        }
+    }
+    var p: vec3f = hit*rd;
+    var y: f32 = height+0.029*p.z-p.y;
+    var u: f32 = p.x;
+    var v: f32 = p.z;
+    if (face==1.0) { u = y+side*1.2; v = p.z; }
+    if (face==2.0) { u = x+side*3.03; v = p.z; }
+    if (rib>0.5) { u = p.z-0.47*p.y; v = p.x+2.0*crossbar; }
+    var grainId: f32 = u*11.391+0.5;
+    var board: f32 = floor(grainId);
+    var edge: f32 = abs(fract(grainId)-0.5);
+    var join: f32 = smoothstep(0.431,0.486,edge)*(1.0-rib)*(1.0-rim);
+    var plank: vec2f = vec2f(u,v);
+    var wave: vec4f = fieldAt(plank*vec2f(6.21,1.331));
+    var cedar: vec4f = fieldAt(plank*vec2f(19.39,2.17)+vec2f(0.21*wave.y,0.319*wave.x));
+    var groove: f32 = 0.5+0.5*cos(u*831.0+9.41*wave.x+1.91*cedar.y);
+    var tone: f32 = sat(0.33*wave.y+0.32*wave.x+0.191*cedar.x+0.17*hashCell(vec2f(board,5.0))+0.15*cedar.z);
+    var scar: f32 = smoothstep(0.65,0.88,cedar.z)*(1.0-0.67*groove);
+    var color: vec3f = mix(vec3f(0.013,0.007,0.009),vec3f(0.317,0.113,0.049),tone*tone);
+    color *= (0.779+0.144*groove+0.321*cedar.w)*(1.0-0.53*scar);
+    var bevel: f32 = ridge(edge-0.41,0.031)*(1.0-rim);
+    var wet: f32 = smoothstep(0.381,0.741,0.29*wave.y+0.51*cedar.y+0.316*cedar.w);
+    var contact: f32 = sat((0.283*(z-p.z)-0.035*sq(z-p.z)-abs(p.x)-thickness)*21.0);
+    var shine: f32 = wet*wet;
+    if (face<0.5) {
+        var distanceRib: f32 = abs(fract((p.z-0.922)/0.251+0.5)-0.5);
+        var occlusion: f32 = mix(1.0,0.36,ridge(distanceRib,0.198)*(1.0-rib));
+        color *= (0.39+0.67*contact)*occlusion;
+        color += vec3f(0.477,0.228,0.226)*shine*(0.241+0.711*contact)*occlusion;
+        color += vec3f(0.265,0.133,0.041)*bevel;
+        if (rib>0.5) {
+            color *= 0.71+0.37*smoothstep(0.001,0.006,p.z-crossbar);
+            color += vec3f(0.31,0.149,0.074)*ridge(p.z-crossbar-0.003,0.002);
+        }
+    } else if (face<1.5) {
+        color *= (0.49+0.93*smoothstep(0.0,0.096,p.y-height+0.098))*(0.91+side*0.291);
+        color += vec3f(0.19,0.094,0.038)*(bevel+shine)*(0.53+0.41*side);
+        color *= 1.0-0.46*ridge(y-0.016,0.017);
+    } else {
+        var bevelLip: f32 = ridge(x-0.005,0.0031)+ridge(x-thickness+0.005,0.003);
+        var bevelCap: f32 = ridge(p.z-z+0.071,0.006)+ridge(p.z-z+0.213,0.007);
+        color *= 1.0+0.471*cedar.z;
+        color += vec3f(1.84,0.654,0.199)*(0.341-0.26*side)*(0.173+shine+bevelLip+bevelCap);
+        color += vec3f(1.16,0.376,0.104)*bevelLip*(0.31+wet);
+        color *= mix(0.47,1.0,smoothstep(0.0,0.008,x));
+    }
+    color *= 1.0-0.74*join;
+    var nail: vec2f = vec2f((fract(grainId)-0.5)*0.088,(fract((v-0.059)/0.247)-0.5)*0.247);
+    if (face>1.5) { nail = vec2f(x-0.024,0.218*(fract(v/0.218)-0.5)); }
+    var bead: f32 = length(nail);
+    color *= 0.34+0.66*smoothstep(0.0049,0.008,bead);
+    color += vec3f(0.31,0.16,0.076)*ridge(bead-0.004,0.0011);
+    color += vec3f(0.89,0.717,0.47)*ridge(length(nail+vec2f(0.002)),0.0014);
+    return vec4f(color,hit);
+}
+// Every petal is an inclined ellipsoid. The spiralling whorls shade
+// each other from the calyx outward. A closed bud rises on a green stem.
+fn blossom(to: vec3f, rd: vec3f, size: f32, a: f32, t: f32, limit: f32) -> vec4f {
+    var best: vec4f = vec4f(0.0,0.0,0.0,limit);
+    var scale: f32 = abs(size);
+    var origin: vec3f = to+vec3f(0.0,0.061*scale,0.0);
+    if (size<0.0) {
+        origin.y += 0.193*scale;
+        var crossRay: vec2f = vec2f(-rd.z,rd.x);
+        var l: f32 = length(crossRay);
+        var h: f32 = dot(to.xz,rd.xz)/max(1.0e-6,l*l);
+        var y: f32 = h*rd.y-to.y;
+        if (y>0.0 && y<0.237*scale && h<limit && h>0.0) {
+            var k: f32 = dot(crossRay,to.xz)/max(0.0001,l);
+            if (abs(k)<0.006) { best = vec4f(vec3f(0.101,0.111,0.017)*(0.71+101.0*k),h); }
+        }
+    }
+    var testD: f32 = dot(origin,rd);
+    if (testD<0.0 || testD>limit+0.148*scale || length(origin-testD*rd)>0.148*scale) { return best; }
+    for (var k: i32 = 0; k<21; k++) {
+        var f: f32 = f32(k);
+        var turnA: f32 = f*2.39996+a;
+        var incline: f32 = 0.171+0.059*f+0.111*cos(2.0*t+a+0.11*f);
+        if (size<0.0) { incline = 1.177+0.0163*f; }
+        var side: vec3f = vec3f(cos(turnA),0.0,sin(turnA));
+        var axis: vec3f = side*cos(incline)+vec3f(0.0,sin(incline),0.0);
+        var across: vec3f = vec3f(side.z,0.0,-side.x);
+        var norm: vec3f = cross(across,axis);
+        var base: vec3f = origin+(0.064-0.001*f)*scale*axis;
+        var radii: vec3f = scale*vec3f(0.023+0.006*abs(sin(turnA)),0.009,0.073-0.0007*f);
+        var w: vec3f = vec3f(dot(base,across),dot(base,norm),dot(base,axis))/radii;
+        var v: vec3f = vec3f(dot(rd,across),dot(rd,norm),dot(rd,axis))/radii;
+        var b: f32 = dot(w,v)/dot(v,v);
+        var c: vec3f = w-b*v;
+        var hh: f32 = 1.0-dot(c,c);
+        if (hh>0.0) {
+            var d: f32 = b-sqrt(hh/dot(v,v));
+            if (d>0.0 && d<best.a) {
+                var q: vec3f = d*v-w;
+                var core: f32 = smoothstep(-0.91,0.77,q.z);
+                var band: f32 = 0.93+0.07*cos(17.0*q.x+1.131*q.z);
+                var petal: vec3f = mix(vec3f(0.517,0.167,0.027),vec3f(2.171,1.641,1.121),core);
+                var blush: f32 = smoothstep(0.43,0.91,q.z)*smoothstep(0.061,0.711,sin(turnA*4.0));
+                petal *= vec3f(1.0,1.0-0.18*blush,1.0-0.16*blush);
+                if (size<0.0) { petal = mix(vec3f(0.089,0.131,0.017),vec3f(1.49,0.61,0.417),core); }
+                var longEdge: f32 = 0.63+0.37*sq(q.x)+0.23*q.z;
+                var light: f32 = (0.49+0.37*hh+0.36*sat(dot(sunway(),axis)))*band;
+                best = vec4f(petal*light*longEdge,d);
+            }
+        }
+    }
+    return best;
 }
 
-// Shallow radial bowls and curled rims float just above the water. Find
-// the bent leaf height along the eye ray before shading the veins.
+fn blade(q: vec2f, l: f32, az: f32, edge: f32, seed: f32, normal: vec3f, rd: vec3f) -> vec3f {
+    var split: f32 = az+0.017*sin(5.19*l+seed);
+    var angle: f32 = 9.0*split;
+    var capillary: f32 = ridge(sin(angle),0.107);
+    var twig: f32 = ridge(sin(55.0*l+2.51*abs(sin(angle))+0.31*sin(8.0*split)),0.227);
+    var tissue: vec4f = fieldAt(q*vec2f(0.531,0.639)+vec2f(seed,0.311*seed));
+    var wax: f32 = 0.467*tissue.y+0.43*tissue.x+0.189*tissue.z;
+    var rim: f32 = smoothstep(edge-0.071,edge-0.008,l);
+    var decay: f32 = smoothstep(0.401,0.887,tissue.y+0.29*rim+0.11*tissue.w);
+    var vein: f32 = 0.141*capillary+0.044*twig;
+    var glow: f32 = sat(0.359+0.107*cos(angle*2.0)+0.671*wax-0.309*l+vein);
+    var leaf: vec3f = mix(vec3f(0.012,0.034,0.011),vec3f(0.337,0.451,0.086),glow*glow);
+    leaf = mix(leaf,vec3f(0.286,0.117,0.021)*(wax+0.09),0.391*decay);
+    var facing: f32 = sat(0.5+0.5*dot(normal,-rd));
+    var sunlight: f32 = sat(dot(normal,sunway()));
+    leaf *= (0.269+0.91*facing+0.73*sunlight)*(0.69+0.57*fract(seed*131.731));
+    leaf += vec3f(0.837,0.451,0.171)*(0.037*capillary+0.131*rim+0.114*ridge(l,0.097));
+    leaf += vec3f(1.39,0.717,0.271)*pow(sat(dot(reflect(rd,normal),sunway())),49.0)*tissue.y;
+    var tile: vec2f = q*11.0+vec2f(seed);
+    var id: f32 = hashCell(floor(tile));
+    var local: vec2f = fract(tile)-vec2f(0.191+0.56*fract(id*31.716),0.251+0.54*fract(id*101.1));
+    var dropSize: f32 = 0.057+0.146*sq(id);
+    var lens: vec2f = local/dropSize;
+    var radius: f32 = length(lens);
+    if (id>0.583 && radius<1.391) {
+        var dotLight: f32 = ridge(length(lens-vec2f(-0.342,0.319)),0.331);
+        var dew: f32 = (1.0-smoothstep(0.63,1.18,radius))*smoothstep(0.583,0.677,id);
+        leaf *= 1.0-0.61*ridge(radius-0.94,0.213);
+        var c: vec3f = leaf*(0.41+1.7*sat(-lens.y))+vec3f(0.94,0.731,0.477)*(2.93*dotLight+0.321*ridge(radius-0.78,0.117));
+        leaf = mix(leaf,c,dew);
+    }
+    return leaf;
+}
+// Intersect each leaf's tilted paraboloid along the view ray. Both
+// roots matter where an upturned edge obscures the far side of a pad.
 fn lilies(ro: vec3f, rd: vec3f, water: vec3f, t: f32) -> vec4f {
-    if (water.z > 12.5 || rd.y > -0.031) { return vec4f(0.0); }
-    var grid: vec2f = (ro.xz+rd.xz*((0.014-ro.y)/rd.y))*1.76;
-    var best: vec4f = vec4f(0.0,0.0,0.0,1e3);
-    var shade: f32 = 0.0;
-    var start: vec2f = floor(grid)-vec2f(1.0);
-    for (var j: i32 = 0; j < 9; j++) {
-        var tile: vec2f = start+vec2f(f32(j%3),f32(j/3));
-        var id: f32 = hashCell(tile);
-        var center: vec2f = (tile+vec2f(0.25+0.54*id,0.25+0.50*hashCell(tile+vec2f(3.0))))/1.76;
-        if (abs(center.x) < 1.13+0.38*center.y+0.25*sin(center.y*1.51)-0.605*sign(center.x) || center.y > 6.16 || id < 0.13) { continue; }
-        var a: f32 = id*148.1;
-        center += 0.057*vec2f(cos(t+a),sin(2.0*t+a));
-        var rad: f32 = (0.166+0.156*hashCell(tile+vec2f(0.0,24.0)))*(0.63+0.59*uniforms.petals);
-        var q: vec2f = (water.xz-center)/rad;
-        var y0: f32 = 0.014+0.009*sin(2.0*t+a);
-        var pivot: f32 = (y0-ro.y)/rd.y;
-        var pivotPt: vec2f = (ro.xz+rd.xz*pivot-center)/rad;
-        var len: f32 = length(pivotPt);
-        shade = max(shade,1.0-smoothstep(0.872,1.23,len));
-        if (len < 1.45) {
-            var angle: f32 = atan2(pivotPt.y,pivotPt.x)+a;
-            var h: f32 = 0.019*sq(len)*(0.67+0.42*cos(angle*5.0)+0.22*sin(angle*14.0));
-            var z: f32 = pivot+h/rd.y;
-            q = (ro.xz+rd.xz*z-center)/rad;
-            var l: f32 = length(q);
-            var az: f32 = atan2(q.y,q.x)+a;
-            var notch: f32 = 1.0-0.965*smoothstep(0.981,0.996,cos(az));
-            var lip: f32 = notch+0.036*cos(14.0*az)+0.014*sin(37.0*az);
-            if (l < lip && z < best.a) {
-                var capillary: f32 = ridge(sin(12.0*az+0.29*sin(35.0*l)),0.143);
-                var wax: f32 = fbm(q*8.77+vec2f(a));
-                var drop: f32 = noise2(q*46.0);
-                var dew: f32 = smoothstep(0.841,0.97,drop);
-                var rim: f32 = smoothstep(lip-0.033,lip,l);
-                var glow: f32 = sat(0.43+0.21*cos(az*5.0)+0.41*wax-0.36*l+0.14*capillary);
-                var leaf: vec3f = mix(vec3f(0.033,0.052,0.011),vec3f(0.418,0.457,0.083),glow*(0.51+id*0.96));
-                leaf += vec3f(0.286,0.142,0.039)*(rim+0.28*capillary);
-                leaf += vec3f(0.97,0.665,0.38)*dew*(0.43+glow);
-                best = vec4f(leaf,z);
+    if (rd.y*ro.y>=0.0 || rd.z<=0.0) { return vec4f(0.0); }
+    var slope: vec2f = vec2f(rd.x,abs(rd.y))/rd.z;
+    var lookup: vec2f = (slope+vec2f(2.0,0.0))*vec2f(32.0,64.0);
+    var words: vec4f = vec4f(1048575.0);
+    if (lookup.x>=0.0 && lookup.x<128.0 && lookup.y<96.0) {
+        words = textureLoad(reedsTex,vec2i(lookup),0);
+    }
+    var best: vec4f = vec4f(0.0,0.0,0.0,1000.0);
+    var shadow: f32 = 0.0;
+    for (var lane: i32 = 0; lane<4; lane++) {
+        var bits: u32 = u32(words[lane]);
+        for (var j: i32 = 0; j<20; j++) {
+            if (bits==0u) { break; }
+            var i: i32 = 20*lane+i32(bitcast<u32>(f32(bits & (~bits+1u)))>>23u)-127;
+            bits = bits & (bits-1u);
+            var bed: vec4f = textureLoad(bedsTex,vec2i(0,i),0);
+            var shape: vec4f = textureLoad(bedsTex,vec2i(1,i),0);
+            var to: vec3f = bed.xyz-ro;
+            if (shape.w!=0.0) {
+                var flower: vec4f = blossom(to,rd,shape.w,shape.x,t,best.a);
+                if (flower.a<best.a) { best = flower; }
+            }
+            var r: f32 = bed.w;
+            var horizontal: vec2f = to.xz;
+            var z: f32 = dot(horizontal,rd.xz)/max(0.000001,dot(rd.xz,rd.xz));
+            var v: vec2f = rd.xz/r;
+            var base: vec2f = (rd.xz*z-horizontal)/r;
+            if (dot(base,base)>1.591) { continue; }
+            var distancePad: f32 = length(water.xz-bed.xz)/r;
+            shadow = max(shadow,1.0-smoothstep(0.656,1.261,distancePad));
+            var tilt: vec2f = shape.y*vec2f(cos(shape.x),sin(shape.x));
+            var a: f32 = shape.z*dot(v,v);
+            var b: f32 = 0.5*(dot(tilt,v)-rd.y)+shape.z*dot(v,base);
+            var c: f32 = to.y-z*rd.y+dot(tilt,base)+shape.z*dot(base,base);
+            var discrim: f32 = b*b-a*c;
+            if (discrim<=0.0) { continue; }
+            var root: f32 = -b-flank(b)*sqrt(discrim);
+            for (var which: i32 = 0; which<2; which++) {
+                var shift: f32 = root/max(a,0.00000001);
+                if (which==1) { shift = c*flank(root)/max(0.00000001,abs(root)); }
+                var d: f32 = z+shift;
+                if (d<=0.0 || d>=best.a || ro.y+rd.y*d<0.0) { continue; }
+                var q: vec2f = base+shift*v;
+                var l: f32 = length(q);
+                if (l>1.091) { continue; }
+                var az: f32 = atan2(q.y,q.x+0.00000001)+shape.x;
+                var cut: f32 = 1.0-0.901*smoothstep(0.976,0.996,cos(az));
+                var lip: f32 = cut+0.039*cos(13.0*az)+0.024*sin(27.0*az+shape.x)+0.011*sin(54.0*az);
+                if (l>=lip) { continue; }
+                var grad: vec2f = (tilt+2.0*shape.z*q)/r;
+                grad += 0.066*vec2f(-q.y,q.x)*sin(13.0*az);
+                var normal: vec3f = normalize(vec3f(-grad.x,1.0,-grad.y));
+                best = vec4f(blade(q,l,az,lip,f32(i)+0.3,normal,rd),d);
             }
         }
     }
-    // A blossom above the surface can project several cells away
-    // from the ray's intersection with the water at grazing incidence.
-    var first: vec2f = (ro.xz+rd.xz*((0.021-ro.y)/rd.y))*1.76;
-    var last: vec2f = (ro.xz+rd.xz*((0.19-ro.y)/rd.y))*1.76;
-    start = floor(min(first,last)-vec2f(0.26));
-    var endCell: vec2f = floor(max(first,last)+vec2f(0.26));
-    var columns: i32 = i32(endCell.x-start.x)+1;
-    var cells: i32 = columns*(i32(endCell.y-start.y)+1);
-    for (var j: i32 = 0; j < 121; j++) {
-        if (j >= cells) { break; }
-        var tile: vec2f = start+vec2f(f32(j%columns),f32(j/columns));
-        var id: f32 = hashCell(tile);
-        var center: vec2f = (tile+vec2f(0.25+0.54*id,0.25+0.50*hashCell(tile+vec2f(3.0))))/1.76;
-        if (abs(center.x) < 1.13+0.38*center.y+0.25*sin(center.y*1.51)-0.605*sign(center.x) || center.y > 6.16 || id < 0.795) { continue; }
-        var a: f32 = id*148.1;
-        center += 0.057*vec2f(cos(t+a),sin(2.0*t+a));
-        var y0: f32 = 0.014+0.009*sin(2.0*t+a);
-        var bloom: vec3f = vec3f(center.x,y0+0.043,center.y);
-        var to: vec3f = bloom-ro;
-        var testD: f32 = dot(to,rd);
-        if (length(to-testD*rd) > 0.169) { continue; }
-        for (var k: i32 = 0; k < 16; k++) {
-            var turnA: f32 = f32(k)*2.4+a;
-            var incline: f32 = 0.48+f32(k)*0.052+0.094*cos(2.0*t+a);
-            var side: vec3f = vec3f(cos(turnA),0.0,sin(turnA));
-            var axis: vec3f = side*cos(incline)+vec3f(0.0,sin(incline),0.0);
-            var across: vec3f = vec3f(side.z,0.0,-side.x);
-            var norm: vec3f = cross(axis,across);
-            var base: vec3f = to+0.048*axis;
-            var w: vec3f = vec3f(dot(base,across),dot(base,norm),dot(base,axis))/vec3f(0.026,0.009,0.068);
-            var v: vec3f = vec3f(dot(rd,across),dot(rd,norm),dot(rd,axis))/vec3f(0.026,0.009,0.068);
-            var b: f32 = dot(w,v)/dot(v,v);
-            var c: vec3f = w-b*v;
-            var hh: f32 = 1.0-dot(c,c);
-            if (hh > 0.0) {
-                var d: f32 = b-sqrt(hh/dot(v,v));
-                if (d < best.a) {
-                    var core: f32 = smoothstep(-0.6,0.68,d*v.z-w.z);
-                    var petal: vec3f = mix(vec3f(0.68,0.196,0.038),vec3f(2.61,1.85,1.32),core);
-                    best = vec4f(petal*(0.465+0.42*hh),d);
-                }
-            }
-        }
-    }
-    if (best.a < 990.0) { return best; }
-    return vec4f(shade,0.0,0.0,0.0);
+    if (best.a<990.0) { return best; }
+    return vec4f(shadow,0.0,0.0,0.0);
 }
-
 fn draw(uv: vec2f) -> vec4f {
     var t: f32 = clockPhase();
     var ro: vec3f = camera();
@@ -538,7 +732,7 @@ fn draw(uv: vec2f) -> vec4f {
     if (dist >= 184.0) { return vec4f(hills(ro,rd,t),dist); }
     var n: vec3f = lakeNormal(p,t);
     var bounce: vec3f = reflect(rd,n);
-    bounce.y = max(0.001,bounce.y);
+    bounce = normalize(vec3f(bounce.x,max(0.001,bounce.y),bounce.z));
     var mirrored: vec2f = bellRay(p,bounce,185.0);
     var color: vec3f = vec3f(0.0);
     if (mirrored.y >= 0.0) {
@@ -546,20 +740,45 @@ fn draw(uv: vec2f) -> vec4f {
     } else {
         color = hills(p,bounce,t);
     }
+    var shadowPad: f32 = 0.0;
+    if (dist<8.7) {
+        var virtualEye: vec3f = vec3f(ro.x,-ro.y,ro.z);
+        var virtualRay: vec3f = normalize(vec3f(rd.x+0.21*n.x,-rd.y+0.13*n.z,rd.z));
+        var pad: vec4f = lilies(virtualEye,virtualRay,p,t);
+        if (pad.a>0.0 && pad.a<dist+mirrored.x) {
+            var reflectPad: f32 = 1.0-smoothstep(7.31,8.7,dist);
+            color = mix(color,pad.rgb,reflectPad);
+            shadowPad = reflectPad;
+        }
+    }
     var fres: f32 = 0.294+0.703*pow(1.0-sat(dot(-rd,n)),2.55);
     var tide: vec3f = vec3f(0.011,0.062,0.046)*(0.76+0.45*noise2(p.xz));
     color = mix(tide,color,fres);
-    color += vec3f(1.44,0.627,0.079)*pow(sat(dot(sunway(),bounce)),789.0);
+    // The unresolved short waves broaden the reflection down the lake.
+    var sun: vec3f = sunway();
+    var crossSun: f32 = bounce.x*sun.z-bounce.z*sun.x;
+    var width: f32 = 0.0169+0.072*abs(rd.y);
+    var flow: vec2f = vec2f(1.67*p.x+0.23*sin(t),8.13*p.z+0.49*cos(2.0*t));
+    var crest: vec4f = fieldAt(flow);
+    var crestLight: f32 = smoothstep(0.527,0.77,0.42*crest.y+0.547*crest.x+0.153*crest.z+2.91*(n.z+n.x));
+    var gleam: f32 = ridge(crossSun,width)*ridge(bounce.y-sun.y,0.271);
+    var trail: f32 = ridge(crossSun,width*3.671);
+    var visible: f32 = (1.0-step(-0.5,mirrored.y))*(1.0-shadowPad);
+    color += visible*(vec3f(0.637,0.119,0.031)*trail*(0.35+crestLight)+vec3f(11.6,4.1,0.919)*gleam*crestLight);
+    color += visible*vec3f(1.11,0.417,0.11)*pow(sat(dot(sun,bounce)),1189.0);
     // Detached petal boats with small menisci, carried by the breeze.
     var flotsam: vec2f = p.xz*vec2f(1.66,1.73)+vec2f(0.32*cos(t),0.44*sin(t));
     var tile: vec2f = floor(flotsam);
     var seed: f32 = hashCell(tile);
-    if (seed > 0.695 && dist < 12.0) {
-        var pos: vec2f = fract(flotsam)-vec2f(0.35,0.46);
+    if (seed > 0.472 && dist < 12.0) {
+        var pos: vec2f = fract(flotsam)-vec2f(0.235+0.54*fract(seed*81.3),0.219+0.556*fract(seed*31.7));
         pos = turn(pos,seed*57.36+0.42*sin(2.0*t+seed));
         var fold: f32 = length(vec2f(pos.x,pos.y*1.65+0.016*cos(pos.x*34.0)));
-        var edge: f32 = 1.0-smoothstep(0.043,0.064,fold);
+        var edge: f32 = 1.0-smoothstep(0.057,0.078,fold);
+        var contact: f32 = ridge(fold-0.069,0.034)*(1.0-smoothstep(6.0,12.0,dist))*uniforms.petals;
+        color *= 1.0-0.67*contact;
         var blush: vec3f = mix(vec3f(1.85,0.574,0.394),vec3f(2.12,1.77,1.14),sat(pos.x*9.0+0.5));
+        blush *= 0.61+0.391*ridge(pos.y+0.019,0.011)+0.41*smoothstep(0.013,0.053,fold);
         color = mix(color,blush,edge*(1.0-smoothstep(6.0,12.0,dist))*uniforms.petals);
     }
     return vec4f(color*(1.0-0.66*leaf.x),dist);

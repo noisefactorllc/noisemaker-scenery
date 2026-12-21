@@ -53,6 +53,27 @@ float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
+float ridge(float d, float w) { return exp(-sq(d/w)); }
+float flank(float x) { return mix(-1.0,1.0,step(0.0,x)); }
+vec3 safeUnit(vec3 p) { return p*inversesqrt(max(1.0e-12,dot(p,p))); }
+
+float clockPhase() { return 6.28318530718*fract(time); }
+vec3 camera() {
+    float t = clockPhase();
+    return vec3((travel-0.5)*1.72,0.638+0.29*(altitude-0.5)+0.033*sin(3.0*t),1.96*(approach-0.5));
+}
+
+vec3 viewRay(vec2 uv) {
+    float t = clockPhase();
+    float upright = 1.0-smoothstep(0.6,1.48,resolution.x/resolution.y);
+    vec2 p = turn((uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.16),0.014*sin(2.0*t));
+    vec2 yz = turn(vec2(p.y,0.989+0.028*upright),-0.096-0.068*upright+0.016*cos(2.0*t));
+    vec2 xz = turn(vec2(p.x,yz.y),0.084*(travel-0.5)-0.205*upright+0.014*sin(t));
+    return normalize(vec3(xz.x,yz.x,xz.y));
+}
+vec3 sunway() {
+    return normalize(vec3(-0.367,0.142+0.168*dawn,1.0));
+}
 
 vec3 expose(vec3 c) {
     vec3 light = max(c,vec3(0.0));
@@ -64,25 +85,6 @@ vec3 expose(vec3 c) {
     vec3 colorGain = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
-
-float clockPhase() { return 6.28318530718*fract(time); }
-vec3 camera() {
-    float t = clockPhase();
-    return vec3((travel-0.5)*1.98,0.638+0.29*(altitude-0.5)+0.033*sin(3.0*t),2.44*(approach-0.5));
-}
-
-vec3 viewRay(vec2 uv) {
-    float t = clockPhase();
-    float upright = 1.0-smoothstep(0.6,1.48,resolution.x/resolution.y);
-    vec2 p = turn((uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.16),0.014*sin(2.0*t));
-    vec2 yz = turn(vec2(p.y,0.989+0.028*upright),-0.085-0.068*upright+0.016*cos(2.0*t));
-    vec2 xz = turn(vec2(p.x,yz.y),0.084*(travel-0.5)-0.205*upright+0.014*sin(t));
-    return normalize(vec3(xz.x,yz.x,xz.y));
-}
-vec3 sunway() {
-    return normalize(vec3(-0.367,0.184+0.172*dawn,1.0));
-}
-
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     vec3 light = vec3(0.0);
@@ -103,7 +105,7 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         float r = dot(delta,delta)/sq(rad);
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3(0.94,0.657,0.37)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += (1.0-smoothstep(0.072,0.096,length(delta)))*vec3(0.94,0.657,0.37)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*motes;
 }
