@@ -119,12 +119,12 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 128,
+      "height": 222,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 32,
+      "height": 37,
       "format": "rgba32f"
     },
     "_solar": {
@@ -149,9 +149,19 @@
   },
   "passes": [
     {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
       "name": "pose",
       "program": "pose",
-      "inputs": {},
+      "inputs": {
+        "landTex": "_land"
+      },
       "outputs": {
         "color": "_pose"
       }
@@ -175,14 +185,6 @@
       },
       "outputs": {
         "color": "_solar"
-      }
-    },
-    {
-      "name": "land",
-      "program": "land",
-      "inputs": {},
-      "outputs": {
-        "color": "_land"
       }
     },
     {

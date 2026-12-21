@@ -14,6 +14,7 @@ struct Uniforms {
     bankAngle: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var landTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -22,73 +23,84 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+
+// The procession ascends on a rising curve. Keep the distant bends
+// in the same frame as the nearest steps and the wind-carved valley.
+fn procession(z: f32, t: f32) -> f32 {
+    var a: f32 = 0.197*z+0.471*sin(t)+0.131*cos(2.0*t);
+    return 0.061*z-(2.17+0.041*z)*sin(a)+0.37*sin(t*2.0+0.051*z);
+}
+fn floorAt(p: vec2f) -> f32 {
+    var pixel: vec2f = clamp(p/0.084+vec2f(319.5,85.5),vec2f(0.0),vec2f(638.999,510.999));
+    var i: vec2i = vec2i(floor(pixel));
+    var f: vec2f = fract(pixel);
+    return mix(mix(textureLoad(landTex,i,0).r,textureLoad(landTex,i+vec2i(1,0),0).r,f.x),
+               mix(textureLoad(landTex,i+vec2i(0,1),0).r,textureLoad(landTex,i+vec2i(1,1),0).r,f.x),f.y);
 }
 
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
 
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
-// Store the local frame and the surface key once per solid.
+// Cull the far return behind the eye. Materials repeat once per loop,
+// while the curve continues to rise past the last visible foreground tread.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/4.0);
-    var j: f32 = floor(pixel.y)-g*4.0;
-    var seed: f32 = hashCell(vec2f(g,17.0));
-    var a: f32 = hashCell(vec2f(g,j));
-    var b: f32 = hashCell(vec2f(g,j+23.0));
-    var c: f32 = hashCell(vec2f(g,j+45.0));
-    var side: f32 = 1.0-4.0*fract(g*0.5);
-    var key: f32 = a;
-
-    // The next stair replaces the previous one behind the eye.
-    var stepZ: f32 = 32.0*fract(g/32.0-fract(uniforms.time))-2.0;
-    var u: f32 = g*0.19634954;
-    var x: f32 = 3.41*sin(u);
-    var y: f32 = stepZ*0.191+0.051*uniforms.ascend*cos(3.0*t+u*3.0);
-    var center: vec3f = vec3f(x,y,stepZ*1.14);
-    var yaw: f32 = 0.49*cos(u);
-    var direction: vec3f = vec3f(uniforms.bankAngle*0.091*sin(u),1.0,0.024*cos(2.0*u+2.0*t));
-    var extent: vec3f = vec3f(1.91,0.159,0.721);
-    key = 0.0;
-    if (j == 1.0) {
-        center.y += 0.124;
-        center += vec3f(-sin(yaw)*0.649,0.0,-cos(yaw)*0.649);
-        extent = vec3f(1.94,0.03,0.063);
-        key = 1.0;
-    } else if (j > 1.0) {
-        var edge: f32 = 2.0*j-5.0;
-        var h: f32 = 0.27+1.91*step(0.91,cos(u*8.0));
-        center += vec3f(edge*cos(yaw)*1.81,h*0.5,-edge*sin(yaw)*1.81);
-        extent = vec3f(0.117,h*0.5,0.117);
-        key = 2.0;
-    }
-
-    var axis: vec3f = normalize(direction);
-    var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
+    var row: i32 = i32(pixel.y);
+    var groupId: i32 = row/6;
+    var j: i32 = row%6;
+    var k: f32 = f32(groupId*4+j%4);
+    var s: f32 = 128.0*fract((k-32.0*fract(uniforms.time))/128.0)-6.0;
+    var z: f32 = 0.81*s;
+    var x: f32 = procession(z,t);
+    var slope: f32 = (procession(z+0.405,t)-procession(z-0.405,t))/0.81;
+    var bank: f32 = (0.031+uniforms.bankAngle*0.117)*sin(0.197*z+0.47*sin(t));
+    var height: f32 = s*(0.171+0.031*uniforms.ascend)+0.00311*max(0.0,s-11.0)*max(0.0,s-11.0);
+    var center: vec3f = vec3f(x,height,z);
+    // As step height falls below the pixel footprint, carry the rise
+    // along the tread tangent so the outer stringer remains continuous.
+    var pitch: f32 = (0.171+0.031*uniforms.ascend+0.00622*max(0.0,s-11.0))/0.81;
+    var incline: f32 = pitch/(1.0+slope*slope)*smoothstep(7.31,27.0,z)*0.97;
+    var axis: vec3f = normalize(vec3f(bank-incline*slope,1.0,-bank*slope-incline));
+    var right: vec3f = normalize(cross(axis,vec3f(slope,0.0,1.0)));
     var front: vec3f = cross(right,axis);
-    if (pixel.x < 1.0) { return vec4f(center,key); }
-    if (pixel.x < 2.0) { return vec4f(right,extent.x); }
-    if (pixel.x < 3.0) { return vec4f(axis,extent.y); }
+    var depth: f32 = 0.461*sqrt(1.0+slope*slope+incline*incline*(1.0+slope*slope)*(1.0+slope*slope))+0.139;
+    var thickness: f32 = 0.189+0.121*smoothstep(9.0,31.0,z);
+    var key: f32 = k-32.0*floor(k/32.0);
+    var extent: vec3f = vec3f(1.691,thickness,depth);
+    if (j>=4) {
+        var side: f32 = f32(2*j-9);
+        var lift: f32 = 0.031+(0.217+0.171*hashCell(vec2f(key,side)))*smoothstep(14.31,29.0,z);
+        center += side*right*1.633+axis*(thickness-0.041);
+        center.y += lift*0.5;
+        extent = vec3f(0.031,lift*0.5,0.031);
+        axis = vec3f(0.0,1.0,0.0);
+        right = normalize(vec3f(1.0,0.0,-slope));
+        front = cross(right,axis);
+        key = 41.0;
+    }
+    if (row>=192) {
+        var id: f32 = f32((row-192)/2);
+        var side: f32 = f32((row%2)*2-1);
+        var seed: f32 = hashCell(vec2f(id+1.0,side+8.0));
+        var hz: f32 = 3.771+id*1.977+1.31*seed;
+        var hx: f32 = side*(3.731+2.21*seed+id*0.177)+0.87*procession(hz,0.0);
+        if (id==0.0) {
+            hz = 5.61-0.117*side;
+            hx = -5.019;
+            if (side>0.0) { hx=4.61; }
+        }
+        var tall: f32 = 2.341+1.411*seed-0.51*smoothstep(0.0,0.5,side)*exp(-0.131*(id-3.0)*(id-3.0));
+        var w: f32 = 0.117+0.117*seed;
+        if (id==0.0) { tall=6.031-0.71*side; w=0.421; }
+        var yaw: f32 = 0.091*side+0.29*(seed-0.5);
+        center = vec3f(hx,floorAt(vec2f(hx,hz))+tall*0.5-0.911,hz);
+        axis = vec3f(0.0,1.0,0.0);
+        right = vec3f(cos(yaw),0.0,-sin(yaw));
+        front = cross(right,axis);
+        extent = vec3f(w,tall*0.5,w);
+        key = 42.0;
+    }
+    if (pixel.x<1.0) { return vec4f(center,key); }
+    if (pixel.x<2.0) { return vec4f(right,extent.x); }
+    if (pixel.x<3.0) { return vec4f(axis,extent.y); }
     return vec4f(front,extent.z);
 }
 

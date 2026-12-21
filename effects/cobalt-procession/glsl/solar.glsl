@@ -18,12 +18,11 @@ uniform highp sampler2D poseTex;
 uniform highp sampler2D boundsTex;
 out vec4 fragColor;
 
-vec3 sun() { return normalize(vec3(0.42,0.099,1.0)); }
-
+vec3 sun() { return normalize(vec3(0.347,0.437,1.0)); }
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
     vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 32; g++) {
+    for (int g = 0; g < 37; g++) {
         vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
         vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
         vec3 t0g = (lo.xyz-eye)*inv;
@@ -48,11 +47,11 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
             float nearT = max(a.x,max(a.y,a.z));
             float farT = min(b.x,min(b.y,b.z));
             // Four tapered faces converge at the finial.
-            if (extent.x < 0.12) {
+            if (extent.x < 0.51) {
                 for (int side = 0; side < 4; side++) {
                     float signX = 1.0-2.0*float(side%2);
-                    vec3 n = vec3(signX,0.49*extent.x/extent.y,0.0);
-                    if (side > 1) { n = vec3(0.0,0.49*extent.x/extent.y,signX); }
+                    vec3 n = vec3(signX,0.499*extent.x/extent.y,0.0);
+                    if (side > 1) { n = vec3(0.0,0.499*extent.x/extent.y,signX); }
                     float den = dot(d,n);
                     float cut = (extent.x*0.5-dot(o,n))/(den+1e-8);
                     if (den < 0.0) { nearT = max(nearT,cut); } else { farT = min(farT,cut); }

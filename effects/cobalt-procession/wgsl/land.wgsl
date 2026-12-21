@@ -48,8 +48,37 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
+
+// The procession ascends on a rising curve. Keep the distant bends
+// in the same frame as the nearest steps and the wind-carved valley.
+fn procession(z: f32, t: f32) -> f32 {
+    var a: f32 = 0.197*z+0.471*sin(t)+0.131*cos(2.0*t);
+    return 0.061*z-(2.17+0.041*z)*sin(a)+0.37*sin(t*2.0+0.051*z);
+}
 fn heightAt(p: vec2f, t: f32) -> f32 {
-    return -0.68+0.42*sin(0.51*p.x+0.172236*p.y+t)+0.14*cos(p.x*1.81+2.0*t);
+    var stairX: f32 = procession(p.y,0.0);
+    var sideDist: f32 = abs(p.x - stairX);
+
+    // Sculpted asymmetric barchan dune ridges with crisp knife-edge crests (1.0 - abs(sin(...))).
+    var warp: f32 = 0.55 * sin(p.y * 0.19 + p.x * 0.14) + 0.35 * fbm(p * 0.18);
+    var ridgeA: f32 = 1.0 - abs(sin(p.x * 0.34 - p.y * 0.14 + warp * 1.15));
+    var ridgeB: f32 = 1.0 - abs(sin(p.x * 0.21 + p.y * 0.23 - warp * 0.85 + 1.4));
+    var crestA: f32 = pow(clamp(ridgeA, 0.0, 1.0), 1.65);
+    var crestB: f32 = pow(clamp(ridgeB, 0.0, 1.0), 1.85);
+
+    // Broad rolling swells rise higher farther off the staircase flanks so dunes frame the procession.
+    var flankLift: f32 = smoothstep(1.9, 6.8, sideDist) * 1.29;
+    var baseSlope: f32 = p.y * 0.046 - 0.64;
+    var macroDune: f32 = (1.219 * crestA + 0.827 * crestB) * (0.45 + 0.55 * smoothstep(1.6, 5.2, sideDist));
+    // Subtle periodic wind-driven sand ripples across dune slopes (exact t0 == t1 via sin/cos of t).
+    var curl: f32 = 2.33*sin(p.x*1.071+p.y*0.73)+1.771*warp;
+    var ripple: f32 = 0.013 * sin(p.x*13.9+p.y*8.731+0.43*sin(t)+curl);
+    // Keep dune terrain safely tucked underneath the carved stair treads along the centerline.
+    var stairClear: f32 = smoothstep(0.73, 3.73, sideDist);
+    var swell: f32 = 0.51*smoothstep(7.0,15.0,p.y)*sin(p.x*0.81+0.271*p.y);
+    var ridge: f32 = smoothstep(6.0,12.0,p.y)*(0.431+0.719*crestB);
+    var h: f32 = baseSlope + (macroDune + flankLift + swell + ridge)*stairClear + ripple;
+    return h;
 }
 
 fn draw(pixel: vec2f) -> vec4f {
