@@ -119,12 +119,12 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 207,
+      "height": 252,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 23,
+      "height": 252,
       "format": "rgba32f"
     },
     "_solar": {
@@ -145,6 +145,45 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_sieve": {
+      "width": 512,
+      "height": 12,
+      "format": "rgba32f"
+    },
+    "_alps": {
+      "width": 1792,
+      "height": 193,
+      "format": "rgba32f"
+    },
+    "_fold": {
+      "width": 1792,
+      "height": 6,
+      "format": "rgba32f"
+    },
+    "_harvest": {
+      "width": 96,
+      "height": 84,
+      "format": "rgba32f"
+    },
+    "_grange": {
+      "width": 48,
+      "height": 2240,
+      "format": "rgba32f"
+    },
+    "_gmask": {
+      "width": 128,
+      "height": 2240,
+      "format": "rgba32f"
+    },
+    "_straw": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -167,11 +206,21 @@
       }
     },
     {
+      "name": "sieve",
+      "program": "sieve",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_sieve"
+      }
+    },
+    {
       "name": "solar",
       "program": "solar",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds"
+        "sieveTex": "_sieve"
       },
       "outputs": {
         "color": "_solar"
@@ -186,13 +235,74 @@
       }
     },
     {
+      "name": "alps",
+      "program": "alps",
+      "inputs": {},
+      "outputs": {
+        "color": "_alps"
+      }
+    },
+    {
+      "name": "fold",
+      "program": "fold",
+      "inputs": {
+        "alpsTex": "_alps"
+      },
+      "outputs": {
+        "color": "_fold"
+      }
+    },
+    {
+      "name": "harvest",
+      "program": "harvest",
+      "inputs": {},
+      "outputs": {
+        "color": "_harvest"
+      }
+    },
+    {
+      "name": "grange",
+      "program": "grange",
+      "inputs": {
+        "harvestTex": "_harvest"
+      },
+      "outputs": {
+        "color": "_grange"
+      }
+    },
+    {
+      "name": "gmask",
+      "program": "gmask",
+      "inputs": {
+        "grangeTex": "_grange"
+      },
+      "outputs": {
+        "color": "_gmask"
+      }
+    },
+    {
+      "name": "straw",
+      "program": "straw",
+      "inputs": {
+        "harvestTex": "_harvest",
+        "gmaskTex": "_gmask"
+      },
+      "outputs": {
+        "color": "_straw"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "sieveTex": "_sieve",
+        "alpsTex": "_alps",
+        "foldTex": "_fold",
+        "harvestTex": "_harvest",
+        "strawTex": "_straw"
       },
       "outputs": {
         "color": "_world"

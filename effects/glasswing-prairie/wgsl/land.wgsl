@@ -48,15 +48,19 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
-fn heightAt(p: vec2f, t: f32) -> f32 {
-    return 0.43*fbm(p*0.32)+0.11*noise2(4.1*p);
-}
+const TAU: f32 = 6.28318530718;
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn sun() -> vec3f { return normalize(vec3f(0.136,0.135,1.0)); }
 
+fn heightAt(p: vec2f) -> f32 {
+    var h: f32 = noise2(0.419*p)*0.14+0.04*noise2(p*2.1);
+    var range: f32 = smoothstep(3.0,14.0,p.y);
+    var rolling: f32 = 0.45*sin(p.x*0.33+p.y*0.43)+0.21*sin(p.x*0.738-p.y*0.17);
+    return h+0.024*p.x-0.043*p.y+range*rolling;
+}
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
     var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
-    var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
+    var h: f32 = heightAt(p);
     return vec4f(h,0.0,0.0,1.0);
 }
 

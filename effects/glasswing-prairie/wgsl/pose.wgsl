@@ -48,47 +48,131 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
-// Store the local frame and the surface key once per solid.
+const TAU: f32 = 6.28318530718;
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn sun() -> vec3f { return normalize(vec3f(0.136,0.135,1.0)); }
+
+fn heightAt(p: vec2f) -> f32 {
+    var h: f32 = noise2(0.419*p)*0.14+0.04*noise2(p*2.1);
+    var range: f32 = smoothstep(3.0,14.0,p.y);
+    var rolling: f32 = 0.45*sin(p.x*0.33+p.y*0.43)+0.21*sin(p.x*0.738-p.y*0.17);
+    return h+0.024*p.x-0.043*p.y+range*rolling;
+}
+// Each plant owns a quadratic raceme, curved translucent wings and a
+// knotted seed head. Both the low sun and camera use this same pose.
 fn draw(pixel: vec2f) -> vec4f {
-    var t: f32 = 6.28318530718*fract(uniforms.time);
+    var t: f32 = TAU*fract(uniforms.time);
     var g: f32 = floor(pixel.y/9.0);
     var j: f32 = floor(pixel.y)-g*9.0;
     var seed: f32 = hashCell(vec2f(g,17.0));
     var a: f32 = hashCell(vec2f(g,j));
     var b: f32 = hashCell(vec2f(g,j+23.0));
     var c: f32 = hashCell(vec2f(g,j+45.0));
-    var side: f32 = 1.0-4.0*fract(g*0.5);
-    var key: f32 = a;
-
-    var z: f32 = 2.56+g*0.761;
-    var x: f32 = (seed-0.5)*z*1.49;
-    if (g == 0.0) { x = 0.91; }
-    var sway: f32 = uniforms.gust*0.44*sin(t*2.0+0.47*z)+0.16;
-    var stem: vec3f = vec3f(sway,1.0,0.12);
-    var foot: vec3f = vec3f(x,-0.13,z);
-    var h: f32 = 1.17+1.16*hashCell(vec2f(g,31.1));
-    var center: vec3f = foot+stem*h*0.5;
-    var direction: vec3f = stem;
-    var extent: vec3f = vec3f(0.022,h*length(stem)*0.56,0.022);
-    var yaw: f32 = seed-0.48;
-    key = 2.0;
-    if (j > 0.0 && j < 5.0) {
-        var wing: f32 = 1.0-4.0*fract(j*0.5);
-        var u: f32 = wing*(0.33+0.86*uniforms.furl+0.41*a);
-        direction = normalize(vec3f(u+sway,1.62-0.41*j,0.71*(c-0.5)));
-        extent = vec3f(0.13+0.11*b,0.32+0.19*a,0.023);
-        center = foot+stem*h+direction*extent.y*0.83;
-        key = a;
-    } else if (j >= 5.0) {
-        direction = normalize(stem+vec3f(a-0.5,0.0,c-0.5));
-        center = foot+stem*h*(0.71+j*0.033);
-        extent = vec3f(0.048,0.091,0.039);
-        key = 1.5;
+    var z: f32 = 3.61+(g-3.0)*0.558;
+    var x: f32 = (seed-0.5)*z*1.83;
+    var h: f32 = 1.06+0.886*hashCell(vec2f(g,31.0));
+    var size: f32 = 0.281+0.197*hashCell(vec2f(g,13.0));
+    var lean: f32 = -0.21+0.41*hashCell(vec2f(g,91.0));
+    var tilt: f32 = (seed-0.47)*1.93;
+    if (g == 0.0) {
+        x = 0.739;
+        z = 1.63;
+        h = 1.318;
+        size = 0.866;
+        lean = -0.267;
+        tilt = -0.399;
     }
-    var axis: vec3f = normalize(direction);
+    if (g == 1.0) {
+        x = -0.617;
+        z = 1.45;
+        h = 0.955;
+        size = 0.442;
+        lean = 0.142;
+        tilt = 0.556;
+    }
+    if (g == 2.0) {
+        x = -1.731;
+        z = 2.79;
+        h = 1.402;
+        size = 0.398;
+        lean = -0.183;
+    }
+    if (g == 3.0) {
+        x = -1.81;
+        z = 4.52;
+        h = 1.537;
+        tilt = -0.31;
+    }
+    if (g == 4.0) { x = 0.063; z = 3.01; h = 1.102; size = 0.292; tilt = -0.65; }
+    if (g == 5.0) { x = -3.91; z = 5.09; h = 2.873; size = 0.472; tilt = 0.126; lean = 0.214; }
+    if (g == 6.0) { x = 2.474; z = 4.36; h = 2.762; size = 0.448; tilt = 1.033; }
+    if (g == 7.0) { x = -1.339; z = 2.54; h = 1.78; size = 0.282; tilt = -0.017; lean = 0.248; }
+    if (g == 8.0) { x = -1.463; z = 1.61; h = 0.926; size = 0.461; tilt = 0.336; }
+    if (g == 9.0) { x = 0.93; z = 2.97; h = 1.31; size = 0.344; tilt = 1.02; }
+    if (g == 10.0) { x = 0.917; z = 2.0; h = 0.904; size = 0.268; tilt = -0.92; }
+    if (g >= 11.0 && g < 23.0) {
+        z = 2.83+5.12*sq(hashCell(vec2f(g,912.0)));
+        x = (0.366*(floor((g-11.0)/3.0)-1.5)+0.388*(seed-0.5))*z;
+        h = 0.89+0.792*hashCell(vec2f(g,37.0));
+        size = 0.221+0.167*seed;
+        tilt = -1.79+3.04*hashCell(vec2f(g,94.0));
+    }
+    if (g >= 23.0) {
+        z = 3.35+(g-23.0)*0.78;
+        x = (0.263*(g-25.0)+0.44*(seed-0.5))*z;
+        h = 1.103+0.326*hashCell(vec2f(g,721.0));
+        size = 0.28+0.19*seed;
+        tilt = 1.42*seed-0.97;
+    }
+    if (g == 21.0) { x = -0.162; z = 2.27; h = 1.245; size = 0.214; tilt = 1.24; }
+    if (g == 22.0) { x = 0.333; z = 2.92; h = 1.36; size = 0.282; tilt = 0.514; }
+    if (g == 13.0) { h *= 0.74; }
+    var sweep: f32 = 0.086+0.179*uniforms.gust*sin(t*2.0+0.478*z+1.32*x)+0.053*cos(t+z);
+    var fall: f32 = lean+sweep;
+    var root: vec3f = vec3f(x,heightAt(vec2f(x,z))-0.021,z);
+    var bend: vec3f = root+vec3f(-0.52*lean+0.39*sweep,0.582,0.039)*h;
+    var head: vec3f = root+vec3f(fall,1.0-0.33*sq(fall),0.084*sin(6.0*seed+t))*h;
+    var radius: f32 = 0.0051+size*0.018;
+    if (j < 0.5) {
+        if (pixel.x < 1.0) { return vec4f(root,2.0); }
+        if (pixel.x < 2.0) { return vec4f(bend,radius); }
+        if (pixel.x < 3.0) { return vec4f(head,radius*0.68); }
+        return vec4f(0.0);
+    }
+    var stem: vec3f = normalize(head-bend);
+    var origin: vec3f = head;
+    var axis: vec3f = stem;
+    var yaw: f32 = seed-0.41;
+    var key: f32 = a;
+    var scale: f32 = 0.057*size;
+    var extent: vec3f = vec3f(0.574,0.862,0.704)*scale;
+    if (j < 4.5) {
+        var hand: f32 = 4.0*fract(j*0.5)-1.0;
+        var rear: f32 = step(2.5,j);
+        var angle: f32 = 0.439+0.608*uniforms.furl+0.145*a+0.087*sin(t*3.0+g+j);
+        angle += rear*0.277;
+        var fan: f32 = hand*angle+tilt+0.397*fall;
+        axis = normalize(vec3f(sin(fan),cos(fan),-0.081+0.482*rear+0.238*(c-0.5)));
+        yaw = -0.453*hand+(seed-0.43)*1.42-0.19*sin(t+g)+0.348*rear;
+        if (g == 5.0 || g == 6.0) { yaw *= 0.213; }
+        if (g >= 11.0) { yaw += 1.19*(hashCell(vec2f(g,57.0))-0.5); }
+        if (g == 5.0 || g == 7.0) { yaw += 0.57-0.579*hand; }
+        if (g == 1.0) { yaw *= -0.399; }
+        var span: f32 = size*(0.926+0.208*a)*(1.0-0.262*rear);
+        if (g < 0.5 && hand < 0.0) { span *= 0.856; }
+        extent = vec3f(span*(0.292+0.094*b),span*0.5,span*(0.058+0.047*c));
+        origin = head+axis*extent.y;
+    } else {
+        key = 1.5;
+        var phi: f32 = j*2.399963+seed;
+        var lateral: vec3f = vec3f(cos(phi),0.0,sin(phi));
+        axis = normalize(stem+0.84*lateral);
+        origin = head+scale*(0.392*lateral+(j-6.86)*0.415*stem);
+        extent *= 0.59+0.37*a;
+    }
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
     var front: vec3f = cross(right,axis);
-    if (pixel.x < 1.0) { return vec4f(center,key); }
+    if (pixel.x < 1.0) { return vec4f(origin,key); }
     if (pixel.x < 2.0) { return vec4f(right,extent.x); }
     if (pixel.x < 3.0) { return vec4f(axis,extent.y); }
     return vec4f(front,extent.z);
