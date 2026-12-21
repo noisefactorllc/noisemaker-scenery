@@ -12,510 +12,275 @@ struct Uniforms {
     ripples: f32,
     foliage: f32,
     mist: f32,
-    _pad0: f32,
-};
-@group(0) @binding(0) var<uniform> uniforms : Uniforms;
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var caveTex: texture_2d<f32>;
+@group(0) @binding(2) var dayTex: texture_2d<f32>;
+@group(0) @binding(3) var rootTex: texture_2d<f32>;
+@group(0) @binding(4) var maskTex: texture_2d<f32>;
+@group(0) @binding(5) var shaftTex: texture_2d<f32>;
 
-const PI : f32 = 3.14159265359;
-const TAU : f32 = 6.28318530718;
-
-fn sat(x : f32) -> f32 { return clamp(x, 0.0, 1.0); }
-fn sq(x : f32) -> f32 { return x * x; }
-
-fn smin(a : f32, b : f32, k : f32) -> f32 {
-    let h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
-    return mix(b, a, h) - k * h * (1.0 - h);
+fn hashCell(p: vec2f) -> f32 {
+    var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn smax(a : f32, b : f32, k : f32) -> f32 {
-    return -smin(-a, -b, k);
+fn noise2(p: vec2f) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f = f*f*(vec2f(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
 }
 
-fn hash21(p : vec2f) -> f32 {
-    var p3 = fract(vec3f(p.x, p.y, p.x) * 0.1031);
-    p3 += vec3f(dot(p3, vec3f(p3.y, p3.z, p3.x) + vec3f(33.33)));
-    return fract((p3.x + p3.y) * p3.z);
-}
-
-fn noise2(p : vec2f) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let u = f * f * (vec2f(3.0) - 2.0 * f);
-    return mix(
-        mix(hash21(i), hash21(i + vec2f(1.0, 0.0)), u.x),
-        mix(hash21(i + vec2f(0.0, 1.0)), hash21(i + vec2f(1.0, 1.0)), u.x),
-        u.y
-    );
-}
-
-fn fbm4(pIn : vec2f) -> f32 {
-    var p = pIn;
-    var s = 0.0;
-    var a = 0.5;
-    for (var i : i32 = 0; i < 4; i = i + 1) {
-        s += a * noise2(p);
-        let nx = 0.80 * p.x + 0.60 * p.y;
-        let ny = -0.60 * p.x + 0.80 * p.y;
-        p = vec2f(nx, ny) * 2.03 + vec2f(13.7, 9.3);
+fn fbm(q: vec2f) -> f32 {
+    var p: vec2f = q;
+    var a: f32 = 0.51;
+    var v: f32 = 0.0;
+    for (var i: i32 = 0; i < 4; i++) {
+        v += a*noise2(p);
+        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
         a *= 0.5;
     }
-    return s;
+    return v;
 }
 
-fn evalCausticWeb(p : vec2f, t : f32) -> f32 {
-    let a1 = vec2f(0.45 * cos(t), 0.45 * sin(t));
-    let a2 = vec2f(-0.38 * sin(t), 0.42 * cos(t));
-    let n1 = noise2(p * 1.95 + a1);
-    let n2 = noise2(p * 2.65 + a2 + vec2f(n1 * 1.45, -n1 * 1.15));
-    let ridge1 = pow(1.0 - sat(abs(n1 - 0.5) * 2.2), 4.2);
-    let ridge2 = pow(1.0 - sat(abs(n2 - 0.5) * 2.2), 4.8);
-    return sat(ridge1 * 0.62 + ridge2 * 0.88);
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
+fn sq(a: f32) -> f32 { return a*a; }
+fn turn(p: vec2f, a: f32) -> vec2f {
+    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
-fn evalJungleSkylight(rd : vec3f, t : f32) -> vec3f {
-    let fBoost = 0.55 + 0.85 * sat(uniforms.foliage);
-    let sBoost = 0.55 + 0.85 * sat(uniforms.sunbeam);
-    let skyUV = rd.xz / max(0.22, rd.y);
-    let sway = 0.065 * sin(t + skyUV.x * 0.9);
-
-    let sunRad = length(skyUV - vec2f(0.04, 0.24));
-    let skyCol = mix(vec3f(0.76, 0.96, 1.02), vec3f(2.45, 2.55, 2.30), exp(-sunRad * 1.55)) * sBoost;
-
-    let bough1 = exp(-sq((skyUV.x - 0.34 + 0.14 * sin(skyUV.y * 3.5)) * 11.0));
-    let bough2 = exp(-sq((skyUV.x + 0.38 - 0.12 * cos(skyUV.y * 3.2)) * 12.0));
-    let leafMacro = fbm4(skyUV * 2.9 + vec2f(sway, 0.0));
-    let leafFine = fbm4(skyUV * 9.5 - vec2f(sway * 1.5, leafMacro * 1.3));
-    let leafStip = noise2(skyUV * 26.0 + vec2f(leafFine * 2.2, -leafMacro * 1.8));
-    let canopyEdge = smoothstep(0.16, 0.72, sunRad + (leafMacro - 0.48) * 0.68);
-    let foliageMask = sat(canopyEdge * smoothstep(0.22, 0.70, leafFine * 0.70 + leafStip * 0.42) + (bough1 + bough2) * 0.75 * smoothstep(0.18, 0.55, sunRad));
-
-    let darkTrunk = vec3f(0.020, 0.046, 0.014) * fBoost;
-    let midCanopy = vec3f(0.085, 0.22, 0.045) * fBoost;
-    let backlitLime = vec3f(0.42, 0.68, 0.15) * fBoost * sBoost;
-    var leafCol = mix(darkTrunk, midCanopy, sat(leafStip * 0.7 + 0.25));
-    leafCol = mix(leafCol, backlitLime, sat(pow(1.0 - sat(sunRad * 1.15), 1.5) * (0.45 + 0.55 * leafFine)));
-    leafCol = mix(leafCol, vec3f(0.025, 0.022, 0.016), sat((bough1 + bough2) * 0.85));
-
-    return mix(skyCol, leafCol, sat(foliageMask * 0.94));
+fn tau() -> f32 { return 6.28318530718*fract(uniforms.time); }
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn sunSlope() -> vec2f { return vec2f(0.419,0.604); }
+fn airSun() -> vec3f { return normalize(vec3f(sunSlope().x,1.0,sunSlope().y)); }
+fn underwaterSun() -> vec3f { return -refract(-airSun(),vec3f(0.0,1.0,0.0),0.75019); }
+fn camera() -> vec3f {
+    var t: f32 = tau();
+    return vec3f((uniforms.drift-0.5)*3.19+0.19*sin(t),1.41+1.07*(uniforms.altitude-0.5)+0.069*cos(t),-8.217+0.491*sin(t-0.51));
 }
-
-fn mapCenote(p : vec3f) -> f32 {
-    let q = p - vec3f(0.0, 2.0, 1.3);
-    let ang = atan2(q.z, q.x);
-
-    let ribMacro = 0.65 * sin(ang * 3.0 + 0.4) + 0.42 * cos(ang * 5.0 - 0.8 + p.y * 0.25)
-                 + 0.26 * sin(ang * 9.0 + p.y * 0.55);
-    let ledgeStep = 0.24 * sin(p.y * 1.9 + 1.1 * sin(ang * 4.0))
-                  + 0.14 * cos(p.y * 4.7 + 1.4 * cos(ang * 6.0 - p.y * 0.4))
-                  + 0.08 * sin(p.x * 2.1 + p.z * 1.8) * cos(p.y * 3.2 - p.x * 1.3);
-
-    let domeR = 11.4 + ribMacro + ledgeStep;
-    let domeH = 6.75 + 0.42 * sin(ang * 3.0 - 0.6) + 0.22 * cos(ang * 7.0 + 0.5);
-    let el = vec3f(q.x / domeR, max(0.0, q.y) / domeH, q.z / (domeR * 0.95));
-    let rWall = length(vec2f(q.x / domeR, q.z / (domeR * 0.95)));
-    let dShell = select((1.0 - rWall) * 6.2, (1.0 - length(el)) * 6.2, q.y >= 0.0);
-
-    let holeP = p.xz - vec2f(0.05, 1.85);
-    let hAng = atan2(holeP.y, holeP.x);
-    let holeR = 3.95 + 0.68 * sin(hAng * 3.0 + 0.6) + 0.44 * cos(hAng * 5.0 - 1.1) + 0.22 * sin(hAng * 8.0 + 0.3);
-    let funnelR = holeR + 0.28 * sat((p.y - 4.6) / 2.6) - 0.16 * sin(p.y * 2.8 + hAng * 4.0);
-    let dHole = smax(length(holeP) - funnelR, 4.35 - p.y, 0.55);
-    var dCavern = smax(dShell, -dHole, 0.72);
-
-    let rimDist = length(holeP) - holeR;
-    if (p.y > 4.6 && rimDist > 0.92 && rimDist < 3.4) {
-        let rimBand = smoothstep(0.92, 1.78, rimDist) * (1.0 - smoothstep(2.05, 3.3, rimDist));
-        let fang1 = max(0.0, sin(hAng * 14.0 + 0.6) * cos(rimDist * 3.0 + 0.4) - 0.24);
-        let fang2 = max(0.0, sin(hAng * 23.0 - 1.2) * sin(rimDist * 4.8 - 0.8) - 0.32);
-        let stalDrop = (fang1 * 0.95 + fang2 * 0.52) * rimBand * smoothstep(4.7, 6.2, p.y);
-        dCavern -= stalDrop * 0.34;
+fn sight(uv: vec2f) -> vec3f {
+    var eye: vec3f = camera();
+    var fwd: vec3f = normalize(vec3f(-0.071+0.269*eye.x,2.541+0.27*(eye.y-1.4),2.37)-eye);
+    var right: vec3f = normalize(cross(vec3f(0.0,1.0,0.0),fwd));
+    var up: vec3f = cross(fwd,right);
+    var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.257);
+    return normalize(fwd*0.859+p.x*right+p.y*up);
+}
+fn smin(a: f32, b: f32, k: f32) -> f32 {
+    var h: f32 = sat(0.5+0.5*(b-a)/k);
+    return mix(b,a,h)-k*h*(1.0-h);
+}
+fn dayAt(uv: vec2f) -> vec4f {
+    var size: vec2f = vec2f(textureDimensions(dayTex,0));
+    var p: vec2f = clamp(uv*size-vec2f(0.5),vec2f(0.0),size-vec2f(1.001));
+    var i: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var a: vec4f = mix(textureLoad(dayTex,i,0),textureLoad(dayTex,i+vec2i(1,0),0),f.x);
+    var b: vec4f = mix(textureLoad(dayTex,i+vec2i(0,1),0),textureLoad(dayTex,i+vec2i(1,1),0),f.x);
+    return mix(a,b,f.y);
+}
+fn windowUV(p: vec2f) -> vec2f {
+    return (p-vec2f(0.391,3.271))*(46.0/512.0)+vec2f(0.5);
+}
+fn daylight(p: vec3f) -> vec4f {
+    return dayAt(windowUV(p.xz+sunSlope()*(6.631-p.y)));
+}
+fn sunlightAt(p: vec3f) -> f32 {
+    return daylight(p).w;
+}
+fn rootAt(id: i32, y: f32) -> vec4f {
+    var row: f32 = clamp(y*32.0-0.5,0.0,254.999);
+    var j: i32 = i32(floor(row));
+    return mix(textureLoad(rootTex,vec2i(id,j),0),textureLoad(rootTex,vec2i(id,j+1),0),fract(row));
+}
+// Integrate the light column once. Each layer only contributes along
+// its visible interval. Thin roots partially cover the back layer.
+fn mistLight(eye: vec3f, ray: vec3f, stops: vec3f, weights: vec3f, layer: i32) -> vec3f {
+    var start: vec2f = eye.xz+(6.631-eye.y)*sunSlope();
+    var stepDir: vec2f = ray.xz-ray.y*sunSlope();
+    var span: f32 = max(0.041,dot(stepDir,stepDir));
+    var u: f32 = dot(vec2f(0.391,3.271)-start,stepDir)/span;
+    var begin: f32 = max(0.0,u-4.671*inverseSqrt(span));
+    var stop: f32 = min(23.1,stops.x);
+    var end: f32 = min(stop,u+4.671*inverseSqrt(span));
+    if (begin>=end) { return vec3f(0.0); }
+    // Bound the projected light column including the rim filter footprint.
+    var delta: vec2f = start-vec2f(0.391,3.271);
+    var along: f32 = clamp(-dot(delta,stepDir)/max(0.0000001,dot(stepDir,stepDir)),begin,end);
+    var nearestBeam: vec2f = delta+along*stepDir;
+    if (dot(nearestBeam,nearestBeam)>24.01) { return vec3f(0.0); }
+    var count: i32 = 17;
+    if (layer==1) { count = 9; }
+    var spacing: f32 = (end-begin)/f32(count);
+    var light: vec2f = vec2f(0.0);
+    var origin: vec2f = (start-vec2f(0.391,3.271))*46.0+vec2f(255.5);
+    var deltaUV: vec2f = stepDir*46.0;
+    for (var i: i32 = 0; i<26; i++) {
+        if (i>=count) { break; }
+        var offset: f32 = begin+spacing*f32(i);
+        var widths: vec3f = clamp(stops-vec3f(offset),vec3f(0.0),vec3f(spacing));
+        var width: f32 = dot(weights,widths);
+        if (width<=0.0) { break; }
+        var d: f32 = offset+0.5*dot(weights,widths*widths)/max(0.000001,width);
+        var coord: vec2f = clamp(origin+d*deltaUV,vec2f(0.0),vec2f(510.999));
+        var corners: vec4f = textureLoad(shaftTex,vec2i(floor(coord)),0);
+        var f: vec2f = fract(coord);
+        var beam: f32 = mix(mix(corners.x,corners.y,f.x),mix(corners.z,corners.w,f.x),f.y);
+        var y: f32 = eye.y+d*ray.y;
+        var plume: f32 = beam*smoothstep(-0.5,0.37,y)*(1.0-smoothstep(5.97,7.51,y));
+        light += vec2f(1.0,sat(y*0.147))*plume*(0.683+0.065*y)*width;
     }
-
-    let wallProx = smoothstep(5.5, 9.5, length(q.xz));
-    if (wallProx > 0.05 && p.y > 0.2 && p.y < 5.8) {
-        let drape = max(0.0, sin(ang * 16.0 + 0.3 * sin(p.y * 1.6)) * cos(ang * 7.0 - 0.9) - 0.28);
-        dCavern -= drape * 0.46 * wallProx * smoothstep(0.2, 2.2, p.y) * (1.0 - smoothstep(4.6, 5.8, p.y));
-    }
-
-    if (p.x < -1.5 && p.y < 1.8 && p.z < 0.4) {
-        let rockCrag = 0.11 * sin(p.x * 4.4 + p.z * 3.6) + 0.065 * cos(p.x * 9.2 - p.z * 7.8)
-                     + 0.042 * (abs(sin(p.x * 6.5 - p.z * 5.2 + p.y * 4.0)) - 0.5)
-                     + 0.038 * sin(p.y * 9.5 + p.x * 3.0);
-        let b1 = abs(p - vec3f(-5.95, 0.18, -3.25)) - vec3f(2.35, 0.44, 2.15);
-        let dShelf1 = length(max(b1, vec3f(0.0))) + min(max(b1.x, max(b1.y, b1.z)), 0.0) - 0.10 + rockCrag;
-        let b2 = abs(p - vec3f(-3.92, -0.02, -1.68)) - vec3f(1.18, 0.22, 1.08);
-        let dShelf2 = length(max(b2, vec3f(0.0))) + min(max(b2.x, max(b2.y, b2.z)), 0.0) - 0.08 + rockCrag * 0.85;
-        let b3 = abs(p - vec3f(-4.72, 0.52, -2.52)) - vec3f(0.84, 0.24, 0.76);
-        let dShelf3 = length(max(b3, vec3f(0.0))) + min(max(b3.x, max(b3.y, b3.z)), 0.0) - 0.08 + rockCrag * 0.90;
-        let b4 = abs(p - vec3f(-3.18, 0.10, -2.55)) - vec3f(0.56, 0.16, 0.52);
-        let dShelf4 = length(max(b4, vec3f(0.0))) + min(max(b4.x, max(b4.y, b4.z)), 0.0) - 0.06 + rockCrag * 0.75;
-        let dBank = smin(smin(dShelf1, dShelf2, 0.14), smin(dShelf3, dShelf4, 0.12), 0.16);
-        dCavern = smin(dCavern, dBank, 0.28);
-    }
-
-    return dCavern;
+    var shafts: vec3f = vec3f(0.015,0.178,0.186)*light.x+vec3f(0.211,0.189,0.107)*light.y;
+    return shafts*uniforms.sunbeam*(0.117+0.811*uniforms.mist);
 }
-
-struct RootHit {
-    hit : bool,
-    t : f32,
-    col : vec3f,
-};
-
-fn traceLianaRoots(eye : vec3f, ray : vec3f, tMax : f32, t : f32) -> RootHit {
-    var outT = tMax;
-    var outCol = vec3f(0.0);
-    let fBoost = 0.55 + 0.85 * sat(uniforms.foliage);
-    let sBoost = 0.55 + 0.85 * sat(uniforms.sunbeam);
-    var hit = false;
-
-    for (var i : i32 = 0; i < 16; i = i + 1) {
-        let fi = f32(i);
-        let h1 = hash21(vec2f(fi * 7.3 + 2.1, 13.7));
-        let h2 = hash21(vec2f(fi * 11.9 + 5.4, 29.3));
-        let h3 = hash21(vec2f(fi * 17.1 + 9.2, 41.9));
-
-        var rootXZ = vec2f(3.02 + (h1 - 0.5) * 0.65, 0.18 + (h2 - 0.5) * 0.85);
-        var bottomY = select(1.15 + 1.65 * h3, -0.02, i < 14);
-        var rimDirX = 1.0;
-        if (i < 5) {
-            rootXZ = vec2f(-2.62 + (h1 - 0.5) * 0.82, 0.45 + (h2 - 0.5) * 1.15);
-            bottomY = select(1.15 + 2.15 * h3, 0.06, i < 2);
-            rimDirX = -1.0;
-        } else if (i < 11) {
-            rootXZ = vec2f(1.92 + (h1 - 0.5) * 0.75, 1.38 + (h2 - 0.5) * 1.05);
-            bottomY = select(0.90 + 1.85 * h3, -0.02, i < 9);
-            rimDirX = 1.0;
-        }
-
-        let a = dot(ray.xz, ray.xz);
-        if (a < 1e-5) { continue; }
-        var tHit = -dot(eye.xz - rootXZ, ray.xz) / a;
-        if (tHit <= 0.7 || tHit >= outT) { continue; }
-
-        let hp0 = eye + ray * tHit;
-        let uRim0 = max(0.0, (hp0.y - 3.9) / 2.9);
-        let rimArch0 = uRim0 * uRim0 * (1.85 + 0.65 * h3);
-        let sway0 = 0.055 * sin(t + fi * 1.45) * sat((7.0 - hp0.y) / 6.4);
-        var cPos = rootXZ + vec2f(
-            sway0 + rimDirX * rimArch0 + 0.11 * sin(hp0.y * 0.62 + fi * 2.1) + 0.042 * cos(hp0.y * 1.45 - fi * 1.3),
-            0.08 * cos(hp0.y * 0.58 - fi * 1.7) + rimArch0 * 0.20 * (h2 - 0.4)
-        );
-        tHit = -dot(eye.xz - cPos, ray.xz) / a;
-        if (tHit <= 0.7 || tHit >= outT) { continue; }
-
-        let hp = eye + ray * tHit;
-        if (hp.y < bottomY || hp.y > 14.5) { continue; }
-        let uRim = max(0.0, (hp.y - 3.9) / 2.9);
-        let rimArch = uRim * uRim * (1.85 + 0.65 * h3);
-        let sway = 0.055 * sin(t + fi * 1.45) * sat((7.0 - hp.y) / 6.4);
-        cPos = rootXZ + vec2f(
-            sway + rimDirX * rimArch + 0.11 * sin(hp.y * 0.62 + fi * 2.1) + 0.042 * cos(hp.y * 1.45 - fi * 1.3),
-            0.08 * cos(hp.y * 0.58 - fi * 1.7) + rimArch * 0.20 * (h2 - 0.4)
-        );
-
-        let dVec = hp.xz - cPos;
-        let dRoot = length(dVec);
-        let thick = (0.017 + 0.023 * h2) * (0.68 + 0.68 * sat((hp.y - 0.6) / 6.4));
-
-        let frondZone = smoothstep(3.2, 5.2, hp.y) * (1.0 - smoothstep(7.8, 9.6, hp.y));
-        let fSide = select(-1.0, 1.0, h1 > 0.5);
-        let lat = (dVec.x * fSide + dVec.y * 0.35 * fSide);
-        let droopCoord = hp.y + 1.65 * max(0.0, lat) * max(0.0, lat);
-        let frondBand = fract(droopCoord * 1.35 + h3 * 5.0);
-        let frondPresence = step(0.45, hash21(vec2f(floor(droopCoord * 1.35 + h3 * 5.0), fi * 9.0 + 3.0))) * frondZone;
-        let frondLen = (0.14 + 0.18 * h3) * smoothstep(0.05, 0.35, frondBand) * (1.0 - smoothstep(0.42, 0.92, frondBand));
-        let pinnae = 0.55 + 0.45 * sin(lat * 68.0 - hp.y * 22.0);
-        let inFrond = frondPresence * step(0.0, lat) * step(lat, frondLen * pinnae) * step(abs(dVec.y), 0.065);
-
-        let hitStalk = (dRoot < thick);
-        let hitLeaf = (inFrond > 0.5);
-        if (hitStalk || hitLeaf) {
-            let barkGrain = noise2(vec2f(fi * 5.0, hp.y * 12.0));
-            var col = vec3f(0.0);
-            if (hitStalk) {
-                let rim = smoothstep(0.35, 1.0, dRoot / max(0.004, thick));
-                let bark = mix(vec3f(0.020, 0.015, 0.010), vec3f(0.084, 0.062, 0.036), barkGrain * 0.65 + 0.35 * sat(hp.y / 7.2));
-                let beamTouch = exp(-length(hp.xz - vec2f(0.05, 1.45)) * 0.32);
-                let rimLit = mix(vec3f(0.14, 0.32, 0.24), vec3f(0.56, 0.60, 0.26), sat(hp.y / 6.5)) * rim * (0.35 + 0.65 * beamTouch) * sBoost;
-                col = bark + rimLit * 0.52;
-            } else {
-                let tipFade = sat(lat / max(0.04, frondLen));
-                let darkFern = vec3f(0.022, 0.072, 0.014) * fBoost;
-                let backlitFern = vec3f(0.18, 0.38, 0.065) * fBoost * sBoost;
-                col = mix(darkFern, backlitFern, sat(0.28 + 0.58 * tipFade + 0.24 * pinnae));
+fn vines(eye: vec3f, ray: vec3f, base: vec4f, layer: i32) -> vec4f {
+    var slope: f32 = ray.y/max(0.001,dot(ray.xz,ray.xz));
+    var side: vec2f = normalize(vec2f(-ray.z,ray.x));
+    var nearest: f32 = base.w;
+    var coverage: f32 = 0.0;
+    var second: f32 = base.w;
+    var rear: vec4f = vec4f(0.0);
+    var plant: vec3f = vec3f(0.0);
+    var angles: vec2f = ray.xy/length(ray.xz);
+    var cell: vec2f = floor(angles*vec2f(96.0,32.0)+vec2f(96.0,24.0));
+    var tile: vec2i = vec2i(clamp(cell,vec2f(0.0),vec2f(191.0,79.0)));
+    var lanes: vec4f = textureLoad(maskTex,tile+vec2i(0,layer*80),0);
+    for (var c: i32 = 0; c<3; c++) {
+        if (ray.z<0.11) { break; }
+        var bits: u32 = u32(lanes[c]);
+        for (var j: i32 = 0; j<16; j++) {
+            if (bits==0u) { break; }
+            var lowBit: u32 = bits & (~bits+1u);
+            var i: i32 = c*16+i32(bitcast<u32>(f32(lowBit)) >> 23u)-127;
+            bits = bits & (bits-1u);
+            var seed: vec4f = textureLoad(rootTex,vec2i(i,96),0);
+            if (abs(dot(seed.xy-eye.xz,side))>2.531) { continue; }
+            var h: f32 = eye.y+dot(seed.xy-eye.xz,ray.xz)*slope;
+            if (h< -1.0 || h>10.0) { continue; }
+            var root: vec4f = rootAt(i,h);
+            if (abs(dot(root.xy-eye.xz,side))>0.931) { continue; }
+            for (var k: i32 = 0; k<2; k++) {
+                h = eye.y+dot(root.xy-eye.xz,ray.xz)*slope;
+                root = rootAt(i,h);
             }
-            outT = tHit;
-            outCol = col;
-            hit = true;
+            if (h<0.0 || h>7.86 || root.z<0.0001) { continue; }
+            var d: f32 = dot(root.xy-eye.xz,ray.xz)/dot(ray.xz,ray.xz);
+            if (d<0.01 || d>second) { continue; }
+            var x: f32 = dot(root.xy-eye.xz,side);
+            if (abs(x)>0.573) { continue; }
+            var aa: f32 = clamp(0.791*d/(0.71875*min(uniforms.resolution.y,1.257*uniforms.resolution.x)),0.002,0.061);
+            if (layer==1) {
+                // The mirrored eye projects a wider horizontal footprint.
+                var reach: f32 = d+camera().y/max(0.0001,ray.y);
+                var projected: f32 = reach*ray.z*ray.z/max(0.001,length(ray.xz));
+                aa = clamp(0.791*projected*(3.24/448.0),0.002,0.19);
+            }
+            var body: f32 = smoothstep(-aa,aa,x+root.z)-smoothstep(-aa,aa,x-root.z);
+            var thick: f32 = root.z*(0.89+0.11*sin(24.0*h+66.7*root.w));
+            var rad: f32 = x/max(thick,0.001);
+            var u: f32 = 3.17*(h+1.77*x*x)+6.11*root.w;
+            var s: f32 = hashCell(vec2f(f32(i),floor(u)));
+            var wing: f32 = x*sign(s-0.5);
+            var taper: f32 = sq(sin(fract(u)*3.1415926));
+            var leaf: f32 = (0.118+0.367*root.w)*taper*(0.61+0.37*sin(91.7*x+33.7*h+2.74*sin(21.0*x)));
+            var fern: f32 = smoothstep(0.011,0.081,wing)*(1.0-smoothstep(leaf-aa,leaf+aa,wing));
+            fern *= smoothstep(0.0,aa,leaf)*smoothstep(0.21,0.69,uniforms.foliage+0.7*s-0.43)*smoothstep(2.71,4.41,h)*smoothstep(0.001,0.014,thick);
+            var alpha: f32 = max(body,fern);
+            if (alpha<0.021) { continue; }
+            var p: vec3f = vec3f(root.x,h,root.y);
+            var lighting: f32 = sunlightAt(p);
+            var vein: f32 = sq(0.5+0.5*cos(61.7*x-2.73*h));
+            var rim: f32 = smoothstep(0.47,1.07,abs(rad));
+            var bark: vec3f = vec3f(0.114,0.049,0.017)*(0.31+0.61*vein);
+            var color: vec3f = mix(bark,vec3f(0.113,0.381,0.041)*(0.31+1.171*vein),fern);
+            var pigment: vec3f = color*(0.481+1.31*lighting+0.59*rim)+vec3f(0.163,0.169,0.097)*rim*(0.127+lighting)*(0.311+0.84*vein);
+            if (d<nearest) {
+                rear = vec4f(plant,coverage);
+                second = nearest;
+                coverage = alpha;
+                plant = pigment;
+                nearest = d;
+            } else {
+                rear = vec4f(pigment,alpha);
+                second = d;
+            }
         }
     }
-    return RootHit(hit, outT, outCol);
+    var stops: vec3f = vec3f(base.w,second,nearest);
+    var weights: vec3f = vec3f((1.0-coverage)*(1.0-rear.a),(1.0-coverage)*rear.a,coverage);
+    var trans: vec3f = exp(-(0.002+0.0183*uniforms.mist)*min(vec3f(21.71),stops));
+    var energy: vec3f = weights*trans;
+    var color: vec3f = base.rgb*energy.x+rear.rgb*energy.y+plant*energy.z;
+    color += vec3f(0.013,0.043,0.047)*(1.0-dot(trans,weights));
+    color += mistLight(eye,ray,stops,weights,layer);
+    return vec4f(color,dot(weights,stops));
 }
-
-fn shadeKarst(p : vec3f, nIn : vec3f, ray : vec3f, t : f32, isRefl : bool) -> vec3f {
-    let sBoost = 0.55 + 0.85 * sat(uniforms.sunbeam);
-    let fBoost = 0.55 + 0.85 * sat(uniforms.foliage);
-    let cBoost = 0.45 + 0.90 * sat(uniforms.caustics);
-
-    let ang = atan2(p.z - 1.3, p.x);
-    let wallUV = vec2f(ang * 5.8, p.y * 1.85);
-    let topUV = p.xz * 0.72;
-    let roofMix = smoothstep(0.30, 0.78, abs(nIn.y));
-
-    var macroStrat = 0.5;
-    var vertFissure = 0.5;
-    var fineGrain = 0.5;
-    var microPore = 0.5;
-    var shoreGrit = 0.5;
-    var shoreCrack = 0.5;
-    let isShore = (1.0 - smoothstep(0.0, 2.4, p.y)) * (1.0 - smoothstep(-3.4, -1.5, p.x));
-    if (isRefl) {
-        macroStrat = noise2(vec2f(ang * 4.5, p.y * 3.2));
-    } else {
-        macroStrat = fbm4(vec2f(ang * 5.0, p.y * 3.4));
-        vertFissure = fbm4(vec2f(ang * 14.0, p.y * 1.1));
-        fineGrain = noise2(mix(wallUV * 12.0, topUV * 16.0, roofMix));
-        microPore = noise2(mix(wallUV * 32.0, topUV * 42.0, roofMix));
-        shoreGrit = noise2(p.xz * 22.0 + vec2f(p.y * 14.0, fineGrain * 2.4));
-        shoreCrack = smoothstep(0.16, 0.42, abs(noise2(p.xz * 5.8 + vec2f(p.y * 3.2)) - 0.5) * 2.0);
-    }
-    let crevice = smoothstep(0.20, 0.72, macroStrat * 0.45 + vertFissure * 0.55) * mix(1.0, 0.35 + 0.65 * shoreCrack, isShore);
-
-    var n = nIn;
-    if (!isRefl) {
-        let bump = vec3f(
-            (vertFissure - 0.5) * 0.30 + (fineGrain - 0.5) * 0.18 + (shoreGrit - 0.5) * 0.34 * isShore,
-            (macroStrat - 0.5) * 0.28 + (microPore - 0.5) * 0.16 + (shoreCrack - 0.5) * 0.24 * isShore,
-            (fineGrain - 0.5) * 0.26 - (vertFissure - 0.5) * 0.18 + (microPore - 0.5) * 0.30 * isShore
-        );
-        n = normalize(nIn + bump);
-    }
-
-    let darkCrevice = vec3f(0.026, 0.022, 0.015);
-    let warmKarst = mix(vec3f(0.155, 0.124, 0.082), vec3f(0.335, 0.278, 0.195), sat(fineGrain * 0.45 + macroStrat * 0.25 + microPore * 0.18 + shoreGrit * 0.22 * isShore));
-    var rockCol = mix(darkCrevice, warmKarst, sat(0.22 + 0.78 * crevice));
-
-    let mossPatch = smoothstep(0.28, 0.76, n.y) * smoothstep(0.32, 0.72, vertFissure * 0.52 + fineGrain * 0.30 + shoreGrit * 0.28 * isShore);
-    let fernRim = smoothstep(3.9, 5.6, p.y) * (1.0 - smoothstep(3.4, 5.6, length(p.xz - vec2f(0.05, 1.85)))) * smoothstep(0.38, 0.76, fineGrain * 0.6 + vertFissure * 0.4);
-    rockCol = mix(rockCol, vec3f(0.036, 0.098, 0.022) * fBoost, sat(mossPatch * (0.68 + 0.22 * isShore)));
-    rockCol = mix(rockCol, vec3f(0.068, 0.195, 0.032) * fBoost, sat(fernRim * 0.85));
-
-    let wetLine = 1.0 - smoothstep(0.0, 0.82, p.y);
-    rockCol *= mix(1.0, 0.44, wetLine);
-
-    let toSky = vec3f(0.05, 7.6, 1.85) - p;
-    let skyDist = length(toSky);
-    let skyDir = toSky / max(0.1, skyDist);
-    let ndlSky = sat(dot(n, skyDir));
-    let rimSun = smoothstep(0.2, 1.0, sat(dot(n, normalize(vec3f(0.22, 0.92, -0.32)))));
-    let openFactor = 1.0 / (1.0 + 0.042 * skyDist * skyDist);
-    let shoreSun = exp(-length(p.xz - vec2f(-3.2, -1.6)) * 0.48) * smoothstep(-0.2, 0.7, n.y) * (1.0 - smoothstep(0.0, 1.6, p.y));
-    let directSky = vec3f(1.85, 1.98, 1.72) * (ndlSky * openFactor * 2.25 + shoreSun * 1.45 * rimSun) * sBoost;
-
-    let poolBounceDist = length(p.xz - vec2f(-0.6, 0.8));
-    let upCaust = select(evalCausticWeb(p.xz * 0.38 + vec2f(p.y * 0.16), t), 0.35, isRefl);
-    let bounceAtten = (0.35 + 0.65 * sat(-n.y * 0.5 + 0.5)) / (1.0 + 0.055 * poolBounceDist * poolBounceDist + 0.06 * p.y * p.y);
-    let waterBounce = vec3f(0.075, 0.42, 0.40) * (0.42 + 0.75 * upCaust * cBoost) * bounceAtten * sBoost;
-
-    let ao = 0.24 + 0.76 * crevice;
-    var col = rockCol * ao * (vec3f(0.032, 0.048, 0.046) + directSky + waterBounce);
-
-    if (!isRefl) {
-        let refl = reflect(ray, n);
-        let wetSpec = pow(sat(dot(refl, skyDir)), 24.0) * (0.08 + 0.34 * wetLine + 0.14 * mossPatch) * openFactor;
-        col += vec3f(0.45, 0.78, 0.74) * wetSpec * sBoost;
-    }
-    return col;
+// Reconstruct the opaque background with a bounded cubic kernel. Keep
+// depth positive and within the nearest cell during silhouette crossings.
+fn cubic(x: f32) -> vec4f {
+    var x2: f32 = x*x;
+    var tail: vec2f = -0.53*vec2f(x*(1.0-x)*(1.0-x),x2*(1.0-x));
+    var center: f32 = x+tail.x-2.0*tail.y;
+    return vec4f(tail.x,1.0-tail.x-center-tail.y,center,tail.y);
 }
-
-struct CaveHit {
-    col : vec3f,
-    dist : f32,
-};
-
-fn traceCavern(eye : vec3f, ray : vec3f, maxT : f32, t : f32, isRefl : bool) -> CaveHit {
-    var hitDist = maxT;
-    var tm = select(0.25, 0.18, isRefl);
-    let maxSteps = select(44, 18, isRefl);
-    var hitRock = false;
-    var hp = eye;
-
-    for (var i : i32 = 0; i < 44; i = i + 1) {
-        if (i >= maxSteps || tm >= maxT) { break; }
-        let p = eye + ray * tm;
-        if (p.y > 7.9 && ray.y > 0.0) { break; }
-        let d = mapCenote(p);
-        if (d < 0.022) {
-            hitDist = tm;
-            hp = p;
-            hitRock = true;
-            break;
-        }
-        tm += max(0.042, d * 0.80);
-    }
-
-    if (!hitRock && tm < maxT) {
-        let pEnd = eye + ray * tm;
-        if (pEnd.y < 5.6 || length(pEnd.xz - vec2f(0.05, 1.85)) > 5.2) {
-            hitRock = true;
-            hitDist = tm;
-            hp = pEnd;
-        }
-    }
-
-    var col = evalJungleSkylight(ray, t);
-    if (hitRock) {
-        let e = select(0.028, 0.05, isRefl);
-        let d0 = mapCenote(hp);
-        let n = normalize(vec3f(
-            mapCenote(hp + vec3f(e, 0.0, 0.0)) - d0,
-            mapCenote(hp + vec3f(0.0, e, 0.0)) - d0,
-            mapCenote(hp + vec3f(0.0, 0.0, e)) - d0
-        ) + vec3f(1e-6));
-        col = shadeKarst(hp, n, ray, t, isRefl);
-    }
-
-    if (!isRefl) {
-        let rHit = traceLianaRoots(eye, ray, hitDist, t);
-        if (rHit.hit) {
-            hitDist = rHit.t;
-            col = rHit.col;
-        }
-    }
-    return CaveHit(col, hitDist);
+fn caveAt(p: vec2i) -> vec4f {
+    var upper: vec2i = vec2i(textureDimensions(caveTex,0))-vec2i(1);
+    return textureLoad(caveTex,clamp(p,vec2i(0),upper),0);
 }
-
-fn shadeCenotePool(p : vec3f, ray : vec3f, t : f32) -> vec3f {
-    let sBoost = 0.55 + 0.85 * sat(uniforms.sunbeam);
-    let cBoost = sat(uniforms.caustics);
-    let clar = sat(uniforms.clarity);
-    let ripAmp = 0.008 + 0.030 * sat(uniforms.ripples);
-
-    let adv1 = vec2f(0.24 * cos(t), 0.20 * sin(t));
-    let adv2 = vec2f(-0.19 * sin(t), 0.26 * cos(t));
-    let w1 = noise2(p.xz * 2.1 + adv1);
-    let w2 = noise2(p.xz * 4.8 + adv2);
-    let dCenter = length(p.xz - vec2f(-0.6, 0.6));
-    let dripRing = sin(dCenter * 8.0 - t * 2.0) * exp(-dCenter * 0.55) * 0.016 * sat(uniforms.ripples);
-    let wn = normalize(vec3f((w1 - 0.5) * ripAmp + dripRing, 1.0, (w2 - 0.5) * ripAmp + dripRing));
-
-    let refractDir = normalize(vec3f(ray.x * 0.75, min(-0.22, ray.y * 0.90), ray.z * 0.75));
-    let shallowShelf = 1.0 - smoothstep(-3.5, 1.5, p.x + 0.75 * sin(p.z * 0.68));
-    let shelfMacro = fbm4(p.xz * 0.62);
-    var bedDepth = mix(4.9, 0.48, shallowShelf) - 0.45 * shelfMacro;
-    bedDepth = clamp(bedDepth, 0.34, 5.4);
-    let subT = bedDepth / max(0.22, -refractDir.y);
-    let bedXZ = p.xz + refractDir.xz * subT;
-
-    let bedStep = fbm4(bedXZ * 1.15);
-    let bedCrack = noise2(bedXZ * 4.6 + vec2f(bedStep * 1.8, -bedStep * 1.4));
-    let bedGrit = noise2(bedXZ * 14.5 + vec2f(bedCrack * 1.2, -bedStep * 1.5));
-    let slabTop = smoothstep(0.34, 0.68, bedStep + (bedCrack - 0.5) * 0.22);
-    let dropCrevice = smoothstep(0.14, 0.42, abs(bedStep - 0.48) * 3.2 + bedCrack * 0.35);
-    let darkAbyssRock = vec3f(0.018, 0.036, 0.032);
-    let sunlitLimestone = vec3f(0.28, 0.33, 0.23) * (0.72 + 0.44 * bedGrit);
-    let mossyBoulder = vec3f(0.065, 0.125, 0.058);
-    var bedRock = mix(darkAbyssRock, sunlitLimestone, slabTop * dropCrevice);
-    bedRock = mix(bedRock, mossyBoulder, smoothstep(0.52, 0.84, bedCrack) * slabTop * 0.55);
-
-    let beamPool = exp(-sq(length((p.xz - vec2f(-1.20, -0.35)) * vec2f(0.33, 0.35))));
-    let shadowDapple = smoothstep(0.26, 0.74, noise2(bedXZ * 0.85 + vec2f(0.15 * sin(t), -0.12 * cos(t))));
-    let sunZone = beamPool * (0.28 + 0.72 * shadowDapple) * (0.35 + 0.65 * slabTop);
-    let causticNet = evalCausticWeb(bedXZ * 0.84, t) * (0.14 + 1.18 * sunZone) * dropCrevice * cBoost;
-    let bedLit = bedRock * (vec3f(0.035, 0.14, 0.17) + vec3f(0.85, 1.32, 1.12) * sunZone * sBoost)
-               + vec3f(0.42, 1.32, 1.18) * causticNet * (0.45 + 0.72 * clar) * sBoost;
-
-    let absorb = mix(vec3f(0.58, 0.14, 0.11), vec3f(0.32, 0.062, 0.052), clar);
-    let trans = exp(-absorb * subT * 1.02);
-    let deepTeal = mix(vec3f(0.004, 0.036, 0.056), vec3f(0.012, 0.122, 0.152), beamPool * 0.70 + 0.12) * (0.55 + 0.55 * sBoost);
-    let underwater = mix(deepTeal, bedLit, trans);
-
-    var bounce = reflect(ray, wn);
-    bounce.y = max(0.015, bounce.y);
-    bounce = normalize(bounce);
-    let reflHit = traceCavern(p + vec3f(0.0, 0.02, 0.0), bounce, 34.0, t, true);
-
-    let fres = mix(0.06, 0.86, pow(1.0 - sat(dot(wn, -ray)), 3.2));
-    var col = mix(underwater, reflHit.col * 0.82, fres);
-
-    let sunDir = normalize(vec3f(0.22, 0.92, -0.32));
-    let rippleCrest = smoothstep(0.62, 0.92, w1 * 0.55 + w2 * 0.45);
-    let glint = pow(sat(dot(bounce, sunDir)), 72.0) * (0.35 + 1.15 * beamPool) * sBoost * (1.10 + 0.75 * rippleCrest);
-    let sheen = pow(sat(dot(bounce, sunDir)), 18.0) * rippleCrest * beamPool * 0.18 * sat(uniforms.ripples) * sBoost;
-    col += vec3f(0.92, 1.0, 0.96) * (glint + sheen);
-    return col;
+fn rowAt(ij: vec2i, weights: vec4f) -> vec4f {
+    var a: vec4f = caveAt(ij+vec2i(-1,0));
+    var b: vec4f = caveAt(ij);
+    var c: vec4f = caveAt(ij+vec2i(1,0));
+    var d: vec4f = caveAt(ij+vec2i(2,0));
+    return weights.x*a+weights.y*b+weights.z*c+weights.w*d;
 }
-
-fn applySunbeams(eye : vec3f, ray : vec3f, col : vec3f, depth : f32, t : f32) -> vec3f {
-    let sBoost = sat(uniforms.sunbeam);
-    let mBoost = 0.35 + 0.95 * sat(uniforms.mist);
-
-    let fog = 1.0 - exp(-max(0.0, min(depth, 28.0) - 6.0) * (0.010 + 0.016 * sat(uniforms.mist)));
-    let fogCol = vec3f(0.022, 0.068, 0.074) * (0.50 + 0.50 * sBoost);
-    var outCol = mix(col, fogCol, fog * 0.42);
-
-    if (sBoost > 0.02 && ray.z > 0.10) {
-        var shaftAcc = vec3f(0.0);
-        for (var k : i32 = 0; k < 5; k = k + 1) {
-            let sz = -0.5 + f32(k) * 1.35;
-            let st = (sz - eye.z) / ray.z;
-            if (st <= 1.0 || st >= depth) { continue; }
-            let sp = eye + ray * st;
-            if (sp.y < 0.0 || sp.y > 7.6) { continue; }
-            let beamCenter = vec2f(0.28 - (7.4 - sp.y) * 0.20, 1.80 - (7.4 - sp.y) * 0.18);
-            let dBeam = length(sp.xz - beamCenter);
-            let coneR = mix(1.95, 3.15, sat((7.4 - sp.y) / 7.4));
-            let env = exp(-sq(dBeam / max(0.45, coneR * 0.62)));
-            let rayCoord = (sp.x - beamCenter.x) * 2.45 + (7.4 - sp.y) * 0.12 + 0.18 * sin(t + f32(k) * 0.85);
-            let gobo = pow(sat(0.5 + 0.5 * sin(rayCoord * 3.2) * cos(rayCoord * 1.55 + f32(k) * 0.7)), 1.75);
-            let wisp = 0.68 + 0.32 * noise2(vec2f(sp.x * 0.65 + 0.22 * sin(t), sp.y * 0.50 - 0.16 * cos(t)));
-            let heightFade = smoothstep(0.0, 1.1, sp.y) * (1.0 - smoothstep(6.7, 7.6, sp.y));
-            let shaftCol = mix(vec3f(0.18, 0.82, 0.74), vec3f(0.86, 1.05, 0.88), sat(sp.y / 6.8));
-            shaftAcc += shaftCol * env * (0.22 + 0.78 * gobo) * wisp * heightFade * 0.115;
-        }
-        outCol += shaftAcc * sBoost * mBoost;
-    }
-    return outCol;
+fn opaqueAt(uv: vec2f) -> vec4f {
+    var size: vec2f = vec2f(textureDimensions(caveTex,0));
+    var p: vec2f = clamp(size*uv-vec2f(0.5),vec2f(0.0),max(vec2f(0.0),size-vec2f(1.001)));
+    var ij: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var x: vec4f = cubic(f.x);
+    var y: vec4f = cubic(f.y);
+    var a: vec4f = rowAt(ij+vec2i(0,-1),x);
+    var b: vec4f = rowAt(ij,x);
+    var c: vec4f = rowAt(ij+vec2i(0,1),x);
+    var d: vec4f = rowAt(ij+vec2i(0,2),x);
+    var q: vec4f = a*y.x+b*y.y+c*y.z+d*y.w;
+    var s0: vec4f = caveAt(ij);
+    var s1: vec4f = caveAt(ij+vec2i(1,0));
+    var s2: vec4f = caveAt(ij+vec2i(0,1));
+    var s3: vec4f = caveAt(ij+vec2i(1));
+    var lo: vec4f = min(min(s0,s1),min(s2,s3));
+    var hi: vec4f = max(max(s0,s1),max(s2,s3));
+    var nearColor: vec4f = mix(mix(s0,s1,f.x),mix(s2,s3,f.x),f.y);
+    var center: vec4f = caveAt(vec2i(floor(p+vec2f(0.5))));
+    var filtered: vec4f = clamp(q,lo,hi);
+    var edge: f32 = smoothstep(0.031,0.571,hi.w-lo.w);
+    filtered.w = mix(filtered.w,center.w,edge);
+    filtered = vec4f(mix(filtered.rgb,nearColor.rgb,0.19*edge),filtered.w);
+    return filtered;
+}
+fn draw(uv: vec2f) -> vec4f {
+    var eye: vec3f = camera();
+    var ray: vec3f = sight(uv);
+    var scene: vec4f = opaqueAt(uv);
+    // Microscopic mineral grains resolve on the surface, independent
+    // of the travel direction, rather than following the screen.
+    var p: vec3f = eye+scene.w*ray;
+    var weight: f32 = smoothstep(0.051,0.21,p.y)*(1.0-smoothstep(10.0,21.0,scene.w));
+    var q: vec2f = p.xy+vec2f(0.431,-0.711)*p.z;
+    var pore: f32 = noise2(q*33.71);
+    var grit: f32 = noise2(q*69.17+vec2f(0.571*pore));
+    var contrast: f32 = 0.51*(pore-0.5)+0.37*(grit-0.5);
+    scene = vec4f(scene.rgb*(1.0+contrast*weight),scene.w);
+    return vines(eye,ray,scene,0);
 }
 
 @fragment
-fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
-    let res = max(uniforms.resolution, vec2f(1.0));
-    let uv = (vec2f(uvIn.x, 1.0 - uvIn.y) - vec2f(0.5)) * res / min(res.y, res.x * 1.24);
-    let t = uniforms.time * TAU;
-
-    let dSweep = (sat(uniforms.drift) - 0.5) * 3.4;
-    let altShift = (sat(uniforms.altitude) - 0.5) * 1.1;
-    let eye = vec3f(
-        dSweep + 0.18 * sin(t),
-        1.48 + altShift + 0.05 * cos(t),
-        -7.6
-    );
-    let lookAt = vec3f(
-        -0.12 + dSweep * 0.25,
-        2.35 + altShift * 0.30,
-        2.5
-    );
-    let fwd = normalize(lookAt - eye);
-    let right = normalize(cross(vec3f(0.0, 1.0, 0.0), fwd));
-    let up = cross(fwd, right);
-    let ray = normalize(fwd * 0.82 + right * uv.x + up * uv.y);
-
-    var poolT = 40.0;
-    if (ray.y < -0.001 && eye.y > 0.0) {
-        poolT = -eye.y / ray.y;
-    }
-
-    let caveHit = traceCavern(eye, ray, min(poolT + 0.05, 36.0), t, false);
-    var col = caveHit.col;
-    var depth = caveHit.dist;
-
-    if (poolT < caveHit.dist && poolT < 36.0) {
-        depth = poolT;
-        col = shadeCenotePool(eye + ray * poolT, ray, t);
-    }
-
-    col = applySunbeams(eye, ray, col, depth, t);
-    return vec4f(max(col, vec3f(0.0)), 1.0);
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }
