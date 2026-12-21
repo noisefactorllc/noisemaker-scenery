@@ -31,21 +31,28 @@ float noise2(vec2 p) {
                mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
 }
 
-
+float sat(float a) { return clamp(a,0.0,1.0); }
+float sq(float a) { return a*a; }
+vec2 turn(vec2 p, float a) {
+    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+}
 
 float turnTime() { return fract(time)*6.28318530718; }
+float bell(float x) { return exp(-x*x); }
 float gradeY(float z) { return 0.117*z; }
 vec3 camera() {
     float t = turnTime();
-    float z = -0.107+1.317*(approach-0.5)+0.113*sin(2.0*t);
-    return vec3(0.517+0.651*(travel-0.5),1.117+0.411*(altitude-0.5)+gradeY(z),z);
+    float z = -0.041+0.79*(approach-0.5)+0.071*sin(2.0*t);
+    return vec3(0.503+0.399*(travel-0.5),1.213+0.371*(altitude-0.5)+gradeY(z),z);
 }
 
-vec4 clayAt(vec2 q) {
-    vec2 st = abs(fract(q/9.0)*2.0-vec2(1.0));
-    return texelFetch(clayTex,ivec2(st*959.99),0);
+vec4 clayAt(vec2 p) {
+    vec2 q = abs(fract(p/9.0)*2.0-vec2(1.0))*958.999;
+    ivec2 i = ivec2(q);
+    vec2 f = fract(q);
+    return mix(mix(texelFetch(clayTex,i,0),texelFetch(clayTex,i+ivec2(1,0),0),f.x),
+               mix(texelFetch(clayTex,i+ivec2(0,1),0),texelFetch(clayTex,i+ivec2(1,1),0),f.x),f.y);
 }
-
 vec4 draw(vec2 pixel) {
     vec2 uv = pixel/vec2(1280.0,384.0);
     vec2 q = uv*vec2(2.19,0.911)-vec2(1.313,0.0);
@@ -55,7 +62,7 @@ vec4 draw(vec2 pixel) {
         float k = float(i);
         float x = q.x+0.009*k*camera().x;
         float n = noise2(vec2(4.711*x,43.39*k));
-        float edge = 0.479-0.087*k+0.133*n+0.031*noise2(vec2(71.1*x,k));
+        float edge = 0.581-0.079*k+0.133*n+0.031*noise2(vec2(71.1*x,k));
         float skip = sin(17.13*x+2.391*k);
         float need = 0.039*hashCell(vec2(floor(x*139.71),k));
         float pine = 1.0-abs(fract(x*139.71)-0.5)*2.0;
@@ -63,7 +70,7 @@ vec4 draw(vec2 pixel) {
         vec4 mist = clayAt(vec2(x*1.91+0.131*sin(t),q.y*9.711+0.117*cos(t))+vec2(k*2.41));
         float fog = smoothstep(0.39,0.79,mist.x-h*3.171-0.131);
         vec3 woods = vec3(0.147,0.231,0.217)*(0.71+0.67*mist.y);
-        vec3 air = mix(vec3(0.811,0.911,1.031),woods,0.31*k);
+        vec3 air = mix(vec3(0.857,0.891,0.957),woods,0.31*k);
         c = mix(c,air,smoothstep(-0.001,0.001,need*pine-h));
         c += fog*vec3(0.139,0.171,0.211);
     }

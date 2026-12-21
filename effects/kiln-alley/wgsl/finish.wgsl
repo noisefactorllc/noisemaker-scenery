@@ -13,12 +13,14 @@ struct Uniforms {
     motes: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var worldTex: texture_2d<f32>;
-@group(0) @binding(2) var clayTex: texture_2d<f32>;
-@group(0) @binding(3) var latheTex: texture_2d<f32>;
-@group(0) @binding(4) var sieveTex: texture_2d<f32>;
-@group(0) @binding(5) var woodTex: texture_2d<f32>;
-@group(0) @binding(6) var binsTex: texture_2d<f32>;
+@group(0) @binding(1) var claySampler: sampler;
+@group(0) @binding(2) var worldTex: texture_2d<f32>;
+@group(0) @binding(3) var clayTex: texture_2d<f32>;
+@group(0) @binding(4) var latheTex: texture_2d<f32>;
+@group(0) @binding(5) var sieveTex: texture_2d<f32>;
+@group(0) @binding(6) var woodTex: texture_2d<f32>;
+@group(0) @binding(7) var binsTex: texture_2d<f32>;
+@group(0) @binding(8) var flameTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -35,11 +37,77 @@ fn noise2(p: vec2f) -> f32 {
                mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
 }
 
-
 fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+}
+
+fn turnTime() -> f32 { return fract(uniforms.time)*6.28318530718; }
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn gradeY(z: f32) -> f32 { return 0.117*z; }
+fn camera() -> vec3f {
+    var t: f32 = turnTime();
+    var z: f32 = -0.041+0.79*(uniforms.approach-0.5)+0.071*sin(2.0*t);
+    return vec3f(0.503+0.399*(uniforms.travel-0.5),1.213+0.371*(uniforms.altitude-0.5)+gradeY(z),z);
+}
+
+fn viewRay(uv: vec2f) -> vec3f {
+    var t: f32 = turnTime();
+    var narrow: f32 = 1.0-smoothstep(0.69,1.41,uniforms.resolution.x/uniforms.resolution.y);
+    var lens: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.397);
+    var yz: vec2f = turn(vec2f(lens.y,1.076-0.427*narrow),-0.087+0.013*cos(2.0*t));
+    var xz: vec2f = turn(vec2f(lens.x,yz.y),0.163+0.031*sin(t)+0.022*narrow);
+    return normalize(vec3f(xz.x,yz.x,max(0.003,xz.y)));
+}
+
+fn kilnID(z: f32) -> f32 { return clamp(floor((z-3.481)/3.371+0.5),0.0,4.0); }
+fn mouth(k: f32) -> vec3f {
+    var z: f32 = 3.481+3.371*k;
+    return vec3f(-1.761,gradeY(z)+1.113,z);
+}
+fn flameTint() -> vec3f { return vec3f(1.0,0.211,0.017); }
+fn glow(k: f32) -> f32 {
+    var t: f32 = turnTime();
+    var f: f32 = 0.131*sin(t*8.0+k*2.71)+0.071*cos(t*13.0-k*1.71)+0.037*sin(t*19.0+k*9.17);
+    return (0.51+1.19*uniforms.heat+f)*(0.701+0.19*cos(3.511*k)+0.121*bell(k*9.1));
+}
+
+fn clayAt(p: vec2f) -> vec4f {
+    let q = abs(fract(p/9.0)*2.0-vec2f(1.0))*958.999;
+    return textureSampleLevel(clayTex,claySampler,(q+vec2f(0.5))/960.0,0.0);
+}
+fn flameAt(p: vec2f) -> vec4f {
+    let q = clamp(p*252.0+vec2f(255.5,0.5),vec2f(0.0),vec2f(510.999,494.999));
+    return textureSampleLevel(flameTex,claySampler,(q+vec2f(0.5))/vec2f(512.0,496.0),0.0);
+}
+fn sideOf(x: f32) -> f32 { return 2.0*step(0.0,x)-1.0; }
+fn reciprocal(x: f32) -> f32 { return sideOf(x)/max(0.00000001,abs(x)); }
+fn inverseRay(d: vec3f) -> vec3f {
+    return (2.0*step(vec3f(0.0),d)-vec3f(1.0))/max(abs(d),vec3f(0.00000001));
+}
+fn fireSpread(z: f32, k: f32) -> f32 {
+    var offset: f32 = z-mouth(k).z;
+    if (k==0.0 && offset<0.0) { return 1.0; }
+    if (k==4.0 && offset>0.0) { return 1.0; }
+    return 1.0-smoothstep(1.171,1.6855,abs(offset));
+}
+fn flameLight(p: vec3f, n: vec3f, ray: vec3f, albedo: vec3f, wet: f32) -> vec3f {
+    var k: f32 = kilnID(p.z);
+    var source: vec3f = mouth(k);
+    var delta: vec3f = source-p;
+    var dist: f32 = dot(delta,delta);
+    var lightDir: vec3f = delta*inverseSqrt(max(dist,0.00001));
+    var r: vec3f = reflect(ray,n);
+    var align: f32 = sat(dot(lightDir,r));
+    var spread: f32 = fireSpread(p.z,k);
+    var power: f32 = glow(k)*0.917*spread/(0.79+dist);
+    var sky: vec3f = vec3f(0.481,0.521,0.617)*(0.31+0.61*sat(0.47+0.53*n.y));
+    var ambient: f32 = 0.871+0.219*smoothstep(0.13,1.71,1.591-p.x);
+    var c: vec3f = albedo*sky*ambient;
+    c += flameTint()*power*(albedo*(0.431+1.31*sat(dot(n,lightDir)))+vec3f(wet*pow(align,17.0)*1.71));
+    c += vec3f(0.211,0.237,0.279)*ambient*wet*pow(sat(dot(r,normalize(vec3f(0.041,0.491,1.0)))),11.71);
+    return c;
 }
 
 fn expose(c: vec3f) -> vec3f {
@@ -55,34 +123,6 @@ fn expose(c: vec3f) -> vec3f {
     var peakOutput: f32 = max(outputRGB.x,max(outputRGB.y,outputRGB.z));
     var shoulder: f32 = max(0.0,peakOutput-0.77);
     return outputRGB*((0.77+shoulder/(1.0+3.1*shoulder))/max(0.77,peakOutput));
-}
-
-fn turnTime() -> f32 { return fract(uniforms.time)*6.28318530718; }
-fn bell(x: f32) -> f32 { return exp(-x*x); }
-fn gradeY(z: f32) -> f32 { return 0.117*z; }
-fn camera() -> vec3f {
-    var t: f32 = turnTime();
-    var z: f32 = -0.107+1.317*(uniforms.approach-0.5)+0.113*sin(2.0*t);
-    return vec3f(0.517+0.651*(uniforms.travel-0.5),1.117+0.411*(uniforms.altitude-0.5)+gradeY(z),z);
-}
-fn viewRay(uv: vec2f) -> vec3f {
-    var t: f32 = turnTime();
-    var narrow: f32 = 1.0-smoothstep(0.69,1.41,uniforms.resolution.x/uniforms.resolution.y);
-    var lens: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.397);
-    var yz: vec2f = turn(vec2f(lens.y,1.071-0.33*narrow),-0.091+0.021*cos(2.0*t));
-    var xz: vec2f = turn(vec2f(lens.x,yz.y),0.157+0.059*sin(t)+0.022*narrow);
-    return normalize(vec3f(xz.x,yz.x,max(0.003,xz.y)));
-}
-fn kilnID(z: f32) -> f32 { return clamp(floor((z-3.931)/3.371+0.5),0.0,4.0); }
-fn mouth(k: f32) -> vec3f {
-    var z: f32 = 3.931+3.371*k;
-    return vec3f(-1.861,gradeY(z)+0.971,z);
-}
-fn flameTint() -> vec3f { return vec3f(1.0,0.211,0.017); }
-fn glow(k: f32) -> f32 {
-    var t: f32 = turnTime();
-    var f: f32 = 0.131*sin(t*8.0+k*2.71)+0.071*cos(t*13.0-k*1.71)+0.037*sin(t*19.0+k*9.17);
-    return (0.51+1.19*uniforms.heat+f)*(0.471+0.27*cos(3.511*k)+0.27*bell(k*9.1));
 }
 
 // World-aligned sheets, each with its own wind phase and focus distance.
@@ -105,38 +145,120 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3f(3.71,0.729,0.049)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        var mask: f32 = 1.0-smoothstep(0.069,0.096,length(delta));
+        light += mask*vec3f(3.71,0.729,0.049)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*uniforms.motes;
 }
 
+fn shadeGlazedJar(eye: vec3f, ray: vec3f, depth: f32, localP: vec3f, normal: vec3f, key: vec4f, id: i32, inside: f32) -> vec3f {
+    var p: vec3f = eye + depth * ray;
+    var u: f32 = localP.y / key.x;
+    var ring: vec2f = localP.xz * inverseSqrt(max(0.00000001, dot(localP.xz, localP.xz)));
+    var m: vec4f = clayAt(localP.xy + vec2f(localP.z, f32(id)));
+    var s: vec4f = clayAt((localP.xy + localP.zy * vec2f(0.531, -0.631)) * 3.39);
+    var angle: f32 = atan2(ring.y,sideOf(ring.x)*max(abs(ring.x),0.00001));
+    var band: f32 = 40.0*(0.5+angle*0.159154943);
+    var drip: f32 = 0.0;
+    var bead: f32 = 0.0;
+    var runEdge: f32 = 0.0;
+    for (var i: i32 = 0; i<3; i++) {
+        var k: f32 = floor(band)+f32(i)-1.0;
+        var slot: f32 = k-40.0*floor(k/40.0);
+        var reach: f32 = hashCell(vec2f(slot,f32(id)+91.0));
+        var bulge: f32 = hashCell(vec2f(slot,f32(id)+123.0));
+        var tube: f32 = band-k-0.193-0.61*bulge+0.21*(m.y-0.51)+0.081*(s.x-0.5);
+        var deep: f32 = max(0.0,0.87-u-0.761*reach*reach-0.091*bulge);
+        var r: f32 = length(vec2f(tube,deep*17.31));
+        var width: f32 = 0.117+0.291*bulge+0.217*sat((u-0.671)*5.1);
+        var delta: f32 = r-width;
+        var amount: f32 = 1.0-smoothstep(-0.09,0.071,delta);
+        drip = max(drip,amount);
+        var drop: f32 = bell(11.71*delta);
+        bead = max(bead,drop);
+        runEdge += tube*drop;
+    }
+    drip = max(drip,smoothstep(0.74,0.91,u+0.11*m.x));
+    bead *= 1.0-smoothstep(0.71,0.91,u);
+    var ridge: f32 = sin(localP.y * 112.0 + 1.31 * m.x + key.z);
+    var thrownLine: f32 = 0.021;
+    if (id==1) { thrownLine = 0.131; }
+    var tangent: vec3f = vec3f(-ring.y, 0.0, ring.x);
+    var n: vec3f = normalize(normal + vec3f(0.0, thrownLine * ridge + 0.083 * bead, 0.0) + tangent * (0.19 * (m.x - 0.5) + 0.31 * runEdge) + 0.137 * (s.xyz - vec3f(0.5)));
 
-fn clayAt(q: vec2f) -> vec4f {
-    var st: vec2f = abs(fract(q/9.0)*2.0-vec2f(1.0));
-    return textureLoad(clayTex,vec2i(st*959.99),0);
-}
-fn fireSpread(z: f32, k: f32) -> f32 {
-    var offset: f32 = z-mouth(k).z;
-    if (k==0.0 && offset<0.0) { return 1.0; }
-    if (k==4.0 && offset>0.0) { return 1.0; }
-    return 1.0-smoothstep(1.171,1.6855,abs(offset));
-}
-fn flameLight(p: vec3f, n: vec3f, ray: vec3f, albedo: vec3f, wet: f32) -> vec3f {
-    var k: f32 = kilnID(p.z);
-    var source: vec3f = mouth(k);
-    var delta: vec3f = source-p;
-    var dist: f32 = dot(delta,delta);
-    var lightDir: vec3f = delta*inverseSqrt(max(dist,0.00001));
-    var r: vec3f = reflect(ray,n);
-    var align: f32 = sat(dot(lightDir,r));
-    var spread: f32 = fireSpread(p.z,k);
-    var power: f32 = glow(k)*1.971*spread/(0.79+dist);
-    var sky: vec3f = vec3f(0.381,0.471,0.617)*(0.31+0.61*sat(0.47+0.53*n.y));
-    var ambient: f32 = 0.41+0.591*smoothstep(0.13,1.71,1.591-p.x);
-    var c: vec3f = albedo*sky*ambient;
-    c += flameTint()*power*(albedo*(0.53+1.51*sat(dot(n,lightDir)))+vec3f(wet*pow(align,17.0)*1.71));
-    c += vec3f(0.211,0.237,0.279)*ambient*wet*pow(sat(dot(r,normalize(vec3f(0.041,0.491,1.0)))),11.71);
-    return c;
+    // Deep stoneware & jewel-like vitreous Oribe-celadon, olive-ash & rust-tenmoku glazes.
+    var clayColor: vec3f = mix(vec3f(0.30, 0.12, 0.055), vec3f(0.56, 0.36, 0.18), key.z);
+    var overGlaze: vec3f = vec3f(0.52, 0.44, 0.26);
+    if (id == 6) { clayColor = vec3f(0.085, 0.072, 0.060); overGlaze = vec3f(0.28, 0.24, 0.18); }
+    if (id == 0) { clayColor = vec3f(0.271, 0.039, 0.019); overGlaze = vec3f(0.62, 0.42, 0.20); }
+    if (id == 1) { clayColor = vec3f(0.11, 0.18, 0.065); overGlaze = vec3f(0.36, 0.42, 0.22); }
+    if (id == 2) { clayColor = vec3f(0.011, 0.171, 0.129); overGlaze = vec3f(0.39, 0.61, 0.449); }
+    if (key.y == 1.0) { clayColor = vec3f(0.48, 0.58, 0.44); overGlaze = vec3f(0.64, 0.68, 0.56); }
+    var albedo: vec3f = mix(clayColor, mix(clayColor * 0.55, overGlaze, 0.619), drip * uniforms.glaze);
+    albedo = mix(albedo, overGlaze * 1.18, bead * uniforms.glaze * 0.073);
+    albedo *= (0.78 + 0.95 * m.x) * (1.0 - 0.38 * m.w);
+
+    var c: vec3f = flameLight(p, n, ray, albedo, 0.0);
+    var layer: f32 = smoothstep(0.311,0.671,0.719*m.y+0.33*s.x);
+    c *= 0.341+0.739*layer;
+    var r: vec3f = reflect(ray, n);
+    var fresnel: f32 = 0.319 + 0.681 * pow(sat(1.0 + dot(ray, n)), 4.4);
+    var smoothness: f32 = 0.28 + 0.72 * uniforms.glaze;
+    c += vec3f(0.117, 0.093, 0.053) * bead * smoothness * (0.28 + 0.72 * s.y) * sat(0.55 + n.y);
+
+    var sky: vec3f = vec3f(0.47, 0.57, 0.73) * smoothstep(0.26, 0.36, r.y) * smoothstep(-0.73, -0.30, r.z);
+    sky += vec3f(2.11, 2.51, 2.97) * bell((r.y - 0.55) * 65.0) * smoothstep(-0.59, 0.21, r.z);
+    sky += vec3f(0.113, 0.151, 0.173) * smoothstep(0.13, 0.71, -r.z) * smoothstep(-0.31, -0.14, r.y);
+    sky *= (0.55 + 0.45 * smoothstep(0.27, 0.39, fract(4.71 * r.z + 1.93 * r.x))) * (0.35 + 1.15 * m.y);
+    var lamp: vec3f = mouth(0.0) - p;
+    var dir: vec3f = normalize(lamp);
+    var dotL: f32 = sat(dot(r, dir));
+    var high: f32 = pow(dotL, 128.0) * smoothstep(-0.27, 0.16, r.y + 0.19 * s.y);
+    var reflection: vec3f = vec3f(1.12, 0.32, 0.032) * glow(0.0) * (38.0 * high + 2.4 * pow(dotL, 8.0));
+    reflection *= (0.74 + 0.58 * sin(turnTime() * 4.0 + r.y * 19.71 + 7.37 * s.x)) * (0.54 + 0.84 * s.y);
+    if (r.x< -0.19) {
+        var flight: f32 = (-2.511-p.x)/r.x;
+        var land: vec3f = p+r*flight-mouth(0.0);
+        var kiln: vec4f = flameAt(vec2f(0.79*land.z,land.y+0.917));
+        var slit: f32 = smoothstep(-0.93,-0.719,land.y);
+        reflection += vec3f(17.71,4.31,0.231)*(kiln.y+0.61*kiln.z)*slit;
+    }
+    var field: vec4f = clayAt(vec2f(localP.x-0.731*localP.z,localP.y)*1.391);
+    var kilnEdge: f32 = smoothstep(0.71,0.971,dotL);
+    var run: f32 = smoothstep(0.39,0.63,0.411*m.x+0.31*s.y+0.43*field.y);
+    var filament: f32 = bell((r.y-dir.y-0.061*s.y)*17.3);
+    var windowBand: f32 = smoothstep(0.117,0.391,r.y)*(1.0-smoothstep(0.51,0.737,r.y));
+    var rimLight: f32 = bell((r.y-0.59-0.371*r.x)*39.31);
+    sky += vec3f(0.89,1.031,1.21)*rimLight*step(0.0,r.y);
+    sky *= 0.41+1.43*layer;
+    var spall: f32 = sq(smoothstep(0.39,0.81,0.631*field.w+0.41*field.y+0.111*s.z));
+    sky += vec3f(2.11,2.19,2.31)*spall*(windowBand+0.13);
+    reflection += vec3f(1.71,0.31,0.037)*glow(0.0)*kilnEdge*(0.39+0.79*filament);
+    reflection *= 0.27+1.71*sq(field.x)+3.711*spall;
+    var occlusion: f32 = (0.44 + 0.56 * smoothstep(0.0, 0.28, u)) * (1.0 - 0.90 * inside);
+    if (key.y == 1.0) { c += clayColor * 0.14; sky *= 0.24; }
+    c += (sky + reflection) * fresnel * smoothness * (0.71 + 0.29 * drip + 0.19 * bead);
+    var fleck: vec4f = clayAt(3.19*vec2f(localP.y,localP.x-0.531*localP.z));
+    var sampleR: f32 = pow(sat(0.67*s.z+0.231*fleck.x+0.17*fleck.y),6.0);
+    var windowLight: f32 = smoothstep(-0.131,0.71,r.y+0.291*fleck.x);
+    var bandLight: f32 = smoothstep(0.0,0.91,n.y)*0.69+smoothstep(0.59,0.89,u)*0.31;
+    var enamel: vec3f = mix(vec3f(0.29,0.27,0.23),vec3f(0.451,0.651,0.891),windowLight);
+    c += enamel*sat(uniforms.glaze*1.31)*(windowLight*0.29+bandLight)*sampleR;
+    c *= 0.39+0.971*fleck.z;
+    c += overGlaze*sq(run)*uniforms.glaze*drip*sat(0.71-0.53*n.x)*sq(s.y);
+    if (id==2 || id==0) {
+        var runs: vec4f = clayAt(vec2f(2.19*localP.x-1.71*localP.z+0.031*s.x,localP.y*0.217));
+        var glazeDepth: f32 = (0.231+1.171*sq(runs.y))*drip*uniforms.glaze;
+        c *= 1.0-0.57*glazeDepth;
+        c += overGlaze*glazeDepth*(0.17+0.611*sq(runs.x))*(0.431+1.19*field.y);
+    }
+    c += albedo*(0.047+0.091*s.y)*sat(0.57-0.49*n.x+0.47*n.y);
+    var highlight: f32 = sq(sat(dot(normalize(vec3f(-0.329,0.771,0.719)),r)));
+    c += vec3f(2.1,2.3,2.71)*pow(highlight,31.0)*uniforms.glaze;
+    var sparkle: f32 = smoothstep(0.811,0.957,0.63*fleck.z+0.47*s.z);
+    c += vec3f(1.51,0.77,0.231)*sparkle*kilnEdge*sq(sat(dotL));
+    c += vec3f(0.81,0.93,1.091)*sparkle*sq(windowLight);
+    return c * occlusion;
 }
 
 // Analytic truncated cones joined by a continuous normal profile.
@@ -214,45 +336,8 @@ fn thrown(eye: vec3f, ray: vec3f, hit: vec4f) -> vec4f {
         }
     }
     if (id<0) { return hit; }
-    var p: vec3f = eye+depth*ray;
-    var u: f32 = localP.y/key.x;
-    var ring: vec2f = localP.xz*inverseSqrt(max(0.00000001,dot(localP.xz,localP.xz)));
-    var m: vec4f = clayAt(localP.xy+vec2f(localP.z,f32(id)));
-    var s: vec4f = clayAt((localP.xy+localP.zy*vec2f(0.531,-0.631))*3.39);
-    var stripe: f32 = noise2(ring*19.17+vec2f(1.31,key.z*7.37));
-    var salt: f32 = u+0.131*stripe+0.513*pow(sat(stripe),3.0)+0.071*m.y+0.213*noise2(ring*6.91+vec2f(7.11));
-    var drip: f32 = smoothstep(0.931,0.981,salt);
-    var ridge: f32 = sin(localP.y*117.11+1.31*m.x+key.z);
-    var tangent: vec3f = vec3f(-ring.y,0.0,ring.x);
-    var n: vec3f = normalize(normal+vec3f(0.0,0.041*ridge,0.0)+tangent*(0.181*(m.x-0.5)+0.121*drip*(stripe-0.5)+0.091*bell((salt-0.957)*37.11))+0.091*(s.xyz-vec3f(0.5)));
-    var clayColor: vec3f = mix(vec3f(0.317,0.111,0.049),vec3f(0.591,0.37,0.17),key.z);
-    if (id==6) { clayColor = vec3f(0.081,0.069,0.059); }
-    if (id==0) { clayColor = vec3f(0.311,0.021,0.013); }
-    if (id==1) { clayColor = vec3f(0.133,0.177,0.067); }
-    if (id==2) { clayColor = vec3f(0.019,0.219,0.183); }
-    if (key.y==1.0) { clayColor = vec3f(0.51,0.611,0.49); }
-    var albedo: vec3f = mix(clayColor,clayColor*0.41+vec3f(0.217,0.211,0.157),drip*uniforms.glaze);
-    albedo *= (0.811+1.331*m.x)*(1.0-0.47*m.w);
-    var c: vec3f = flameLight(p,n,ray,albedo,0.0);
-    var r: vec3f = reflect(ray,n);
-    var fresnel: f32 = 0.211+0.789*pow(sat(1.0+dot(ray,n)),5.0);
-    var smoothness: f32 = 0.21+0.79*uniforms.glaze;
-    var glazeRim: f32 = bell((salt-0.951)*83.7);
-    c += vec3f(0.771,0.371,0.131)*glazeRim*smoothness*(0.117+s.y*s.y)*sat(0.591+n.y);
-    var sky: vec3f = vec3f(0.431,0.713,0.97)*smoothstep(0.29,0.351,r.y)*smoothstep(-0.73,-0.311,r.z);
-    sky += vec3f(1.39,1.791,2.11)*bell((r.y-0.57)*71.1)*smoothstep(-0.591,0.21,r.z);
-    sky += vec3f(0.211,0.319,0.491)*smoothstep(0.13,0.71,-r.z)*smoothstep(-0.317,-0.141,r.y);
-    sky *= (0.53+0.471*smoothstep(0.27,0.39,fract(4.71*r.z+1.93*r.x)))*(0.317+1.311*m.y);
-    var lamp: vec3f = mouth(0.0)-p;
-    var dir: vec3f = normalize(lamp);
-    var dotL: f32 = sat(dot(r,dir));
-    var high: f32 = pow(dotL,139.0)*smoothstep(-0.27,0.14,r.y+0.19*s.y);
-    var reflection: vec3f = flameTint()*glow(0.0)*(31.71*high+1.71*pow(dotL,9.0));
-    reflection *= (0.71+0.639*sin(turnTime()*4.0+r.y*19.711+7.371*s.x))*(0.51+0.891*s.y);
-    var occlusion: f32 = (0.411+0.589*smoothstep(0.0,0.291,u))*(1.0-0.91*inside);
-    if (key.y==1.0) { c += clayColor*0.139; sky *= 0.211; }
-    c += (sky+reflection)*fresnel*smoothness*(0.67+0.53*drip);
-    return vec4f(c*occlusion,depth);
+    var c: vec3f = shadeGlazedJar(eye,ray,depth,localP,normal,key,id,inside);
+    return vec4f(c,depth);
 }
 
 fn canopy(ray: vec3f, bg: vec4f) -> vec4f {
@@ -280,6 +365,46 @@ fn canopy(ray: vec3f, bg: vec4f) -> vec4f {
                 var tip: f32 = b.w;
 
                 var axis: vec3f = b.xyz-a.xyz;
+                var leaf: bool = (i>=3 && i<11 && k>=2 && (k-2)%13!=0) || (i==11);
+                if (leaf) {
+                    var mid: vec3f = a.xyz+0.47*axis;
+                    var advance: f32 = dot(ray,mid);
+                    var sta: f32 = dot(axis,axis);
+                    var offset: vec3f = mid-ray*advance;
+                    if (dot(offset,offset)>0.32*sta || advance>nearest+0.63 || advance<0.13) { continue; }
+                    var key: f32 = hashCell(vec2f(f32(i),f32(k)));
+                    var up: vec3f = vec3f(0.57*(key-0.5),1.0,0.69*(key-0.37));
+                    if (i==11) { up = vec3f(0.0,1.0,0.0); }
+                    var width: vec3f = normalize(cross(axis,up))*sqrt(sta);
+                    var n: vec3f = normalize(cross(width,axis));
+                    var speed: f32 = dot(n,ray);
+                    if (abs(speed)<0.0001) { continue; }
+                    var hit: f32 = dot(n,a.xyz)/speed;
+                    if (hit<0.1 || hit>=nearest) { continue; }
+                    var q: vec3f = ray*hit-a.xyz;
+                    var u: f32 = dot(axis,q)/sta;
+                    var v: f32 = abs(dot(width,q))/sta;
+                    if (u<0.0 || u>1.0 || v>0.423) { continue; }
+                    // Lobes around a shared petiole, veins follow the lobe axes.
+                    var d: vec2f = vec2f(u-0.347,v);
+                    var spine: f32 = min(u-0.347,0.991-u)-2.37*v;
+                    var l: vec2f = vec2f(0.791*d.x+0.611*d.y,0.791*d.y-0.611*d.x);
+                    var m: vec2f = vec2f(0.211*d.x+0.977*d.y,0.211*d.y-0.977*d.x);
+                    var btm: vec2f = vec2f(-0.591*d.x+0.807*d.y,-0.591*d.y-0.807*d.x);
+                    var wing: f32 = min(l.x,0.519-l.x)-2.471*abs(l.y);
+                    var low: f32 = min(m.x,0.417-m.x)-2.117*abs(m.y);
+                    var spur: f32 = min(btm.x,0.291-btm.x)-1.97*abs(btm.y);
+                    var edge: f32 = max(max(spine,wing),max(low,spur));
+                    edge = max(edge,0.077-0.59*length(d));
+                    if (edge<0.0 && (u>0.35 || v>0.011)) { continue; }
+                    nearest = hit;
+                    radial = edge;
+                    point = camera()+ray*hit;
+                    normal = n;
+                    seed = key;
+                    kind = 4;
+                    continue;
+                }
                 var proj: vec3f = axis-ray*dot(ray,axis);
                 var s: f32 = sat(-dot(proj,a.xyz)/max(0.000001,dot(proj,proj)));
                 var c: vec3f = a.xyz+s*axis;
@@ -292,11 +417,6 @@ fn canopy(ray: vec3f, bg: vec4f) -> vec4f {
                     if (hit < nearest) {
 
                         var p: vec3f = camera()+ray*hit;
-                        var leaf: bool = (i>=3 && i<11 && k>=2 && (k-2)%13!=0) || (i==11);
-                        if (leaf) {
-                            var detail: vec4f = clayAt((p.xy+p.z*vec2f(0.513,0.327))*3.711);
-                            if (detail.y+0.311*detail.w+0.191*h/(w*w)<0.591) { continue; }
-                        }
                         nearest = hit;
                         normal = normalize(ray*hit-c);
                         point = p;
@@ -307,7 +427,6 @@ fn canopy(ray: vec3f, bg: vec4f) -> vec4f {
                         if (i==0 && k<24) { kind = 1; }
                         if (i==0 && k>=24) { kind = 2; }
                         if (i==2) { kind = 3; }
-                        if (leaf) { kind = 4; }
                     }
                 }
             }
@@ -320,26 +439,43 @@ fn canopy(ray: vec3f, bg: vec4f) -> vec4f {
     if (kind==1) {
         var n: vec3f = normalize(normal+0.043*(s.xyz-vec3f(0.5)));
         var r: vec3f = reflect(ray,n);
-        var c: vec3f = flameLight(point,n,ray,vec3f(0.173,0.18,0.079),0.39);
-        c += vec3f(0.291,0.391,0.519)*smoothstep(0.291,0.511,r.y)*smoothstep(-0.57,-0.279,r.z);
+        var c: vec3f = flameLight(point,n,ray,vec3f(0.117,0.139,0.051),0.39);
+        c += vec3f(0.391,0.471,0.631)*smoothstep(0.291,0.511,r.y)*smoothstep(-0.57,-0.279,r.z);
+        c += vec3f(1.71,1.39,1.31)*pow(sat(dot(r,normalize(vec3f(-0.67,0.87,0.43)))),93.0);
         c += flameTint()*3.71*glow(0.0)*pow(sat(dot(r,normalize(mouth(0.0)-point))),79.0);
-        return vec4f(c*(0.291+0.711*s.x+0.531*s.z),nearest);
+        var grazing: f32 = pow(sat(1.0+dot(ray,n)),2.31);
+        c += vec3f(0.27,0.311,0.339)*grazing*s.z;
+        c += vec3f(0.91,0.39,0.13)*sq(sat(r.y))*sq(s.y)*s.w;
+        return vec4f(c*(0.231+0.731*s.x+0.61*s.z),nearest);
     }
     if (kind==2) {
-        base = vec3f(0.193,0.091,0.041);
+        var splits: vec4f = clayAt(point.zy*3.711);
+        var cut: f32 = smoothstep(0.0,0.97,abs(dot(tangent,normal)));
+        base = vec3f(0.339,0.157,0.073)*(0.191+1.117*sq(splits.z)+0.411*s.y);
+        base += vec3f(0.391,0.291,0.159)*splits.w*cut;
         var tip: f32 = smoothstep(0.291,0.571,dot(tangent,normal));
-        base += vec3f(0.571,0.411,0.231)*tip*(0.89+0.19*sin(radial*51.3+7.11*s.x));
+        base += vec3f(0.49,0.339,0.211)*tip*(0.89+0.19*sin(radial*51.3+7.11*s.x));
     }
     if (kind==3) { base = vec3f(0.197,0.159,0.133);
         var mist: f32 = 1.0-exp(-0.0131*max(nearest-7.137,0.0));
-        return vec4f(mix(base*(0.11+0.41*s.x),vec3f(0.591,0.661,0.731),mist),nearest);
+        return vec4f(mix(base*(0.19+0.79*s.x+2.31*sq(s.z)*sat(normal.y+0.31)),vec3f(0.591,0.661,0.731),mist),nearest);
      }
     if (kind==4) {
-        var leaf: vec3f = mix(vec3f(0.093,0.007,0.003),vec3f(1.817,0.119,0.017),seed*seed);
-        return vec4f(leaf*(0.31+0.791*s.y+0.31*normal.y+0.17*s.z),nearest);
+        var leaf: vec3f = mix(vec3f(0.171,0.009,0.003),vec3f(2.119,0.199,0.011),seed*seed);
+        var veins: vec4f = clayAt(point.xz*6.391+point.yy);
+        var flame: f32 = smoothstep(0.1,0.91,radial*4.11+0.397*veins.y);
+        leaf *= 0.391+0.79*veins.x+0.291*flame;
+        if (point.y<2.73) {
+            leaf *= 0.41+0.717*veins.z;
+            leaf += vec3f(0.271,0.171,0.091)*veins.w*sq(s.y);
+        }
+        return vec4f(leaf*(0.153+0.471*s.y+0.271*normal.y+0.17*s.z+0.371*radial),nearest);
     }
-    return vec4f(flameLight(point,normal,ray,base,0.039)*(0.211+0.731*s.y+0.331*s.z),nearest);
+    var wood: vec3f = flameLight(point,normal,ray,base,0.039)*(0.211+0.731*s.y+0.331*s.z);
+    wood += vec3f(0.271,0.221,0.131)*sq(s.x)*sq(sat(normal.y+0.311));
+    return vec4f(wood,nearest);
 }
+
 fn draw(uv: vec2f) -> vec4f {
     var pixel: vec2i = vec2i(uv*vec2f(textureDimensions(worldTex,0)));
     var sampleColor: vec4f = textureLoad(worldTex,pixel,0);

@@ -21,8 +21,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 fn sq(a: f32) -> f32 { return a*a; }
 
 fn gradeY(z: f32) -> f32 { return 0.117*z; }
@@ -33,7 +31,7 @@ fn profile(v: f32, family: f32, seed: f32) -> vec2f {
     var y: f32 = min(1.0,v*0.0833333333);
     var belly: f32 = sqrt(max(0.071,1.0-0.681*sq((y-0.437)*2.11)));
     var shoulder: f32 = smoothstep(0.617,0.911,y);
-    var radius: f32 = mix(belly,0.431+0.121*seed,shoulder);
+    var radius: f32 = mix(belly,0.51+0.171*seed,shoulder);
     if (family>0.5 && family<1.5) {
         radius = mix(0.27,1.0,sqrt(y))*0.941;
     }
@@ -74,12 +72,12 @@ fn draw(pixel: vec2f) -> vec4f {
     var floorY: f32 = 0.117*z+0.416+0.689*tier;
     var root: vec3f = vec3f(1.891+0.131*a,floorY,z+(span-1.5)*0.571);
     if (family==1.0) { h *= 0.47; }
-    if (i==0) { root = vec3f(1.519,0.5285,1.297); r=0.351; h=0.871; family=0.0; }
-    if (i==1) { root = vec3f(1.439,0.5285,2.041); r=0.319; h=0.713; family=2.0; }
-    if (i==2) { root = vec3f(1.521,0.5285,2.861); r=0.411; h=1.037; family=0.0; }
-    if (i>=3 && i<6) { root = vec3f(1.061,0.5285+0.041*(id-3.0),2.391); r=0.143; h=0.133; family=1.0; }
+    if (i==0) { root = vec3f(1.469,0.6195,1.511); r=0.369; h=0.819; family=0.0; }
+    if (i==1) { root = vec3f(1.373,0.6195,2.261); r=0.327; h=0.739; family=2.0; }
+    if (i==2) { root = vec3f(1.433,0.6195,3.047); r=0.441; h=1.157; family=0.0; }
+    if (i>=3 && i<6) { root = vec3f(0.996,0.6195+0.037*(id-3.0),2.661); r=0.143; h=0.133; family=1.0; }
     if (i==6) { root = vec3f(-1.191,gradeY(6.317)+0.037,6.317); r=0.261; h=0.673; family=3.0; }
-    if (i==7) { root = vec3f(1.307,0.841,4.311); r=0.259; h=0.671; family=0.0; }
+    if (i==7) { root = vec3f(1.307,gradeY(4.462)+0.338,4.311); r=0.259; h=0.671; family=0.0; }
     if (block==0.0 && i>=8) {
         root.x = 2.111;
         if (tier<0.5) { root.x = 2.199; r*=0.73; }

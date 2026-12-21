@@ -17,11 +17,12 @@ uniform highp sampler2D latheTex;
 out vec4 fragColor;
 
 float turnTime() { return fract(time)*6.28318530718; }
+float bell(float x) { return exp(-x*x); }
 float gradeY(float z) { return 0.117*z; }
 vec3 camera() {
     float t = turnTime();
-    float z = -0.107+1.317*(approach-0.5)+0.113*sin(2.0*t);
-    return vec3(0.517+0.651*(travel-0.5),1.117+0.411*(altitude-0.5)+gradeY(z),z);
+    float z = -0.041+0.79*(approach-0.5)+0.071*sin(2.0*t);
+    return vec3(0.503+0.399*(travel-0.5),1.213+0.371*(altitude-0.5)+gradeY(z),z);
 }
 
 vec4 draw(vec2 pixel) {

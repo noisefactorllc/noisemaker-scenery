@@ -16,11 +16,12 @@ struct Uniforms {
 @group(0) @binding(1) var latheTex: texture_2d<f32>;
 
 fn turnTime() -> f32 { return fract(uniforms.time)*6.28318530718; }
+fn bell(x: f32) -> f32 { return exp(-x*x); }
 fn gradeY(z: f32) -> f32 { return 0.117*z; }
 fn camera() -> vec3f {
     var t: f32 = turnTime();
-    var z: f32 = -0.107+1.317*(uniforms.approach-0.5)+0.113*sin(2.0*t);
-    return vec3f(0.517+0.651*(uniforms.travel-0.5),1.117+0.411*(uniforms.altitude-0.5)+gradeY(z),z);
+    var z: f32 = -0.041+0.79*(uniforms.approach-0.5)+0.071*sin(2.0*t);
+    return vec3f(0.503+0.399*(uniforms.travel-0.5),1.213+0.371*(uniforms.altitude-0.5)+gradeY(z),z);
 }
 
 fn draw(pixel: vec2f) -> vec4f {

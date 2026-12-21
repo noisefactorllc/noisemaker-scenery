@@ -108,21 +108,21 @@
     "_clay": {
       "width": 960,
       "height": 960,
-      "format": "rgba32f"
+      "format": "rgba16f"
     },
     "_hills": {
       "width": 1280,
       "height": 384,
-      "format": "rgba32f"
+      "format": "rgba16f"
     },
     "_pose": {
       "width": 4,
-      "height": 88,
+      "height": 160,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 11,
+      "height": 20,
       "format": "rgba32f"
     },
     "_world": {
@@ -153,6 +153,26 @@
       "width": 672,
       "height": 46,
       "format": "rgba32f"
+    },
+    "_bed": {
+      "width": 384,
+      "height": 1536,
+      "format": "rgba16f"
+    },
+    "_block": {
+      "width": 384,
+      "height": 1536,
+      "format": "rgba16f"
+    },
+    "_ceiling": {
+      "width": 48,
+      "height": 192,
+      "format": "rgba16f"
+    },
+    "_flame": {
+      "width": 512,
+      "height": 496,
+      "format": "rgba16f"
     }
   },
   "passes": [
@@ -165,6 +185,19 @@
       }
     },
     {
+      "name": "flame",
+      "program": "flame",
+      "inputs": {
+        "clayTex": "_clay"
+      },
+      "outputs": {
+        "color": "_flame"
+      },
+      "samplerTypes": {
+        "claySampler": "default"
+      }
+    },
+    {
       "name": "hills",
       "program": "hills",
       "inputs": {
@@ -172,6 +205,9 @@
       },
       "outputs": {
         "color": "_hills"
+      },
+      "samplerTypes": {
+        "claySampler": "default"
       }
     },
     {
@@ -193,16 +229,51 @@
       }
     },
     {
+      "name": "bed",
+      "program": "bed",
+      "inputs": {},
+      "outputs": {
+        "color": "_bed"
+      }
+    },
+    {
+      "name": "block",
+      "program": "block",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_block"
+      }
+    },
+    {
+      "name": "ceiling",
+      "program": "ceiling",
+      "inputs": {
+        "blockTex": "_block"
+      },
+      "outputs": {
+        "color": "_ceiling"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "clayTex": "_clay",
-        "hillsTex": "_hills"
+        "hillsTex": "_hills",
+        "bedTex": "_bed",
+        "blockTex": "_block",
+        "ceilingTex": "_ceiling",
+        "flameTex": "_flame"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "claySampler": "default"
       }
     },
     {
@@ -226,7 +297,9 @@
     {
       "name": "wood",
       "program": "wood",
-      "inputs": {},
+      "inputs": {
+        "bedTex": "_bed"
+      },
       "outputs": {
         "color": "_wood"
       }
@@ -250,10 +323,14 @@
         "latheTex": "_lathe",
         "sieveTex": "_sieve",
         "woodTex": "_wood",
-        "binsTex": "_bins"
+        "binsTex": "_bins",
+        "flameTex": "_flame"
       },
       "outputs": {
         "color": "outputTex"
+      },
+      "samplerTypes": {
+        "claySampler": "default"
       }
     }
   ]
