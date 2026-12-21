@@ -14,11 +14,15 @@ uniform float lanterns;
 uniform float humidity;
 uniform float motes;
 uniform float focus;
+uniform highp sampler2D houseTex;
+uniform highp sampler2D leavesTex;
+uniform highp sampler2D gardenTex;
+uniform highp sampler2D canopyTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
 const float BAY_Z = 3.2;
-const float PERIOD_Z = 9.6; // 3 distinct alternating botanical bays per seamless loop
+const float PERIOD_Z = 9.6;
 
 float hashCell(vec2 p) {
     uint h = (uint(int(p.x)) * 1597334677u) ^ (uint(int(p.y)) * 3812015801u);
@@ -52,880 +56,408 @@ float sq(float x) { return x * x; }
 vec2 turn(vec2 p, float a) { return p * cos(a) + vec2(-p.y, p.x) * sin(a); }
 float wrapMod(float x, float m) { return x - m * floor(x / m); }
 
+float noise2Z(vec2 p, float repY) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (vec2(3.0) - 2.0 * f);
+    float y0 = wrapMod(i.y, repY);
+    float y1 = wrapMod(i.y + 1.0, repY);
+    return mix(
+        mix(hashCell(vec2(i.x, y0)), hashCell(vec2(i.x + 1.0, y0)), f.x),
+        mix(hashCell(vec2(i.x, y1)), hashCell(vec2(i.x + 1.0, y1)), f.x),
+        f.y
+    );
+}
+
+float fbm4Z(vec2 q, float repY) {
+    float v = 0.0;
+    v += 0.500 * noise2Z(q, repY);
+    v += 0.250 * noise2Z(q * 2.0 + vec2(7.13, 3.0), repY * 2.0);
+    v += 0.125 * noise2Z(q * 4.0 + vec2(15.41, 7.0), repY * 4.0);
+    v += 0.0625 * noise2Z(q * 8.0 + vec2(29.83, 13.0), repY * 8.0);
+    return v * 1.0666667;
+}
+
+const float TAU = 6.28318530718;
+const float END_Z = 28.73;
+float bell(float x) { return exp(-x*x); }
+
+vec3 apseCrown(float side) {
+    return vec3(2.311*side,2.89-0.31*side,END_Z+PERIOD_Z*fract(time)-1.61+0.28*side);
+}
+
+vec3 palmCrown(float side, float b) {
+    float grove = hashCell(vec2(311.0,b+19.0*side));
+    float high = sin(2.094395*b+1.32*side);
+    return vec3(2.86+0.26*high,1.43-0.61*high,2.21+0.78*cos(2.094395*b+2.78*grove+side*1.76));
+}
+
 vec3 camera(float t) {
     float stepBob = 0.028 * sin(4.0 * t);
-    return vec3(0.48 * (travel - 0.5), 1.48 + 0.34 * (altitude - 0.5) + stepBob, 1.6 * (approach - 0.5));
+    return vec3(0.48 * (travel - 0.5), 1.56 + 0.38 * (altitude - 0.5) + stepBob, 1.6 * (approach - 0.5) - 0.231 + 9.6 * fract(time));
 }
 
 vec3 viewRay(vec2 uv, float t) {
     vec2 film = (uv - vec2(0.5)) * resolution / min(resolution.y, resolution.x * 1.24);
-    vec2 yz = turn(vec2(film.y, 0.94), -(0.065 - 0.03 * (altitude - 0.5)));
+    vec2 yz = turn(vec2(film.y, 0.914), -(0.109 - 0.03 * (altitude - 0.5)));
     vec2 xz = turn(vec2(film.x, yz.y), -0.06 * (travel - 0.5));
     return normalize(vec3(xz.x, yz.x, xz.y));
 }
 
-// Warm amber illumination from the receding rows of hanging Victorian conservatory lanterns.
-vec3 evalLanternLight(vec3 p, vec3 n, float zScroll, float t) {
-    float lBoost = 0.32 + 0.96 * lanterns;
-    float pz = p.z + zScroll;
-    float bay0 = floor(pz / BAY_Z);
-    vec3 acc = vec3(0.0);
-    for (int k = -1; k <= 1; k++) {
-        float b = bay0 + float(k);
-        float lz = (b + 0.5) * BAY_Z - zScroll;
-        float bMod = wrapMod(b, 3.0);
-        float flicker = 0.94 + 0.06 * sin(3.0 * t + bMod * 2.1);
-        for (int s = 0; s < 2; s++) {
-            float sx = (s == 0) ? -2.68 : 2.68;
-            vec3 lPos = vec3(sx, 3.16, lz);
-            vec3 toL = lPos - p;
-            float d2 = dot(toL, toL);
-            vec3 lDir = toL / max(0.05, sqrt(d2));
-            float diff = 0.22 + 0.78 * sat(dot(n, lDir));
-            float atten = 1.0 / (1.0 + 0.24 * d2);
-            acc += vec3(2.45, 1.28, 0.36) * lBoost * flicker * diff * atten;
-        }
-    }
-    return acc;
-}
-
-// Blue-hour twilight sky & misty wooded arboretum seen through rain-streaked curved conservatory glass.
-vec3 shadeGlassAndMullions(vec3 p, vec3 ray, vec3 n, float arcPos, float pz, float t, float zScroll) {
-    float bayZ = wrapMod(pz, BAY_Z);
-    float bayMod = wrapMod(floor(pz / BAY_Z), 3.0);
-    float dMainRib = min(bayZ, BAY_Z - bayZ);
-    float subBar = abs(fract(bayZ / (BAY_Z * 0.25)) - 0.5) * (BAY_Z * 0.25);
-    float purlin = abs(fract(arcPos / 0.56) - 0.5) * 0.56;
-    float mainPurlin = abs(fract(arcPos / 2.24) - 0.5) * 2.24;
-
-    // Double-chord Victorian lattice arch truss ribs on the barrel vault (y > 4.2m).
-    bool isVault = (p.y > 4.18);
-    float trussBand = abs(dMainRib - 0.13);
-    float trussRing = length(vec2(dMainRib - 0.065, abs(fract(arcPos * 2.4) - 0.5) / 2.4));
-    bool isTrussWeb = isVault && (dMainRib < 0.155) && ((trussBand < 0.022) || (abs(trussRing - 0.052) < 0.016));
-    bool isMainIron = (dMainRib < 0.068) || isTrussWeb || (mainPurlin < 0.046) || (abs(p.y - 4.08) < 0.12) || (abs(p.y - 1.95) < 0.036);
-    bool isSubIron = (subBar < 0.020) || (purlin < 0.015);
-
-    if (isMainIron || isSubIron) {
-        float ironGrain = noise2(vec2(arcPos * 14.0, wrapMod(pz, PERIOD_Z) * 14.0));
-        vec3 ironBase = mix(vec3(0.014, 0.028, 0.034), vec3(0.036, 0.056, 0.058), ironGrain);
-        vec3 skyFill = vec3(0.16, 0.30, 0.46) * (0.38 + 0.62 * smoothstep(2.0, 8.5, p.y));
-        vec3 lLit = evalLanternLight(p, n, zScroll, t);
-        float rivet = isMainIron ? exp(-180.0 * sq(abs(fract(arcPos * 4.5) - 0.5))) * 0.22 : 0.0;
-        return ironBase * (skyFill + lLit * 0.72) + vec3(0.08, 0.14, 0.18) * rivet;
-    }
-
-    // Crisp cool cerulean/indigo twilight blue-hour sky gradient with soft drifting storm clouds.
-    float elev = sat((p.y - 0.4) / 8.8);
-    vec3 skyLow = vec3(0.24, 0.46, 0.68);
-    vec3 skyMid = vec3(0.12, 0.27, 0.46);
-    vec3 skyZenith = vec3(0.045, 0.115, 0.24);
-    vec3 cloudMix = mix(mix(skyLow, skyMid, smoothstep(0.0, 0.52, elev)), skyZenith, smoothstep(0.42, 1.0, elev));
-    float cl = fbm4(vec2(arcPos * 0.34 + 0.16 * cos(t), wrapMod(pz, PERIOD_Z) * 0.20 + 0.14 * sin(t)));
-    vec3 outside = cloudMix * (0.76 + 0.48 * cl);
-
-    // Misty dark-blue arboretum canopy silhouetted outside the lower vertical conservatory windows.
-    float treeLine = 2.85 + 1.15 * fbm4(vec2(wrapMod(pz, PERIOD_Z) * 0.44 + (p.x > 0.0 ? 5.1 : -3.7), 1.7));
-    if (p.y < treeLine) {
-        float tMask = smoothstep(0.0, 0.55, treeLine - p.y);
-        float canopy = noise2(vec2(wrapMod(pz, PERIOD_Z) * 3.8, p.y * 3.2));
-        vec3 woods = vec3(0.032, 0.082, 0.125) * (0.68 + 0.55 * canopy);
-        outside = mix(outside, woods, tMask * 0.78);
-    }
-
-    // Fine vertical raindrop rivulets & condensation beads gliding down the curved panes (strictly periodic in t!).
-    float rAmp = 0.25 + 0.85 * rain;
-    vec2 gUV = vec2(wrapMod(pz, PERIOD_Z) * 9.5, arcPos * 4.8);
-    float colId = hashCell(vec2(floor(gUV.x), bayMod * 7.0 + (p.x > 0.0 ? 3.0 : 0.0)));
-    float dropY = fract(gUV.y * 0.55 + fract(time) * 2.0 + colId * 7.0);
-    float dropX = fract(gUV.x) - 0.5 - 0.14 * sin(gUV.y * 4.2 + colId * 19.0);
-    float head = exp(-sq(dropX * 14.0) - sq((dropY - 0.16) * 20.0));
-    float trail = exp(-sq(dropX * 20.0)) * smoothstep(0.14, 0.22, dropY) * (1.0 - smoothstep(0.22, 0.88, dropY)) * 0.36;
-    float microBead = smoothstep(0.68, 0.92, noise2(gUV * vec2(6.5, 5.5) + vec2(0.0, 0.25 * sin(t))));
-    float wetGlass = sat((head + trail + microBead * 0.28) * rAmp);
-
-    // Subtle steamed condensation near mullions & lower pane sills.
-    float fogPane = (1.0 - smoothstep(0.015, 0.18, min(subBar, purlin))) * (0.22 + 0.48 * humidity);
-    vec3 lLit = evalLanternLight(p, n, zScroll, t);
-    vec3 warmRefl = lLit * (0.025 + 0.11 * wetGlass + 0.08 * fogPane) * (1.0 - smoothstep(3.8, 5.8, p.y));
-    vec3 rainGlint = (vec3(0.45, 0.72, 0.96) * 0.28 + lLit * 0.22) * (head * 0.85 + trail * 0.30) * rAmp;
-
-    vec3 col = mix(outside, outside * 0.82 + vec3(0.07, 0.15, 0.23), fogPane * 0.45);
-    col += warmRefl + rainGlint;
-    return col;
-}
-
-// Backlit arched Victorian glasshouse gable apse closing the far end of the conservatory (z = 41.5m).
-vec3 shadeEndWall(vec3 p, vec3 ray, float t, float zScroll) {
-    float ax = abs(p.x);
-    float rArch = length(vec2(p.x, max(0.0, p.y - 4.10)));
-    bool inVault = (p.y < 4.10 && ax < 5.05) || (p.y >= 4.10 && rArch < 5.05);
-    if (!inVault) { return vec3(0.02, 0.04, 0.06); }
-
-    float vMull = abs(fract(p.x / 0.84) - 0.5) * 0.84;
-    float hMull = abs(fract(p.y / 0.72) - 0.5) * 0.72;
-    bool mainFrame = (abs(p.y - 4.08) < 0.11) || (abs(p.y - 2.45) < 0.07) || (abs(ax - 1.65) < 0.07) || (abs(rArch - 4.95) < 0.09);
-    bool subFrame = (vMull < 0.025) || (hMull < 0.022);
-    // Double Victorian conservatory French doors centered at the far aisle vanishing point.
-    bool doorFrame = (ax < 1.05 && p.y < 2.45) && ((ax < 0.04) || (abs(ax - 1.0) < 0.05) || (abs(p.y - 0.85) < 0.04));
-
-    if (mainFrame || subFrame || doorFrame) {
-        return vec3(0.028, 0.055, 0.074);
-    }
-    float elev = sat(p.y / 8.8);
-    vec3 skyEnd = mix(vec3(0.30, 0.50, 0.66), vec3(0.11, 0.24, 0.42), pow(elev, 0.75));
-    float trees = 3.8 + 1.2 * fbm4(vec2(p.x * 0.45, 2.3));
-    if (p.y < trees) {
-        float tm = smoothstep(0.0, 0.8, trees - p.y);
-        skyEnd = mix(skyEnd, vec3(0.075, 0.155, 0.21) * (0.75 + 0.45 * noise2(p.xy * 1.4)), tm * 0.65);
-    }
-    return skyEnd;
-}
-
-// Perforated dark wrought-iron catwalk balcony, balusters & curved Victorian spandrel brackets.
-bool traceGalleryIron(vec3 eye, vec3 ray, float tMax, float zScroll, out float outT, out vec3 outN, out vec3 outP) {
-    outT = tMax;
-    outN = vec3(0.0, 1.0, 0.0);
-    outP = vec3(0.0);
-    bool hit = false;
-
-    for (int s = 0; s < 2; s++) {
-        float sx = (s == 0) ? -3.55 : 3.55;
-        if (abs(ray.x) > 0.01) {
-            float rt = (sx - eye.x) / ray.x;
-            if (rt > 0.25 && rt < outT) {
-                vec3 hp = eye + ray * rt;
-                if (hp.z > 0.0 && hp.z < 41.5 && hp.y >= 3.12 && hp.y <= 5.00) {
-                    float pz = hp.z + zScroll;
-                    float bz = wrapMod(pz, BAY_Z);
-                    float dRib = min(bz, BAY_Z - bz);
-                    bool topRail = (abs(hp.y - 4.94) < 0.045) || (abs(hp.y - 4.10) < 0.082);
-                    bool picket = (hp.y > 4.10 && hp.y < 4.94) && (abs(fract(pz * 5.2) - 0.5) < 0.10);
-                    bool post = (hp.y > 4.02 && hp.y < 5.00) && (dRib < 0.072);
-                    float spandrelY = 4.04 - 0.86 * exp(-3.4 * dRib);
-                    bool bracket = (hp.y < 4.04 && hp.y > spandrelY) && (dRib < 0.68) && (abs(hp.y - spandrelY) < 0.075 || dRib < 0.068);
-                    if (topRail || picket || post || bracket) {
-                        outT = rt;
-                        outN = vec3(-sign(sx), 0.0, 0.0);
-                        outP = hp;
-                        hit = true;
-                    }
-                }
-            }
-        }
-    }
-
-    // Perforated cast-iron walkway deck grating at y = 4.05 (lets cool twilight light filter between iron bars!).
-    if (abs(ray.y) > 0.01) {
-        float rt = (4.05 - eye.y) / ray.y;
-        if (rt > 0.25 && rt < outT) {
-            vec3 hp = eye + ray * rt;
-            if (hp.z > 0.0 && hp.z < 41.5 && abs(hp.x) >= 3.52 && abs(hp.x) <= 5.05) {
-                float pz = hp.z + zScroll;
-                float bz = wrapMod(pz, BAY_Z);
-                float dRib = min(bz, BAY_Z - bz);
-                bool beam = (dRib < 0.085) || (abs(abs(hp.x) - 3.58) < 0.08) || (abs(abs(hp.x) - 4.30) < 0.05);
-                bool grate = (abs(fract(hp.x * 7.5) - 0.5) < 0.19) || (abs(fract(pz * 7.5) - 0.5) < 0.19);
-                if (beam || grate) {
-                    outT = rt;
-                    outN = vec3(0.0, (ray.y > 0.0) ? -1.0 : 1.0, 0.0);
-                    outP = hp;
-                    hit = true;
-                }
-            }
-        }
-    }
-    return hit;
-}
-
-// Raised dark wrought-iron-capped brick planter beds lining both sides of the central walkway.
-bool tracePlanters(vec3 eye, vec3 ray, float tMax, out float outT, out vec3 outN, out vec3 outP) {
-    outT = tMax;
-    outN = vec3(0.0, 1.0, 0.0);
-    outP = vec3(0.0);
-    bool hit = false;
-
-    for (int s = 0; s < 2; s++) {
-        float sx = (s == 0) ? -1.62 : 1.62;
-        if (abs(ray.x) > 0.005) {
-            float rt = (sx - eye.x) / ray.x;
-            if (rt > 0.15 && rt < outT) {
-                vec3 hp = eye + ray * rt;
-                if (hp.z > 0.0 && hp.z < 41.5 && hp.y >= 0.0 && hp.y <= 0.72) {
-                    outT = rt;
-                    outN = vec3(-sign(sx), 0.0, 0.0);
-                    outP = hp;
-                    hit = true;
-                }
-            }
-        }
-    }
-    if (ray.y < -0.005 && eye.y > 0.72) {
-        float rt = (0.72 - eye.y) / ray.y;
-        if (rt > 0.15 && rt < outT) {
-            vec3 hp = eye + ray * rt;
-            if (hp.z > 0.0 && hp.z < 41.5 && abs(hp.x) >= 1.62 && abs(hp.x) <= 5.05) {
-                outT = rt;
-                outN = vec3(0.0, 1.0, 0.0);
-                outP = hp;
-                hit = true;
-            }
-        }
-    }
-    return hit;
-}
-
-// Evaluate one delicate feathery pinnate palm/fern frond (many sharp needle leaflets along an arching rachis!).
-vec2 evalPinnateFrond(vec2 p, float len, float width, float droop, float freq) {
-    if (p.x < 0.0 || p.x > len) { return vec2(0.0); }
-    float u = p.x / max(0.05, len);
-    float cy = -droop * u * u * len;
-    float dy = p.y - cy;
-    float env = width * sin(pow(u, 0.65) * 3.14159265);
-    if (abs(dy) > env) { return vec2(0.0); }
-    float normY = abs(dy) / max(0.003, env);
-    // Rachis stem down the center + angled feathery leaflets separated by crisp gaps!
-    float leafletWave = 0.5 + 0.5 * sin((u * freq - normY * 3.2) * 6.2831853);
-    float leafletEdge = smoothstep(0.15, 0.55, normY) * 0.52;
-    if (normY > 0.16 && leafletWave < leafletEdge) { return vec2(0.0); }
-    float rib = exp(-sq(normY * 9.0));
-    float shade = (0.28 + 0.52 * u) * (0.55 + 0.45 * leafletWave) + 0.22 * rib;
-    return vec2(1.0, shade);
-}
-
-// Evaluate one glossy broad dark-emerald Strelitzia / banana leaf blade.
-vec2 evalBroadLeaf(vec2 p, float len, float width, float droop) {
-    if (p.x < 0.0 || p.x > len) { return vec2(0.0); }
-    float u = p.x / max(0.05, len);
-    float cy = -droop * u * u * len;
-    float dy = p.y - cy;
-    float env = width * sin(pow(u, 0.72) * 3.14159265);
-    if (abs(dy) > env) { return vec2(0.0); }
-    float normY = abs(dy) / max(0.003, env);
-    float rib = exp(-sq(normY * 10.0));
-    float vein = 0.5 + 0.5 * sin(u * 48.0 - normY * 9.0);
-    return vec2(1.0, (0.30 + 0.48 * (1.0 - normY)) * (0.82 + 0.18 * vein) + 0.26 * rib);
-}
-
-// Evaluate an asymmetric, organically lobed Monstera leaf blade (zero periodic chevrons!).
-// Returns vec3(hitMask, veinRelief, edgeWetness) in local curved leaf coordinates (u across width, v along midrib).
-vec3 evalMonsteraAsym(vec2 uv, float rad, float seed) {
+vec3 evalMonsteraDeliciosa(vec2 uv, float rad, float seed) {
     vec2 p = uv / max(0.05, rad);
     if (abs(p.x) > 1.15 || p.y < -0.95 || p.y > 1.28) { return vec3(0.0); }
-    float sideS = (p.x < 0.0) ? -1.0 : 1.0;
-    // Slight natural left/right asymmetry & cordate heart-shaped base tapering to a drip-tip at +y!
-    float asym = 1.0 + 0.09 * sideS * sin(seed * 19.0 + p.y * 2.1);
-    float tipTaper = 1.0 - 0.52 * sq(sat((p.y - 0.15) / 1.10));
-    float baseNotch = 0.24 * exp(-sq(p.x * 4.5)) * (1.0 - smoothstep(-0.75, -0.15, p.y));
-    float rEll = length(vec2(p.x / (0.74 * asym * max(0.26, tipTaper)), (p.y - 0.14) / 1.04));
-    float wobble = 0.045 * sin(p.y * 7.5 + seed * 13.0) + 0.03 * cos(p.x * 9.0 - seed * 7.0);
+    float sideS = mix(-1.0, 1.0, step(0.0, p.x));
+    float asym = 1.0 + 0.08 * sideS * sin(seed * 19.0 + p.y * 2.1);
+    float tipTaper = 1.0 - 0.50 * sq(sat((p.y - 0.16) / 1.08));
+    float baseNotch = 0.25 * exp(-sq(p.x * 4.4)) * (1.0 - smoothstep(-0.76, -0.14, p.y));
+    float rEll = length(vec2(p.x / (0.76 * asym * max(0.28, tipTaper)), (p.y - 0.14) / 1.04));
+    float wobble = 0.042 * sin(p.y * 7.5 + seed * 13.0) + 0.028 * cos(p.x * 9.0 - seed * 7.0);
     float edgeDist = (1.0 - baseNotch + wobble) - rEll;
     if (edgeDist < 0.0) { return vec3(0.0); }
 
-    // 3 asymmetric organic split sinuses per side (different heights & angles on left vs right per leaf!).
     float ax = abs(p.x);
-    float sOff = (sideS < 0.0) ? 0.0 : (0.14 + 0.10 * fract(seed * 5.3));
-    for (int si = 0; si < 3; si++) {
+    float sOff = mix(0.0, 0.12 + 0.09 * fract(seed * 5.3), step(0.0, sideS));
+
+    for (int si = 0; si < 4; si++) {
         float fs = float(si);
-        float ySplit = -0.34 + 0.36 * fs + sOff + 0.08 * sin(seed * 23.0 + fs * 4.1 + sideS * 2.7);
-        float curveY = ySplit + 0.32 * sq(ax) + 0.18 * ax;
-        float splitStart = 0.24 + 0.12 * fract(seed * 7.1 + fs * 0.41 + sideS * 0.29);
-        float splitW = (0.042 + 0.030 * fract(seed * 11.3 + fs * 0.63)) * smoothstep(splitStart, splitStart + 0.26, ax);
+        float ySplit = -0.44 + 0.31 * fs + sOff + 0.06 * sin(seed * 23.0 + fs * 4.1 + sideS * 2.7);
+        float curveY = ySplit + 0.30 * sq(ax) + 0.17 * ax;
+        float splitStart = 0.203 + 0.095 * fract(seed * 7.1 + fs * 0.41 + sideS * 0.29);
+        float splitW = (0.048 + 0.021 * fract(seed * 11.3 + fs * 0.63)) * smoothstep(splitStart, splitStart + 0.22, ax);
         if (ax > splitStart && abs(p.y - curveY) < splitW) {
             return vec3(0.0);
         }
     }
 
-    // Crisp central midrib + curved sculpted lateral veins separating glossy emerald lobes!
-    float midrib = exp(-sq(ax * 10.5)) * (1.0 - smoothstep(-0.55, 1.12, p.y));
-    float latPhase = (p.y - 0.34 * sq(ax) - 0.18 * ax) * (11.5 + 3.0 * fract(seed * 4.7));
-    float latVein = pow(0.5 + 0.5 * cos(latPhase + 0.4 * sin(ax * 6.0 + seed * 9.0)), 4.0) * smoothstep(0.06, 0.30, ax) * (1.0 - smoothstep(0.25, 0.98, rEll));
-    float relief = 0.22 + 0.28 * (1.0 - rEll) + 0.42 * midrib + 0.34 * latVein;
+    for (int hi = 0; hi < 2; hi++) {
+        float fh = float(hi);
+        float hx = 0.171 + 0.082 * fract(seed * 9.7 + fh * 0.53 + sideS * 0.31);
+        float hy = -0.16 + 0.38 * fh + 0.5 * sOff + 0.06 * cos(seed * 17.0 + fh * 3.7);
+        vec2 hd = vec2(ax - hx, p.y - (hy + 0.24 * ax)) * vec2(1.0, 1.85);
+        if (length(hd) < 0.073) {
+            return vec3(0.0);
+        }
+    }
+
+    float midrib = exp(-sq(ax * 30.0)) * (1.0 - smoothstep(-0.55, 1.12, p.y));
+    float latPhase = (p.y - 0.30 * sq(ax) - 0.17 * ax) * (12.0 + 2.8 * fract(seed * 4.7));
+    float latVein = pow(0.5 + 0.5 * cos(latPhase + 0.35 * sin(ax * 6.0 + seed * 9.0)), 4.0)
+        * smoothstep(0.06, 0.28, ax) * (1.0 - smoothstep(0.25, 0.98, rEll));
+    float relief = 0.24 + 0.26 * (1.0 - rEll) + 0.42 * midrib + 0.36 * latVein;
     float edgeWet = 1.0 - smoothstep(0.0, 0.16, edgeDist);
     return vec3(1.0, sat(relief), edgeWet);
 }
 
-// Trace glowing Victorian iron-cage lanterns (unobstructed at |x|=2.68) & layered botanical flora.
-int traceLanternsAndFoliage(vec3 eye, vec3 ray, float tMax, float zScroll, float t, bool isRefl, out float outT, out vec3 outN, out vec3 outCol) {
-    outT = tMax;
-    outN = vec3(0.0, 0.0, -1.0);
-    outCol = vec3(0.0);
-    int bestKind = 0;
+vec2 evalFanPalmBlade(vec2 uv, float rad, float seed) {
+    vec2 p = uv / max(0.08, rad);
+    float r = length(p);
+    if (r > 1.08 || p.y < -0.42) { return vec2(0.0); }
+    float ang = atan(p.x, p.y+0.00001); // 0 straight out, +-2.2 rad fan spread
+    if (abs(ang) > 2.15) { return vec2(0.0); }
 
-    if (ray.z <= 0.05) { return 0; }
-    float pzEye = eye.z + zScroll;
-    float startBay = floor(pzEye / BAY_Z);
-    int maxBays = isRefl ? 7 : 12;
+    float nSeg = 22.0 + 4.0 * floor(fract(seed * 7.3) * 2.0);
+    float segPhase = ang * (nSeg / 4.3) + 0.15 * sin(seed * 11.0);
+    float segLocal = abs(fract(segPhase) - 0.5) * 2.0; // 0 at rib crest, 1 at cleft between spikes
+    float tipLen = (0.78 + 0.22 * cos(ang * 0.72)) * (0.90 + 0.10 * sin(floor(segPhase) * 3.7 + seed * 17.0));
+    float cleftCut = smoothstep(0.38, 0.96, r / max(0.1, tipLen));
+    float spikeWidth = mix(1.05, 0.08, cleftCut);
+    if (r > tipLen || segLocal > spikeWidth) { return vec2(0.0); }
 
-    for (int k = 0; k < 12; k++) {
-        if (k >= maxBays) { break; }
-        float b = startBay + float(k);
-        float bMod = wrapMod(b, 3.0);
-
-        // 1. Hanging hexagonal Victorian iron-and-amber-glass lanterns cleanly inside the gallery at |x| = 2.68.
-        float lz = (b + 0.5) * BAY_Z - zScroll;
-        float lt = (lz - eye.z) / ray.z;
-        if (lt > 0.35 && lt < outT && lz < 40.5) {
-            vec3 lp = eye + ray * lt;
-            float side = (lp.x < 0.0) ? -1.0 : 1.0;
-            float sx = side * 2.68;
-            float dx = lp.x - sx;
-            float dy = lp.y - 3.16;
-
-            // Curved iron bracket arm tying lantern back to the gallery rail at |x|=3.55.
-            float armY = 3.86 - 0.18 * sq(sat((abs(lp.x) - 2.68) / 0.87));
-            bool onArm = (abs(lp.x) >= 2.66 && abs(lp.x) <= 3.56 && abs(lp.y - armY) < 0.022);
-            bool onChain = (abs(dx) < 0.015 && lp.y > 3.44 && lp.y < 3.88);
-            bool onFinial = (abs(dx) < 0.025 && ((dy > 0.24 && dy < 0.34) || (dy < -0.24 && dy > -0.31)));
-            if (onArm || onChain || onFinial) {
-                outT = lt;
-                outN = vec3(0.0, 0.0, -1.0);
-                outCol = vec3(0.020, 0.028, 0.030);
-                bestKind = 2;
-            }
-            // Tapered hexagonal lantern body with beveled iron crown & warm multi-pane amber filament glow.
-            float taper = mix(0.115, 0.215, sat((dy + 0.23) / 0.46));
-            if (abs(dy) < 0.245 && abs(dx) < taper) {
-                bool isCap = (dy > 0.175) || (dy < -0.205) || (abs(abs(dx) - taper) < 0.020) || (abs(abs(dx) - taper * 0.42) < 0.012);
-                if (isCap) {
-                    outT = lt;
-                    outN = vec3(0.0, 0.0, -1.0);
-                    outCol = vec3(0.018, 0.026, 0.026);
-                    bestKind = 2;
-                } else {
-                    float lBoost = 0.42 + 0.96 * lanterns;
-                    float flicker = 0.94 + 0.06 * sin(3.0 * t + bMod * 2.1);
-                    float core = exp(-dot(vec2(dx * 6.5, (dy + 0.02) * 5.2), vec2(dx * 6.5, (dy + 0.02) * 5.2)));
-                    outT = lt;
-                    outN = vec3(0.0, 0.0, -1.0);
-                    outCol = mix(vec3(2.35, 1.28, 0.32), vec3(4.5, 3.25, 1.55), core) * lBoost * flicker;
-                    bestKind = 1;
-                }
-            }
-        }
-
-        if (isRefl) { continue; }
-
-        // 2a. True 3D oblique tilted & sagging Monstera leaves at independent 3D positions & orientations!
-        if (k < 5 && abs(ray.x) > 0.05 && ray.y > -0.46 && ray.y < 0.36) {
-            float mSide = (ray.x < 0.0) ? -1.0 : 1.0;
-            for (int mi = 0; mi < 4; mi++) {
-                float fm = float(mi);
-                float ms1 = hashCell(vec2(bMod * 5.0 + fm * 3.0, mSide * 17.0 + 11.0));
-                float ms2 = hashCell(vec2(bMod * 7.0 + fm * 11.0, mSide * 29.0 + 3.0));
-                float swayM = 0.042 * sin(t + bMod * 2.1 + fm * 1.6 + mSide * 1.3);
-
-                // Independent 3D anchor nested lushly above the raised planter bed (y = 0.90..1.38m)!
-                float mz = (b + 0.10 + 0.23 * fm + 0.08 * (ms1 - 0.5)) * BAY_Z - zScroll;
-                if (mz < eye.z + 0.35 || mz > 20.0) { continue; }
-                vec3 leafC = vec3(
-                    mSide * (1.84 + 0.78 * ms1 + 0.24 * sin(fm * 2.3 + bMod)),
-                    0.90 + 0.34 * ms2 + 0.09 * fm,
-                    mz
-                );
-                leafC.x += swayM;
-
-                // Varied wild 3D orientations per leaf (some tilted skyward, some angled toward walkway, some leaning outward!).
-                vec3 baseN = normalize(vec3(
-                    -mSide * (0.28 + 0.52 * sin(fm * 2.1 + ms2 * 4.0)),
-                    0.46 + 0.40 * ms1,
-                    -0.52 - 0.34 * cos(fm * 1.7 + ms1 * 3.5)
-                ));
-                vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), baseN));
-                vec3 fwd = normalize(cross(baseN, right));
-
-                float denom = dot(ray, baseN);
-                if (abs(denom) > 0.24) {
-                    float ltM = dot(leafC - eye, baseN) / denom;
-                    if (ltM > 0.38 && ltM < outT) {
-                        vec3 hp = eye + ray * ltM;
-                        vec3 rel = hp - leafC;
-                        float rad = 0.22 + 0.14 * ms2;
-                        float lu = dot(rel, right);
-                        float lv = dot(rel, fwd);
-                        // Gentle bounded 3D blade cupping/droop (never folds back on grazing rays -> zero edge halo ring!).
-                        float droop = 0.14 + 0.08 * ms1;
-                        float sag = -droop * sq(max(0.0, lv + 0.20 * rad));
-                        ltM += clamp(sag / denom, -0.04, 0.04);
-                        if (ltM > 0.38 && ltM < outT) {
-                            hp = eye + ray * ltM;
-                            rel = hp - leafC;
-                            lu = dot(rel, right);
-                            lv = dot(rel, fwd);
-                            vec3 mHit = evalMonsteraAsym(vec2(lu, lv), rad, ms1 * 13.0 + fm);
-                            if (mHit.x > 0.5) {
-                                // Sculpted wet Monstera lighting: crisp midrib/lateral vein contrast, emerald bounce & broad glass-roof specular!
-                                vec3 curvedN = normalize(baseN + fwd * (1.8 * droop * max(0.0, lv + 0.20 * rad)) - right * (0.44 * lu / max(0.1, rad)));
-                                if (dot(curvedN, ray) > 0.0) { curvedN = -curvedN; }
-                                float mottle = 0.78 + 0.42 * fbm4(vec2(lu, lv) * 14.0 + vec2(ms2 * 11.0));
-                                vec3 lLit = evalLanternLight(hp, curvedN, zScroll, t) * 0.72;
-                                vec3 lBack = evalLanternLight(hp, -curvedN, zScroll, t) * 0.62;
-                                vec3 skyTop = vec3(0.24, 0.54, 0.78) * (0.42 + 0.58 * sat(curvedN.y));
-                                vec3 refl = reflect(ray, curvedN);
-                                float fres = pow(1.0 - sat(dot(curvedN, -ray)), 2.8);
-                                // Broad cool specular sheen reflecting the wet glass roof + sharp rain-cuticle glint along raised veins!
-                                float broadSpec = (pow(sat(refl.y), 5.5) * 0.65 + fres * 0.42) * (0.48 + 0.52 * rain);
-                                float crispSpec = pow(sat(refl.y), 22.0) * (0.65 + 0.55 * mHit.y) * (0.45 + 0.55 * rain);
-                                float veinPop = smoothstep(0.32, 0.88, mHit.y);
-                                vec3 leafCol = mix(vec3(0.010, 0.054, 0.022), vec3(0.088, 0.225, 0.068), veinPop) * mottle;
-                                // Lush emerald backlit transmission glowing between dark veins
-                                float sss = (0.35 + 0.65 * (1.0 - veinPop)) * (0.45 + 0.55 * sat(-dot(curvedN, ray)));
-                                vec3 transmit = vec3(0.036, 0.195, 0.044) * (lBack + skyTop * 0.55) * sss;
-                                float depthAO = 0.60 + 0.40 * smoothstep(0.72, 1.48, hp.y);
-                                outT = ltM;
-                                outN = curvedN;
-                                outCol = (leafCol * (skyTop + lLit + vec3(0.04, 0.14, 0.05)) + transmit) * depthAO
-                                    + vec3(0.30, 0.58, 0.80) * (broadSpec * 0.36 + crispSpec * 0.42)
-                                    + lLit * (broadSpec * 0.28 + crispSpec * 0.32);
-                                bestKind = 3;
-                            }
-                        }
-                    }
-                }
-
-                // Slender curved emerald petiole stalk rooting the Monstera leaf cleanly down into the soil!
-                vec3 pBase = vec3(leafC.x + mSide * 0.24, 0.70, mz - 0.16);
-                vec3 pTip = leafC - fwd * (0.22 * (0.30 + 0.12 * ms2));
-                vec3 seg = pTip - pBase;
-                vec3 toBase = pBase - eye;
-                vec3 perp = seg - ray * dot(ray, seg);
-                float uP = sat(-dot(perp, toBase) / max(1e-5, dot(perp, perp)));
-                vec3 closest = toBase + seg * uP;
-                float tStem = dot(closest, ray);
-                if (tStem > 0.38 && tStem < outT) {
-                    vec3 dVec = closest - ray * tStem;
-                    float stemR = 0.011 - 0.003 * uP;
-                    if (dot(dVec, dVec) < stemR * stemR) {
-                        vec3 sp = eye + ray * tStem;
-                        vec3 sn = normalize(dVec);
-                        vec3 lLitS = evalLanternLight(sp, sn, zScroll, t) * 0.75;
-                        vec3 skyS = vec3(0.24, 0.52, 0.72) * (0.45 + 0.55 * sat(sn.y));
-                        float rimS = pow(1.0 - sat(dot(sn, -ray)), 2.5);
-                        outT = tStem;
-                        outN = sn;
-                        outCol = vec3(0.036, 0.145, 0.044) * (skyS + lLitS) * (0.65 + 0.35 * uP) + vec3(0.24, 0.50, 0.66) * rimS * 0.16;
-                        bestKind = 3;
-                    }
-                }
-            }
-        }
-
-        // 2b. Layered conservatory palms, hanging fern baskets & staggered planter undergrowth!
-        int maxSub = (k < 7) ? 3 : 1;
-        for (int sub = 0; sub < 3; sub++) {
-            if (sub >= maxSub) { break; }
-            float fz = (b + 0.14 + 0.33 * float(sub)) * BAY_Z - zScroll;
-            float ft = (fz - eye.z) / ray.z;
-            if (ft <= 0.42 || ft >= outT || fz > 34.5) { continue; }
-            vec3 fp = eye + ray * ft;
-            if (abs(fp.x) < 1.24 || abs(fp.x) > 5.02 || fp.y < 0.48 || fp.y > 3.75) { continue; }
-
-            float side = (fp.x < 0.0) ? -1.0 : 1.0;
-            float seed = hashCell(vec2(bMod + float(sub) * 5.0, side * 13.0 + 7.0));
-            float seed2 = hashCell(vec2(bMod * 3.0 + 11.0, side * 19.0 + float(sub) * 7.0));
-            float sway = 0.045 * sin(t + bMod * 2.1 + side * 1.4 + float(sub)) + 0.018 * cos(2.0 * t - seed * 9.0);
-
-            // (a) Dark mossy hanging Victorian fern basket with delicate feathery drooping fronds below gallery rail (offset from lanterns!).
-            if (sub == 0 && (int(bMod) != 1 || side > 0.0)) {
-                vec2 fc = vec2(side * (3.55 + 0.16 * (seed - 0.5)), 2.94 + 0.14 * (seed2 - 0.5));
-                vec2 q = fp.xy - fc;
-                if (length(q) < 0.88) {
-                    bool hitFern = false;
-                    float fHi = 0.4;
-                    bool isBasket = (abs(q.x) < 0.23 && q.y > -0.22 && q.y < 0.0 && length(vec2(q.x, q.y * 1.35)) < 0.23);
-                    if (isBasket) { hitFern = true; }
-                    if (!hitFern) {
-                        for (int fi = 0; fi < 14; fi++) {
-                            float ff = float(fi);
-                            float a = -0.30 + (ff / 13.0) * 3.74;
-                            vec2 rq = turn(q - vec2(sway * sat(-q.y + 0.1), 0.0), -a);
-                            vec2 fr = evalPinnateFrond(rq, 0.52 + 0.28 * fract(seed * 7.0 + ff * 0.37), 0.092, 0.52, 16.0);
-                            if (fr.x > 0.5) { hitFern = true; fHi = fr.y; break; }
-                        }
-                    }
-                    if (hitFern) {
-                        float mottle = 0.68 + 0.52 * noise2(fp.xy * 18.0 + vec2(seed * 9.0));
-                        vec3 fn = normalize(vec3(-side * 0.35 + q.x * 0.5, 0.36 + q.y * 0.4, -0.80));
-                        vec3 lLit = evalLanternLight(fp, fn, zScroll, t) * 0.32;
-                        vec3 skyTop = vec3(0.14, 0.30, 0.48) * (0.35 + 0.65 * sat(fn.y));
-                        vec3 baseCol = isBasket ? vec3(0.022, 0.016, 0.011) : mix(vec3(0.008, 0.036, 0.016), vec3(0.038, 0.105, 0.036), sat(fHi * 0.85)) * mottle;
-                        outT = ft;
-                        outN = fn;
-                        outCol = baseCol * (skyTop + lLit) + vec3(0.12, 0.24, 0.34) * (isBasket ? 0.0 : 0.04 * fHi);
-                        bestKind = 3;
-                        continue;
-                    }
-                }
-            }
-
-            // (b) Tall palms (sub == 0) + lush dense low arching ferns & Strelitzia undergrowth filling planter gaps (sub == 1, 2)!
-            float hitLeaf = 0.0;
-            float leafHi = 0.5;
-            float depthAO = 1.0;
-            vec3 leafHue = vec3(0.010, 0.048, 0.022);
-            vec2 localQ = vec2(0.0);
-
-            if (sub == 0) {
-                // Tall Washingtonia fan-palm / parlor palm with fibrous scaly trunk & feathery pinnate fronds!
-                vec2 trunkBase = vec2(side * (3.18 + 0.52 * (seed - 0.5)), 0.70);
-                vec2 crown = trunkBase + vec2(-side * (0.26 + 0.20 * seed2), 1.02 + 0.56 * seed);
-                vec2 q = fp.xy - crown;
-                q.x -= sway * sat((fp.y - 0.72) * 0.65);
-
-                float trunkX = mix(trunkBase.x, crown.x, sat((fp.y - 0.70) / max(0.2, crown.y - 0.70)));
-                if (fp.y >= 0.68 && fp.y <= crown.y + 0.06 && abs(fp.x - trunkX) < 0.088) {
-                    hitLeaf = 1.0;
-                    float bark = fbm4(vec2((fp.x - trunkX) * 24.0, fp.y * 12.0));
-                    leafHue = vec3(0.036, 0.024, 0.016) * (0.55 + 0.85 * bark);
-                    leafHi = 0.30;
-                    depthAO = 0.72;
-                    localQ = vec2(fp.x - trunkX, 0.0);
-                }
-
-                if (hitLeaf < 0.5 && length(q) < 1.55) {
-                    for (int fi = 0; fi < 14; fi++) {
-                        float ff = float(fi);
-                        float ang = -0.18 + (ff / 13.0) * 3.50 + 0.16 * (seed - 0.5);
-                        vec2 rq = turn(q, -ang);
-                        float fLen = (0.85 + 0.48 * fract(seed2 * 5.0 + ff * 0.41)) * (0.82 + 0.26 * sin(max(0.0, ang)));
-                        vec2 fr = evalPinnateFrond(rq, fLen, 0.115, 0.34, 22.0);
-                        if (fr.x > 0.5) {
-                            hitLeaf = 1.0;
-                            leafHi = fr.y;
-                            depthAO = 0.45 + 0.55 * smoothstep(0.12, 0.85, length(q));
-                            leafHue = mix(vec3(0.008, 0.038, 0.018), vec3(0.042, 0.108, 0.038), sat(leafHi * 0.85));
-                            localQ = q * 0.55;
-                            break;
-                        }
-                    }
-                }
-            }
-            // Dense arching low sword ferns & broad tropical foliage rooted cleanly inside the planter coping!
-            if (hitLeaf < 0.5 && fp.y > 0.68 && fp.y < 1.85 && abs(fp.x) > 1.56 && abs(fp.x) < 4.45) {
-                for (int bi = 0; bi < 4; bi++) {
-                    float fb = float(bi);
-                    float spreadX = 1.90 + 0.54 * fb + 0.24 * (fract(seed * 7.0 + fb * 0.37) - 0.5);
-                    vec2 bOrigin = vec2(side * spreadX, 0.76);
-                    vec2 bq = fp.xy - bOrigin;
-                    bq.x -= sway * 0.35;
-                    float ang = (side < 0.0 ? 0.34 : 2.80) - side * (0.38 * fb - 0.16 + 0.20 * (seed2 - 0.5));
-                    vec2 rq = turn(bq, -ang);
-                    vec2 fr = (bi < 3)
-                        ? evalPinnateFrond(rq, 0.66 + 0.28 * fract(seed * 4.3 + fb * 0.29), 0.13, 0.32, 18.0)
-                        : evalBroadLeaf(rq, 0.80 + 0.28 * fract(seed2 * 5.1 + fb * 0.33), 0.13, 0.28);
-                    if (fr.x > 0.5) {
-                        hitLeaf = 1.0;
-                        leafHi = fr.y;
-                        depthAO = 0.46 + 0.54 * smoothstep(0.62, 1.38, fp.y);
-                        leafHue = mix(vec3(0.006, 0.036, 0.018), vec3(0.036, 0.105, 0.040), sat(leafHi * 0.85));
-                        localQ = bq * 0.6;
-                        break;
-                    }
-                }
-            }
-
-            if (hitLeaf > 0.5) {
-                float leafMottle = 0.74 + 0.52 * fbm4(fp.xy * 12.0 + vec2(seed * 13.0));
-                float dew = smoothstep(0.76, 0.96, noise2(fp.xy * 36.0 + vec2(0.0, 0.2 * sin(t))));
-                vec3 fn = normalize(vec3(-side * 0.32 + localQ.x * 0.55, 0.44 + 0.34 * leafHi, -0.74));
-                vec3 lLit = evalLanternLight(fp, fn, zScroll, t) * 0.68;
-                vec3 skyTop = vec3(0.24, 0.52, 0.74) * (0.40 + 0.60 * sat(fn.y));
-                vec3 refl = reflect(ray, fn);
-                float broadWet = pow(sat(refl.y), 6.0) * 0.52 * (0.42 + 0.58 * rain);
-                float wetSheen = (pow(sat(refl.y), 14.0) * 0.78 + dew * 0.18) * (0.40 + 0.60 * rain);
-                float warmRim = sq(sq(1.0 - sat(abs(dot(fn, ray))))) * 0.48;
-                vec3 lushHue = leafHue * mix(1.0, 1.85, smoothstep(0.28, 0.82, leafHi));
-                outT = ft;
-                outN = fn;
-                outCol = lushHue * leafMottle * depthAO * (skyTop + lLit + vec3(0.03, 0.12, 0.04)) * 1.28 + vec3(0.28, 0.56, 0.78) * (broadWet * 0.34 + wetSheen * 0.36) + lLit * (0.26 * wetSheen + warmRim * 0.38);
-                bestKind = 3;
-            }
-        }
-    }
-    return bestKind;
+    float pleat = 0.5 + 0.5 * cos(segPhase * 6.2831853);
+    float hubGlow = exp(-r * 3.6) * 0.32;
+    float shade = sat(0.24 + 0.46 * pleat + 0.22 * (1.0 - cleftCut) + hubGlow);
+    return vec2(1.0, shade);
 }
 
-// Trace the full Victorian conservatory shell, end apse, gallery iron, brick planters, hanging lanterns & flora.
-vec3 traceConservatory(vec3 eye, vec3 ray, float tMax, float zScroll, float t, bool isRefl, out float hitDepth) {
-    float bestT = tMax;
-    int hitType = 0; // 1=glassShell, 2=galleryIron, 3=planter, 4=lantern/foliage, 5=endWall
-    vec3 hitP = vec3(0.0);
-    vec3 hitN = vec3(0.0, 1.0, 0.0);
-    float hitArc = 0.0;
-
-    // 0. Backlit glasshouse end-gable apse at z = 41.5m.
-    if (ray.z > 0.02) {
-        float et = (41.5 - eye.z) / ray.z;
-        if (et > 0.2 && et < bestT) {
-            bestT = et;
-            hitType = 5;
-            hitP = eye + ray * et;
-            hitN = vec3(0.0, 0.0, -1.0);
-        }
+vec3 botanical(float species, float u, float v) {
+    float seed = fract(species);
+    float w = abs(v);
+    if (u < 0.0 || u > 1.0 || w > 1.0) { return vec3(0.0); }
+    if (species >= 6.0) { return vec3(step(w,1.0-0.59*u),1.0-w,0.0); }
+    float rib = bell(18.0*v);
+    float stemEnd = 0.934;
+    float stemWidth = 0.009+0.036*sq(1.0-u);
+    if (species < 1.0) { stemEnd = 0.604; stemWidth = 0.032-0.032*u; }
+    else if (species < 2.0) { stemEnd = 0.307; stemWidth = 0.024-0.042*u; }
+    if (u < stemEnd && w < stemWidth) { return vec3(1.0,0.26+0.52*rib,0.24*rib); }
+    if (species < 1.0) {
+        vec2 web = evalFanPalmBlade(vec2(v,2.48*(u-0.60)),1.0,seed);
+        return vec3(web,0.18*web.y);
     }
-
-    // 1. Analytic vertical side glass walls (|x| = 5.05, y in [0, 4.10]).
-    if (abs(ray.x) > 0.005) {
-        float sx = (ray.x > 0.0) ? 5.05 : -5.05;
-        float wt = (sx - eye.x) / ray.x;
-        if (wt > 0.1 && wt < bestT) {
-            vec3 wp = eye + ray * wt;
-            if (wp.y >= 0.0 && wp.y <= 4.10 && wp.z > 0.0 && wp.z <= 41.5) {
-                bestT = wt;
-                hitType = 1;
-                hitP = wp;
-                hitN = vec3(-sign(sx), 0.0, 0.0);
-                hitArc = wp.y;
-            }
-        }
+    if (species < 2.0) {
+        return evalMonsteraDeliciosa(vec2(v,2.38*(u-0.476)),1.0,seed);
     }
-
-    // 2. Analytic semicircular barrel-vault glass ceiling (x^2 + (y - 4.10)^2 = 5.05^2, y >= 4.10).
-    vec2 co = vec2(eye.x, eye.y - 4.10);
-    vec2 cd = vec2(ray.x, ray.y);
-    float cA = dot(cd, cd);
-    if (cA > 1e-5) {
-        float cB = 2.0 * dot(co, cd);
-        float cC = dot(co, co) - 5.05 * 5.05;
-        float disc = cB * cB - 4.0 * cA * cC;
-        if (disc >= 0.0) {
-            float ct = (-cB + sqrt(disc)) / (2.0 * cA);
-            if (ct > 0.1 && ct < bestT) {
-                vec3 cp = eye + ray * ct;
-                if (cp.y >= 4.08 && cp.z > 0.0 && cp.z <= 41.5) {
-                    bestT = ct;
-                    hitType = 1;
-                    hitP = cp;
-                    hitN = normalize(vec3(-cp.x, -(cp.y - 4.10), 0.0));
-                    float ang = atan(cp.y - 4.10, abs(cp.x));
-                    hitArc = 4.10 + ang * 5.05;
-                }
-            }
-        }
+    if (species < 4.0) {
+        // Pinholes separate the pairs of leaflets on a curving rachis.
+        float strip = 16.0+floor(9.0*seed);
+        float along = (u-0.086*w-0.033*v*v)*strip+0.41*step(0.0,v);
+        float id = floor(along);
+        float s = id/strip;
+        if (s < 0.087 || s >= 0.98) { return vec3(0.0); }
+        float lobe = sqrt(sat(4.0*s*(1.0-s)))*(1.05-0.41*s)*(0.88+0.121*sin(id*31.87+seed*9.1));
+        float x = w/max(0.001,lobe);
+        float lean = abs(fract(along)-0.5);
+        float taper = 0.504*sqrt(max(0.0,1.0-sq(x)))*(0.91+0.16*sin(4.31*x));
+        if (x >= 1.0 || lean >= taper) { return vec3(0.0); }
+        return vec3(1.0,0.23+0.47*bell(lean*4.1)+0.17*sin(id*6.1),smoothstep(0.72,1.0,x));
     }
-
-    // 3. Perforated upper wrought-iron catwalk gallery & spandrel brackets.
-    float gT; vec3 gN; vec3 gP;
-    if (traceGalleryIron(eye, ray, bestT, zScroll, gT, gN, gP)) {
-        bestT = gT;
-        hitType = 2;
-        hitP = gP;
-        hitN = gN;
+    float lamina = sat((u-0.147)*1.1723);
+    float envelope = pow(sat(4.0*lamina*(1.0-lamina)),0.72)*(0.71+0.29*lamina);
+    float fold = 21.0*u-1.75*w-0.16*sq(w);
+    float split = 0.0;
+    if (species < 5.0) {
+        float rip = hashCell(vec2(floor(fold),floor(seed*47.0)));
+        split = smoothstep(0.77,0.98,rip)*smoothstep(0.425,0.49,fract(fold))*(1.0-smoothstep(0.51,0.61,fract(fold)));
     }
-
-    // 4. Raised brick & dark wrought-iron planter beds.
-    float pT; vec3 pN; vec3 pP;
-    if (tracePlanters(eye, ray, bestT, pT, pN, pP)) {
-        bestT = pT;
-        hitType = 3;
-        hitP = pP;
-        hitN = pN;
-    }
-
-    // 5. Unobstructed hanging amber lanterns & layered organic conservatory foliage.
-    float lfT; vec3 lfN; vec3 lfCol;
-    int lfKind = traceLanternsAndFoliage(eye, ray, bestT, zScroll, t, isRefl, lfT, lfN, lfCol);
-    if (lfKind > 0) {
-        bestT = lfT;
-        hitType = 4;
-        hitP = eye + ray * lfT;
-        hitN = lfN;
-    }
-
-    hitDepth = bestT;
-
-    if (hitType == 4) { return lfCol; }
-    if (hitType == 5) { return shadeEndWall(hitP, ray, t, zScroll); }
-    if (hitType == 3) {
-        float pz = wrapMod(hitP.z + zScroll, PERIOD_Z);
-        if (hitN.y > 0.5) {
-            // Lush wet moss & dense low groundcover fern-rosette carpet breaking up bare planter soil!
-            vec2 gUV = vec2(hitP.x * 3.8, pz * 3.8);
-            float mossN = fbm4(gUV);
-            vec2 cell = floor(gUV * 1.8);
-            vec2 cf = fract(gUV * 1.8) - vec2(0.5);
-            float rCell = length(cf);
-            float angC = atan(cf.y, cf.x) + hashCell(cell) * 6.28318;
-            float frondStar = (1.0 - smoothstep(0.08, 0.46, rCell)) * (0.55 + 0.45 * cos(angC * 7.0 + rCell * 12.0));
-            vec3 groundCol = mix(vec3(0.012, 0.036, 0.016), vec3(0.044, 0.135, 0.038), sat(mossN * 0.65 + frondStar * 0.72));
-            vec3 groundN = normalize(vec3((mossN - 0.5) * 0.45, 1.0, (frondStar - 0.5) * 0.45));
-            float wetG = pow(sat(reflect(ray, groundN).y), 8.0) * (0.35 + 0.65 * rain) * (0.35 + 0.65 * frondStar);
-            vec3 gLit = vec3(0.22, 0.46, 0.66) + evalLanternLight(hitP, groundN, zScroll, t) * 0.85;
-            return groundCol * gLit + vec3(0.24, 0.50, 0.70) * wetG * 0.24;
-        }
-        if (hitP.y > 0.55 || abs(fract(pz / 1.6) - 0.5) < 0.028) {
-            vec3 iron = vec3(0.022, 0.032, 0.036) * (0.75 + 0.50 * noise2(vec2(pz * 18.0, hitP.y * 18.0)));
-            return iron * (vec3(0.16, 0.30, 0.44) + evalLanternLight(hitP, hitN, zScroll, t) * 0.85);
-        }
-        vec2 bUV = vec2(pz * 4.2, hitP.y * 11.5);
-        bUV.x += 0.5 * floor(bUV.y);
-        vec2 bf = abs(fract(bUV) - vec2(0.5));
-        float mortar = smoothstep(0.41, 0.48, max(bf.x, bf.y));
-        float bId = hashCell(floor(bUV));
-        vec3 brick = mix(vec3(0.14, 0.058, 0.036), vec3(0.24, 0.110, 0.066), bId) * (0.72 + 0.48 * noise2(bUV * 5.0));
-        brick = mix(brick, vec3(0.052, 0.048, 0.044), mortar * 0.78);
-        return brick * (vec3(0.14, 0.26, 0.38) + evalLanternLight(hitP, hitN, zScroll, t) * 0.86);
-    }
-    if (hitType == 2) {
-        float pz = wrapMod(hitP.z + zScroll, PERIOD_Z);
-        float g = noise2(vec2(pz * 12.0, hitP.y * 12.0));
-        vec3 iron = mix(vec3(0.010, 0.020, 0.024), vec3(0.024, 0.038, 0.040), g);
-        return iron * (vec3(0.12, 0.24, 0.38) + evalLanternLight(hitP, hitN, zScroll, t) * 0.34);
-    }
-    if (hitType == 1) {
-        return shadeGlassAndMullions(hitP, ray, hitN, hitArc, hitP.z + zScroll, t, zScroll);
-    }
-    return vec3(0.10, 0.20, 0.30);
+    float margin = envelope*(1.0-0.82*split)-w+0.021*sin(75.0*u+8.0*seed);
+    if (margin <= 0.0) { return vec3(0.0); }
+    float vein = bell(7.2*(fract(fold)-0.5));
+    return vec3(1.0,0.26+0.24*vein+0.47*rib,1.0-smoothstep(0.0,0.09,margin));
+}
+// A broad skylight softens contact as the receiver drops below a frond.
+float coverAt(ivec2 cell, float side, float height) {
+    ivec2 i = ivec2(clamp(cell.x,0,127)+128*int(side),(cell.y+324)%324);
+    float top = texelFetch(canopyTex,i,0).x;
+    return smoothstep(0.035,0.27,top-height)*(1.0-0.55*smoothstep(0.68,2.91,top-height));
+}
+float skyCover(vec3 p, float t) {
+    float side = step(0.0,p.x);
+    float x = (abs(p.x)-0.24*p.y+0.6)*(128.0/6.0);
+    float z = wrapMod(p.z+0.13*p.y-floor(camera(t).z/BAY_Z)*BAY_Z,PERIOD_Z)*(324.0/PERIOD_Z);
+    vec2 at = vec2(x,z)-vec2(0.5);
+    vec2 f = fract(at);
+    ivec2 i = ivec2(floor(at));
+    float a = mix(coverAt(i,side,p.y),coverAt(i+ivec2(1,0),side,p.y),f.x);
+    float b = mix(coverAt(i+ivec2(0,1),side,p.y),coverAt(i+ivec2(1,1),side,p.y),f.x);
+    float soft = coverAt(i+ivec2(-1,0),side,p.y)+coverAt(i+ivec2(2,1),side,p.y);
+    soft += coverAt(i+ivec2(0,2),side,p.y)+coverAt(i+ivec2(1,-1),side,p.y);
+    return (0.61*mix(a,b,f.y)+0.0975*soft)*smoothstep(0.12,0.61,abs(p.x));
 }
 
-// Rain-slicked dark slate flagstone & true herringbone terracotta brick walkway with puddle reflections!
-vec3 shadeFloor(vec3 p, vec3 ray, float t, float zScroll) {
-    float pz = wrapMod(p.z + zScroll, PERIOD_Z);
-    float ax = abs(p.x);
-    bool isSlate = (ax < 0.86);
-
+vec3 lanternCenter(float side, float bay) {
+    return vec3(side*2.68,3.16,(bay+0.5)*BAY_Z);
+}
+float wick(float bay, float t) {
+    float phase = wrapMod(bay,3.0)*2.0943951;
+    return (0.27+1.03*lanterns)*(0.93+0.05*sin(3.0*t+phase)+0.021*sin(11.0*t-phase));
+}
+vec3 lampLight(vec3 p, vec3 n, float t) {
+    vec3 acc = vec3(0.0);
+    float side = 2.0*step(0.0,p.x)-1.0;
+    for (int j = -1; j <= 1; j++) {
+        float bay = floor(p.z/BAY_Z)+float(j);
+        vec3 l = lanternCenter(side,bay)-p;
+        float d2 = dot(l,l);
+        float facing = sat(dot(n,l)*inversesqrt(max(d2,0.00001)));
+        acc += vec3(2.43,1.28,0.491)*(0.139+0.861*facing)*wick(bay,t)*(1.0-smoothstep(3.26,4.79,abs(l.z)))/(0.35+d2);
+    }
+    return acc;
+}
+vec3 shadeLeaf(vec3 eye, vec3 ray, vec4 hit, float t) {
+    int row = int(hit.y)/96;
+    int ix = int(hit.y)%96;
+    vec4 root = texelFetch(gardenTex,ivec2(ix,row),0);
+    vec4 axis = texelFetch(gardenTex,ivec2(ix,row+1),0);
+    vec4 span = texelFetch(gardenTex,ivec2(ix,row+2),0);
+    vec4 normal = texelFetch(gardenTex,ivec2(ix,row+3),0);
+    vec3 p = eye+ray*hit.x;
+    float u = hit.z;
+    float v = hit.w;
+    float seed = fract(normal.w);
+    float w = abs(v);
+    vec3 blade = botanical(normal.w,u,v);
+    float vein = blade.y;
+    float rim = blade.z;
+    vec2 q = vec2(u,v);
+    float streak = noise2(vec2(34.0*u-1.62*w,9.1*v+seed*17.0));
+    float cell = noise2(q*vec2(77.0,38.0)+vec2(21.0*seed));
+    float drop = smoothstep(0.818,0.959,noise2(q*vec2(138.0,82.0)+vec2(0.0,0.13*sin(t))));
+    vec3 n = normal.xyz-(4.0*axis.w/root.w)*(1.0-2.0*u)*axis.xyz+0.294*v*span.xyz;
+    n = normalize(n+(0.034*(cell-0.5)+0.071*(streak-0.5)+0.246*(vein-0.47))*axis.xyz
+                   +span.xyz*(0.092*(cell-0.53)+0.097*drop+0.217*sign(v)*bell(8.0*v)));
+    if (normal.w >= 1.0 && normal.w < 2.0) {
+        float fold = (2.38*(u-0.476)-0.30*v*v-0.17*w)*20.26;
+        float groove = bell(5.1*sin(0.5*fold))*smoothstep(0.011,0.23,w);
+        float ripple = sin(fold)*0.151+0.069*groove;
+        n = normalize(n+axis.xyz*ripple-span.xyz*(0.38*v*ripple+0.071*sin(87.0*v)));
+        vein += groove*0.132;
+    }
+    if (dot(n,ray) > 0.0) { n = -n; }
+    vec3 refl = reflect(ray,n);
+    vec3 skyDir = normalize(vec3(-0.52*sign(p.x),0.82,0.34));
+    float incidence = sat(dot(n,skyDir));
+    float trans = sat(-dot(n,skyDir));
+    float light = sat(0.41+0.81*incidence+0.23*trans);
+    float canopy = 0.51+0.49*smoothstep(0.53,2.26,p.y+0.27*u-0.129*(abs(p.x)-2.0));
+    float shade = 0.57+0.43*smoothstep(0.0,0.81,u);
+    vec3 color = mix(vec3(0.005,0.073,0.031),vec3(0.065,0.174,0.027),seed);
+    if (normal.w < 1.0) { color = vec3(0.013,0.094,0.024)*(0.72+0.51*seed); }
+    if (normal.w >= 1.0 && normal.w < 2.0) { color = mix(vec3(0.007,0.094,0.039),vec3(0.038,0.157,0.052),seed); }
+    if (normal.w >= 2.0 && normal.w < 3.0) { color = vec3(0.039,0.171,0.017)*(0.74+0.44*seed); }
+    if (normal.w >= 4.0 && normal.w < 5.0) { color = vec3(0.030,0.149,0.066)*(0.57+0.76*seed); }
+    if (normal.w >= 6.0) { color = vec3(0.029,0.074,0.013); }
+    color *= (0.317+0.83*vein+0.29*rim+0.29*streak+0.22*cell);
+    color += vec3(0.037,0.073,0.013)*bell(53.0*v);
+    vec3 lamp = lampLight(p,n,t);
+    vec3 sky = vec3(0.34,0.63,0.87)*(0.22+0.83*light)+vec3(0.57,0.39,0.036)*trans;
+    float occlusion = skyCover(p,t);
+    vec3 lit = color*shade*(sky*canopy*(1.0-0.779*occlusion)+lamp*(0.25+0.61*canopy)*(1.0-0.46*occlusion));
+    vec3 source = lanternCenter(sign(p.x),floor(p.z/BAY_Z))-p;
+    vec3 toLamp = source*inversesqrt(max(0.00001,dot(source,source)));
+    float lampSpec = pow(sat(dot(toLamp,refl)),69.0)*(1.0-smoothstep(1.24,1.596,abs(source.z)));
+    float skySpec = pow(sat(dot(skyDir,refl)),24.0);
+    float fres = pow(1.0-sat(dot(-ray,n)),4.0);
+    float gloss = (0.51+0.74*rain+0.465*drop)*(0.36+0.79*streak+0.52*rim);
+    lit += canopy*(1.0-0.68*occlusion)*gloss*(vec3(0.174,0.237,0.303)*(skySpec+0.287*fres)
+           +vec3(0.71,0.43,0.173)*(lampSpec+0.19*fres+0.17*rim)*lamp);
+    if (normal.w >= 1.0 && normal.w < 2.0) {
+        float cold = sq(sat(dot(n,normalize(vec3(-sign(p.x),0.48,-1.0)))));
+        lit += cold*(1.0-0.68*occlusion)*vec3(0.008,0.038,0.049)*(0.051+vein+0.27*streak);
+    }
+    return lit;
+}
+vec4 tiles(vec2 xzWorld) {
     vec3 albedo = vec3(0.0);
+    float tileRough = 0.0;
     float joint = 0.0;
-    float tileRough = 0.5;
-    if (isSlate) {
-        vec2 sUV = vec2(p.x * 1.45, pz * 1.15);
-        sUV.x += 0.35 * floor(sUV.y);
+    float pzW = wrapMod(xzWorld.y, PERIOD_Z);
+    float ax = abs(xzWorld.x);
+    if (ax < 0.86) {
+        vec2 sUV = vec2(xzWorld.x * 1.45, pzW * (11.0 / PERIOD_Z));
+        float row = floor(sUV.y);
+        sUV.x += 0.35 * wrapMod(row, 11.0);
         vec2 sf = abs(fract(sUV) - vec2(0.5));
         joint = smoothstep(0.455, 0.495, max(sf.x, sf.y));
-        float sId = hashCell(floor(sUV));
-        float micro = fbm4(vec2(p.x * 9.0, pz * 9.0));
-        albedo = mix(vec3(0.032, 0.044, 0.058), vec3(0.072, 0.090, 0.108), sId * 0.65 + micro * 0.35);
-        albedo *= (1.0 - 0.60 * joint);
-        tileRough = 0.22 + 0.52 * micro;
+        float sId = hashCell(vec2(floor(sUV.x), wrapMod(row, 11.0)));
+        float micro = fbm4Z(vec2(xzWorld.x * 9.0, pzW * (88.0 / PERIOD_Z)), 88.0);
+        albedo = mix(vec3(0.023, 0.031, 0.043), vec3(0.062, 0.084, 0.098), sId * 0.65 + micro * 0.35);
+        albedo *= (1.0 - 0.64 * joint);
+        tileRough = 0.20 + 0.50 * micro;
     } else {
-        // True alternating 90-degree Victorian herringbone terracotta brickwork along both borders!
-        vec2 rUV = vec2(p.x + pz, p.x - pz) * 3.4;
+        float hScale = 24.0 / PERIOD_Z;
+        vec2 rUV = vec2(xzWorld.x + pzW, xzWorld.x - pzW) * hScale;
         vec2 idx = floor(rUV);
         vec2 f = fract(rUV);
-        bool diag = (mod(idx.x + idx.y, 2.0) < 0.5);
-        vec2 bLoc = diag ? vec2(f.x, fract(f.y * 2.0)) : vec2(fract(f.x * 2.0), f.y);
+        float parity = wrapMod(idx.x + idx.y, 2.0);
+        float diag = step(parity, 0.5);
+        vec2 bLoc = mix(vec2(fract(f.x * 2.0), f.y), vec2(f.x, fract(f.y * 2.0)), diag);
         vec2 bf = abs(bLoc - vec2(0.5));
-        joint = smoothstep(0.41, 0.485, max(bf.x, bf.y));
-        float bId = hashCell(idx + vec2(diag ? 0.0 : 17.0, floor((diag ? f.y : f.x) * 2.0) * 5.0));
-        float micro = noise2(vec2(p.x * 18.0, pz * 18.0));
-        albedo = mix(vec3(0.145, 0.062, 0.036), vec3(0.265, 0.128, 0.068), bId) * (0.74 + 0.46 * micro);
-        albedo = mix(albedo, vec3(0.038, 0.034, 0.030), joint * 0.82);
-        tileRough = 0.32 + 0.46 * micro;
+        joint = smoothstep(0.42, 0.478, max(bf.x, bf.y));
+
+        float idSum = idx.x + idx.y;
+        float idDiff = wrapMod(idx.x - idx.y, 48.0);
+        float subIdx = floor(mix(f.x, f.y, diag) * 2.0);
+        float bId = hashCell(vec2(idSum + mix(17.0, 0.0, diag), idDiff * 2.0 + subIdx));
+        float micro = noise2Z(vec2(xzWorld.x * 18.0, pzW * (176.0 / PERIOD_Z)), 176.0);
+        albedo = mix(vec3(0.139, 0.052, 0.028), vec3(0.327, 0.141, 0.071), bId) * (0.85 + 0.276 * micro);
+        albedo = mix(albedo, vec3(0.030, 0.026, 0.024), joint * 0.85);
+        tileRough = 0.28 + 0.46 * micro;
     }
-
-    // Organic rain puddle pools & smooth cyclic ripples across the slate & brick walkway (0.000 loop seam!).
-    float puddleField = fbm4(vec2(p.x * 1.25, pz * 0.72) + vec2(3.1, -1.7));
-    float puddle = smoothstep(0.28, 0.64, puddleField + 0.20 * rain - 0.14 * joint);
-    vec2 ripAdv = vec2(0.28 * cos(t), 0.34 * sin(t));
-    float r1 = noise2(vec2(p.x * 7.5, pz * 9.5) + ripAdv);
-    float r2 = noise2(vec2(p.x * 16.0, pz * 22.0) - ripAdv * 1.4);
-    float normScale = mix(0.068 * tileRough, 0.014, puddle);
-    vec3 n = normalize(vec3((r1 - 0.5) * normScale, 1.0, (r2 - 0.5) * normScale));
-
-    // Mirror reflection of the blue-hour glass dome, wrought-iron ribs & warm hanging amber lanterns!
-    vec3 bounce = reflect(ray, n);
-    bounce.y = max(0.015, bounce.y);
-    bounce = normalize(bounce);
-    float rDepth = 42.0;
-    vec3 reflCol = traceConservatory(p + vec3(0.0, 0.015, 0.0), bounce, 42.0, zScroll, t, true, rDepth);
-    float rFog = 1.0 - exp(-max(0.0, rDepth - 4.0) * (0.016 + 0.022 * humidity));
-    reflCol = mix(reflCol, vec3(0.14, 0.26, 0.38), rFog);
-
-    vec3 lLit = evalLanternLight(p, n, zScroll, t);
-    vec3 skyAmb = vec3(0.14, 0.28, 0.44);
-    // Keep center wet slate cool indigo-charcoal while edges & herringbone brick catch warm amber lantern bounce!
-    float edgeWarm = smoothstep(0.55, 1.45, ax);
-    vec3 diffCol = albedo * (skyAmb + lLit * mix(0.28, 0.62, edgeWarm));
-
-    float nDotV = sat(dot(n, -ray));
-    float fres = mix(0.20, 0.94, pow(1.0 - nDotV, 2.4));
-    float reflAmt = sat(fres * mix(0.36, 0.95, puddle) * (0.76 + 0.24 * rain));
-    vec3 col = mix(diffCol, reflCol, reflAmt);
-
-    // Tight glistening golden lantern reflection ribbons along the wet terracotta borders & puddle edges!
-    float lBoost = 0.34 + 0.92 * lanterns;
-    float pzRaw = p.z + zScroll;
-    float bay0 = floor(pzRaw / BAY_Z);
-    for (int k = 0; k <= 3; k++) {
-        float lz = (bay0 + float(k) + 0.5) * BAY_Z - zScroll;
-        for (int s = 0; s < 2; s++) {
-            float sx = (s == 0) ? -2.68 : 2.68;
-            vec3 deltaL = vec3(sx, 3.16, lz) - p;
-            float d2 = dot(deltaL, deltaL);
-            vec3 toL = deltaL / max(0.05, sqrt(d2));
-            float spec = pow(sat(dot(bounce, toL)), mix(42.0, 180.0, puddle));
-            float broad = pow(sat(dot(bounce, toL)), 18.0) * 0.12 * edgeWarm;
-            col += vec3(3.0, 1.50, 0.38) * lBoost * (spec + broad) * (0.45 + 0.55 * puddle) / (1.0 + 0.055 * d2);
-        }
-    }
-    return col;
+    return vec4(albedo,tileRough+0.24*joint);
 }
 
-vec3 applyAtmosphere(vec3 eye, vec3 ray, vec3 col, float depth, float t, float zScroll) {
-    float d = max(0.0, min(depth, 44.0) - 3.0);
-    float tau = d * (0.009 + 0.022 * humidity);
-    vec3 mistCool = vec3(0.095, 0.205, 0.315);
-    vec3 mistWarm = vec3(0.28, 0.20, 0.12) * (0.45 + 0.65 * lanterns);
-    float warmMix = (1.0 - smoothstep(0.0, 0.38, abs(ray.y - 0.04))) * (0.40 + 0.60 * smoothstep(8.0, 34.0, depth));
-    vec3 fogCol = mix(mistCool, mistWarm, warmMix * 0.50);
-    vec3 outCol = mix(col, fogCol, 1.0 - exp(-tau));
-
-    // Soft warm volumetric lantern halos glowing through humid evening air.
-    if (ray.z > 0.15) {
-        float lBoost = 0.38 + 0.96 * lanterns;
-        float startBay = floor((eye.z + zScroll) / BAY_Z);
-        for (int k = 0; k < 9; k++) {
-            float b = startBay + float(k);
-            float lz = (b + 0.5) * BAY_Z - zScroll;
-            if (lz <= eye.z + 0.5 || lz > 40.5) { continue; }
-            float bMod = wrapMod(b, 3.0);
-            float flicker = 0.94 + 0.06 * sin(3.0 * t + bMod * 2.1);
-            for (int s = 0; s < 2; s++) {
-                float sx = (s == 0) ? -2.68 : 2.68;
-                vec3 lPos = vec3(sx, 3.16, lz);
-                vec3 toL = lPos - eye;
-                float lDist = length(toL);
-                if (lDist > depth + 0.35) { continue; }
-                vec3 lDir = toL / max(0.01, lDist);
-                float angDist = length(ray - lDir) * lDist;
-                float vis = smoothstep(lDist - 0.45, lDist + 0.05, depth);
-                float halo = exp(-angDist * 4.2) * 0.55 + exp(-angDist * 1.35) * 0.16;
-                float atten = 1.0 / (1.0 + 0.011 * lDist * lDist);
-                outCol += vec3(1.95, 1.04, 0.30) * lBoost * flicker * halo * atten * vis * (0.45 + 0.72 * humidity);
-            }
-        }
+vec3 floorBounce(vec3 p, vec3 ray, float t) {
+    vec2 wobble = vec2(0.11*cos(t),0.19*sin(t));
+    float basin = fbm4Z(vec2(2.41*p.x,p.z*(24.0/PERIOD_Z)),24.0);
+    float grain = noise2Z(vec2(11.0*p.x,p.z*(105.0/PERIOD_Z))+wobble,105.0);
+    float strike = noise2Z(vec2(28.0*p.x,p.z*(251.0/PERIOD_Z))-wobble,251.0);
+    float ripple = 0.0039+(0.041+0.009*rain)*smoothstep(0.39,0.72,basin);
+    ripple *= 1.0-smoothstep(1.39,1.62,abs(p.x));
+    vec2 slope = vec2(grain+0.41*strike-0.705,strike+0.44*grain-0.72)*ripple;
+    // Irregular slab fall and bevels interrupt the reflection in the
+    // joints. A standing film masks the tilt of the stone beneath.
+    if (abs(p.x) < 0.86) {
+        float rowZ = wrapMod(p.z,PERIOD_Z)*(11.0/PERIOD_Z);
+        vec2 slab = vec2(1.45*p.x+0.35*floor(rowZ),rowZ);
+        vec2 f = fract(slab)-vec2(0.5);
+        vec2 edge = vec2(bell(52.0*(abs(f.x)-0.453)),bell(52.0*(abs(f.y)-0.453)));
+        vec2 tilt = vec2(hashCell(floor(slab)),hashCell(floor(slab)+vec2(17.0,93.0)))-vec2(0.5);
+        slope += (0.042*tilt+0.137*f*edge)*smoothstep(0.29,0.615,basin);
     }
-    return outCol;
+    return normalize(vec3(ray.x+slope.x,max(-0.58*ray.y,-ray.y+slope.y),ray.z));
+}
+
+vec3 paving(vec3 p, vec3 reflected, vec3 bounce, vec3 ray, float t) {
+    vec4 tile = tiles(p.xz);
+    float basin = fbm4Z(vec2(2.41*p.x,p.z*(24.0/PERIOD_Z)),24.0);
+    float puddle = smoothstep(0.33,0.638,0.827-0.73*basin+0.31*rain-0.42*tile.w);
+    float grain = noise2Z(vec2(22.0*p.x,p.z*(228.0/PERIOD_Z)),228.0);
+    vec3 n = vec3(0.0,1.0,0.0);
+    vec3 color = tile.rgb*(vec3(0.35,0.46,0.56)+1.04*lampLight(p,n,t))*(0.87+0.25*grain);
+    float fresnel = pow(1.0-sat(-ray.y),3.9);
+    float film = (0.046+0.55*fresnel+0.327*puddle)*(0.91+0.16*grain);
+    color *= 1.0-0.49*skyCover(p,t);
+    color += reflected*film;
+    float side = 2.0*step(0.0,p.x)-1.0;
+    float bay = floor(p.z/BAY_Z);
+    for (int j = 0; j <= 6; j++) {
+        float idx = bay+float(j);
+        vec3 l = lanternCenter(side,idx)-p;
+        float d2 = dot(l,l);
+        vec3 delta = bounce-normalize(l);
+        float streak = bell(7.83*delta.y)*bell((33.0+51.0*puddle)*delta.x);
+        float pool = bell(14.0*delta.y)*bell(12.0*delta.x);
+        float fade = (1.0-smoothstep(14.0,19.0,l.z))*smoothstep(-1.55,0.0,l.z);
+        float fringe = bell(21.0*delta.x)*bell(7.0*delta.y)*smoothstep(0.46,0.82,abs(p.x));
+        float sparkle = 0.29*fringe*puddle+streak*(0.12+1.75*puddle)*(0.27+1.31*grain)+0.084*pool;
+        color += vec3(1.54,0.817,0.28)*sparkle*fade*wick(idx,t)/(1.0+0.033*d2);
+    }
+    return color*(1.0-0.59*smoothstep(1.38,1.62,abs(p.x)));
+}
+vec3 atmosphere(vec3 eye, vec3 ray, vec3 col, float depth, float t) {
+    float d = max(0.0,depth-3.1);
+    float tau = d*(0.0041+0.0163*humidity);
+    vec3 mist = vec3(0.109,0.208,0.305);
+    float horizon = bell(5.68*(ray.y-0.061));
+    mist = mix(mist,vec3(0.239,0.176,0.095)*lanterns,horizon*0.61);
+    vec3 c = mix(col,mist,1.0-exp(-tau));
+    float side = 2.0*step(0.0,ray.x)-1.0;
+    float first = floor(eye.z/BAY_Z);
+    for (int j = 0; j < 10; j++) {
+        float b = first+float(j);
+        vec3 l = lanternCenter(side,b)-eye;
+        if (l.z < 0.01) { continue; }
+        if (l.z > depth+0.45) { break; }
+        float dist = length(l);
+        float r = length(l-ray*dist);
+        float glow = 0.53*exp(-5.61*r)+0.119*exp(-1.62*r);
+        float remaining = END_Z+PERIOD_Z*fract(time)-eye.z-l.z;
+        float reveal = smoothstep(dist-0.53,dist-0.05,depth)*smoothstep(0.01,1.13,l.z);
+        reveal *= smoothstep(0.15,2.16,remaining);
+        c += vec3(1.91,0.88,0.316)*wick(b,t)*glow*reveal*(0.24+0.59*humidity+0.83*smoothstep(6.0,14.0,dist))/(1.0+0.0034*dist*dist);
+    }
+    return c;
+}
+vec4 resolveGarden(vec3 eye, vec3 ray, vec4 scene, vec4 leaf, float t) {
+    vec3 col = scene.rgb;
+    float d = leaf.x;
+    vec3 start = eye;
+    vec3 dir = ray;
+    float floorT = eye.y/max(0.000001,-ray.y);
+    if (d < 0.0) {
+        start = vec3(eye.x,-eye.y,eye.z);
+        dir = floorBounce(eye+floorT*ray,ray,t);
+    }
+    if (leaf.y >= 0.0) { col = shadeLeaf(start,dir,vec4(abs(d),leaf.yzw),t); }
+    if (d < 0.0) {
+        col = atmosphere(start,dir,col,-d,t);
+        col = paving(eye+floorT*ray,col,dir,ray,t);
+        d = floorT;
+    }
+    col = atmosphere(eye,ray,col,d,t);
+    return vec4(max(col,vec3(0.0)),d);
 }
 
 vec4 draw(vec2 uv) {
-    float t = 6.28318530718 * fract(time);
-    float zScroll = fract(time) * PERIOD_Z;
+    float t = TAU*fract(time);
     vec3 eye = camera(t);
-    vec3 ray = viewRay(uv, t);
-
-    float floorT = 120.0;
-    if (ray.y < -0.001 && eye.y > 0.0) {
-        float ft = eye.y / (-ray.y);
-        vec3 fp = eye + ray * ft;
-        if (ft < 42.5 && abs(fp.x) <= 1.65) {
-            floorT = ft;
-        }
-    }
-
-    // Pass floorT + 0.05 so archDepth strictly exceeds floorT when no architecture blocks the walkway!
-    float archDepth = 46.0;
-    vec3 archCol = traceConservatory(eye, ray, min(floorT + 0.05, 46.0), zScroll, t, false, archDepth);
-
-    float depth = archDepth;
-    vec3 col = archCol;
-    if (floorT < archDepth && floorT < 42.5) {
-        depth = floorT;
-        col = shadeFloor(eye + ray * floorT, ray, t, zScroll);
-    }
-
-    col = applyAtmosphere(eye, ray, col, depth, t, zScroll);
-    return vec4(max(col, vec3(0.0)), depth);
+    vec3 ray = viewRay(uv,t);
+    ivec2 dims = ivec2(textureSize(houseTex,0));
+    ivec2 i = clamp(ivec2(uv*vec2(dims)),ivec2(0),dims-ivec2(1));
+    vec4 scene = texelFetch(houseTex,i,0);
+    vec4 leaf = texelFetch(leavesTex,i,0);
+    return resolveGarden(eye,ray,scene,leaf,t);
 }
 
 void main() { fragColor = draw(v_texCoord); }

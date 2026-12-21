@@ -30,12 +30,12 @@ fn turn(p: vec2f, a: f32) -> vec2f { return p * cos(a) + vec2f(-p.y, p.x) * sin(
 
 fn camera(t: f32) -> vec3f {
     var stepBob: f32 = 0.028 * sin(4.0 * t);
-    return vec3f(0.48 * (uniforms.travel - 0.5), 1.48 + 0.34 * (uniforms.altitude - 0.5) + stepBob, 1.6 * (uniforms.approach - 0.5));
+    return vec3f(0.48 * (uniforms.travel - 0.5), 1.56 + 0.38 * (uniforms.altitude - 0.5) + stepBob, 1.6 * (uniforms.approach - 0.5) - 0.231 + 9.6 * fract(uniforms.time));
 }
 
 fn viewRay(uv: vec2f, t: f32) -> vec3f {
     var film: vec2f = (uv - vec2f(0.5)) * uniforms.resolution / min(uniforms.resolution.y, uniforms.resolution.x * 1.24);
-    var yz: vec2f = turn(vec2f(film.y, 0.94), -(0.065 - 0.03 * (uniforms.altitude - 0.5)));
+    var yz: vec2f = turn(vec2f(film.y, 0.914), -(0.109 - 0.03 * (uniforms.altitude - 0.5)));
     var xz: vec2f = turn(vec2f(film.x, yz.y), -0.06 * (uniforms.travel - 0.5));
     return normalize(vec3f(xz.x, yz.x, xz.y));
 }
@@ -51,28 +51,32 @@ fn expose(c: vec3f) -> vec3f {
     return sqrt(mix(film, colorGain, 0.24 - 0.17 * hot));
 }
 
+// Humid drifting greenhouse pollen & fine mist motes catching warm amber lantern glow.
 fn mistMotes(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     var light: vec3f = vec3f(0.0);
     var lBoost: f32 = 0.35 + 0.85 * uniforms.lanterns;
     for (var k: i32 = 0; k < 6; k++) {
-        var fk: f32 = f32(k);
-        var z: f32 = fk * 3.0 + 2.0;
-        var dist: f32 = (z - eye.z) / max(0.08, ray.z);
+        var section: f32 = floor(eye.z/3.2)+f32(k);
+        var fk: f32 = section-3.0*floor(section/3.0);
+        var z: f32 = fk*3.2+1.7;
+        var dist: f32 = (section*3.2+1.7-eye.z)/max(0.001,ray.z);
         if (dist <= 0.45 || dist >= depth) { continue; }
         var p: vec2f = eye.xy + ray.xy * dist;
-        if (abs(p.x) > 4.8 || p.y < 0.05 || p.y > 7.4) { continue; }
+        if (abs(p.x) > 4.8 || p.y < 0.05 || p.y > 4.2) { continue; }
         var span: f32 = 0.60 + 0.04 * z;
         var flow: vec2f = (p - vec2f(0.32 * sin(t + z * 0.6), 0.24 * cos(2.0 * t + z * 0.4))) / span + vec2f(z * 11.0, fk * 5.0);
         var cell: vec2f = floor(flow);
         var id: f32 = hashCell(cell);
         var shift: vec2f = vec2f(id, hashCell(cell + vec2f(7.0, 29.0)));
-        var delta: vec2f = fract(flow) - vec2f(0.5) - (shift - vec2f(0.5)) * 0.64;
+        var delta: vec2f = fract(flow) - vec2f(0.5) - (shift - vec2f(0.5)) * 0.53;
         delta += vec2f(sin(t * 2.0 + id * 39.0), cos(t + id * 61.0)) * 0.075;
         var blur: f32 = min(0.022, 0.0038 * abs(dist - (2.2 + 12.5 * uniforms.focus)));
         var rad: f32 = (0.0020 + 0.0028 * id + 0.44 * blur + dist * 0.00072) / span;
         var r: f32 = dot(delta, delta) / sq(rad);
         var glint: f32 = sq(0.45 + 0.55 * sin(2.0 * t + id * 57.0));
         var fade: f32 = smoothstep(0.45, 1.8, dist) * smoothstep(0.0, 0.55, depth - dist);
+        fade *= (1.0-smoothstep(13.0,17.5,dist))*(1.0-smoothstep(0.092,0.148,length(delta)));
+        fade *= (1.0-smoothstep(4.35,4.8,abs(p.x)))*smoothstep(0.05,0.21,p.y)*(1.0-smoothstep(3.37,4.2,p.y));
         var warmZone: f32 = (1.0 - smoothstep(0.4, 3.0, length(vec2f(abs(p.x) - 2.68, p.y - 3.16))));
         var col: vec3f = mix(vec3f(0.32, 0.62, 0.85), vec3f(2.85, 1.72, 0.54) * lBoost, warmZone);
         light += col * (exp(-r) + 0.09 * exp(-0.18 * r)) * fade * glint / (1.0 + blur * 50.0);
@@ -106,5 +110,5 @@ fn draw(uv: vec2f) -> vec4f {
 
 @fragment
 fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
-    return draw(vec2f(uv.x, 1.0 - uv.y));
+    return draw(vec2f(uv.x,1.0-uv.y));
 }
