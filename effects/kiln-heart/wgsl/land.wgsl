@@ -48,16 +48,35 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
-fn heightAt(p: vec2f, t: f32) -> f32 {
-    return 0.047+0.24*fbm(p*1.81)+0.71*exp(-4.1*abs(length(p-vec2f(0.0,13.71))-4.14));
+fn turnTime() -> f32 { return fract(uniforms.time)*6.28318530718; }
+fn bell(a: f32) -> f32 { return exp(-a*a); }
+fn sideOf(x: f32) -> f32 { return 2.0*step(0.0,x)-1.0; }
+fn reciprocal(x: f32) -> f32 { return sideOf(x)/max(0.00000001,abs(x)); }
+fn inverseRay(d: vec3f) -> vec3f {
+    return (2.0*step(vec3f(0.0),d)-vec3f(1.0))/max(abs(d),vec3f(0.00000001));
 }
-
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
-    var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
-    var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    var q: vec2f = pixel/768.0;
+    var grain: f32 = hashCell(floor(pixel));
+    var bone: f32 = fbm(q*19.7);
+    var soot: f32 = fbm(q*53.11+vec2f(bone*2.7));
+    var st: vec2f = q*97.0+vec2f(0.431*soot);
+    var cell: vec2f = floor(st);
+    var f: vec2f = fract(st);
+    var a: f32 = 5.0;
+    var b: f32 = 5.0;
+    for (var j: i32 = -1; j<2; j++) {
+        for (var i: i32 = -1; i<2; i++) {
+            var k: vec2f = vec2f(f32(i),f32(j));
+            var r: vec2f = k+vec2f(hashCell(cell+k),hashCell(cell+k+vec2f(71.0)))-f;
+            var d: f32 = dot(r,r);
+            b = min(b,max(a,d));
+            a = min(a,d);
+        }
+    }
+    var line: f32 = 1.0-smoothstep(0.013,0.111,b-a);
+    var fidelity: f32 = smoothstep(177.0,811.0,min(uniforms.resolution.x,uniforms.resolution.y));
+    return vec4f(bone,soot,mix(0.5,grain,0.57+0.43*fidelity),line*0.89);
 }
 
 @fragment

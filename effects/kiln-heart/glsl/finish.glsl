@@ -15,6 +15,10 @@ uniform float focus;
 uniform float incline;
 uniform float lift;
 uniform highp sampler2D worldTex;
+uniform highp sampler2D steamTex;
+uniform highp sampler2D speckTex;
+uniform highp sampler2D bankTex;
+uniform highp sampler2D landTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -51,6 +55,39 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
+float turnTime() { return fract(time)*6.28318530718; }
+float bell(float a) { return exp(-a*a); }
+float sideOf(float x) { return 2.0*step(0.0,x)-1.0; }
+float reciprocal(float x) { return sideOf(x)/max(0.00000001,abs(x)); }
+vec3 inverseRay(vec3 d) {
+    return (2.0*step(vec3(0.0),d)-vec3(1.0))/max(abs(d),vec3(0.00000001));
+}
+vec3 camera() {
+    return vec3(2.717*(travel-0.5),2.719+0.93*(altitude-0.5),2.19*(approach-0.5));
+}
+vec3 sun() { return vec3(-0.213,1.0,0.171); }
+vec2 projectSun(vec3 p) {
+    return (p.xz-p.y*sun().xz-vec2(0.0,14.31))/12.0;
+}
+vec3 viewRay(vec2 uv) {
+    vec3 eye = camera();
+    float t = turnTime();
+    float aspect = resolution.x/resolution.y;
+    float narrow = 1.0-smoothstep(0.69,1.41,aspect);
+    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.191);
+    film = turn(film,0.019*sin(t*2.0));
+    float pitch = 0.233+0.021*eye.z-0.047*(eye.y-2.719)+0.013*cos(t);
+    vec2 yz = turn(vec2(film.y,1.141-0.311*narrow),-pitch);
+    vec2 xz = turn(vec2(film.x,yz.y),0.069*eye.x-0.013*sin(t));
+    return normalize(vec3(xz.x,yz.x,max(0.001,xz.y)));
+}
+vec4 ironAt(vec2 p) {
+    vec2 q = abs(fract(p/9.0)*2.0-vec2(1.0))*766.999;
+    ivec2 i = ivec2(q);
+    vec2 f = fract(q);
+    return mix(mix(texelFetch(landTex,i,0),texelFetch(landTex,i+ivec2(1,0),0),f.x),
+               mix(texelFetch(landTex,i+ivec2(0,1),0),texelFetch(landTex,i+ivec2(1,1),0),f.x),f.y);
+}
 vec3 expose(vec3 c) {
     vec3 light = max(c,vec3(0.0));
     float peak = max(light.r,max(light.g,light.b));
@@ -59,26 +96,20 @@ vec3 expose(vec3 c) {
     vec3 x = mix(light,vec3(y),0.26*hot);
     vec3 film = x*(x+vec3(0.046))/(x*(x+vec3(0.25))+vec3(0.32));
     vec3 colorGain = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
-    return sqrt(mix(film,colorGain,0.22-0.17*hot));
+    vec3 outRGB = sqrt(mix(film,colorGain,0.22-0.17*hot));
+    outRGB *= vec3(1.031,0.99,0.983);
+    return outRGB*(vec3(0.791)+vec3(0.271)*smoothstep(vec3(0.079),vec3(0.571),outRGB));
 }
 
-
-vec3 camera() {
-    float phase = 6.28318530718*fract(time);
-    return vec3(3.21*(travel-0.5),1.01+1.64*altitude+0.51*lift,3.31*(approach-0.5));
-
+vec4 vaporAt(vec2 uv) {
+    vec2 span = vec2(textureSize(steamTex,0));
+    vec2 q = clamp(uv*span-vec2(0.5),vec2(0.0),max(vec2(0.0),span-vec2(1.001)));
+    ivec2 a = ivec2(q);
+    ivec2 b = min(a+ivec2(1),ivec2(span)-ivec2(1));
+    vec2 f = fract(q);
+    return mix(mix(texelFetch(steamTex,a,0),texelFetch(steamTex,ivec2(b.x,a.y),0),f.x),
+               mix(texelFetch(steamTex,ivec2(a.x,b.y),0),texelFetch(steamTex,b,0),f.x),f.y);
 }
-
-vec3 viewRay(vec2 uv) {
-    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    float phase = 6.28318530718*fract(time);
-    film = turn(film,0.097*sin(phase*2.0));
-    vec2 yz = turn(vec2(film.y,0.83),-(0.21+0.076*sin(phase+1.11)));
-    vec2 xz = turn(vec2(film.x,yz.y),-(-0.29*(travel-0.5)));
-    return normalize(vec3(xz.x,yz.x,xz.y));
-}
-
-
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     vec3 light = vec3(0.0);
@@ -94,20 +125,71 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         vec2 shift = vec2(id,hashCell(cell+vec2(3.0,27.0)));
         vec2 delta = fract(flow)-vec2(0.5)-(shift-vec2(0.5))*0.65;
         delta += vec2(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
-        float blur = 0.0024*abs(dist-6.0*focus-1.2);
+        float blur = 0.00161*abs(dist-6.0*focus-1.2);
         float rad = (0.0027+0.004*id+blur+dist*0.00074)/span;
         float r = dot(delta,delta)/sq(rad);
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3(5.1,2.32,0.18)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        float mask = 1.0-smoothstep(0.069,0.096,length(delta));
+        light += mask*vec3(3.7,1.131,0.079)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*motes;
 }
 
+vec3 splash(vec3 ray, float depth) {
+    vec2 query = (ray.xy/ray.z+vec2(0.87,0.41))*vec2(31.0,29.0);
+    ivec2 tile = ivec2(floor(query));
+    if (tile.x<0 || tile.x>53 || tile.y<0 || tile.y>41 || depth<5.0) { return vec3(0.0); }
+    vec3 c = vec3(0.0);
+    for (int g = 0; g<24; g++) {
+        vec4 words = texelFetch(bankTex,tile+ivec2(54*g,0),0);
+        if (dot(words,vec4(1.0))<0.5) { continue; }
+        for (int lane = 0; lane<4; lane++) {
+            uint bits = uint(words[lane]);
+            for (int j = 0; j<20; j++) {
+                if (bits==0u) { break; }
+                int i = 80*g+20*lane+int(floatBitsToUint(float(bits & (~bits+1u)))>>23u)-127;
+                bits = bits & (bits-1u);
+                vec4 parcel = texelFetch(speckTex,ivec2(0,i),0);
+                float d = dot(parcel.xyz,ray);
+                if (d>depth+0.017) { continue; }
+                vec3 delta = parcel.xyz-ray*d;
+                float rad = parcel.w+0.00063*abs(d-2.1-16.1*focus);
+                float r = dot(delta,delta)/sq(rad);
+                if (r>19.0) { continue; }
+                vec4 light = texelFetch(speckTex,ivec2(1,i),0);
+                float glow = exp(-1.171*r)+0.031*exp(-0.231*r);
+                glow *= smoothstep(0.0,0.11,depth-d)*(1.0-smoothstep(14.0,19.0,r));
+                glow *= light.z*sq(parcel.w/rad);
+                c += vec3(12.671,5.431*light.w,1.611*sq(light.w))*glow;
+            }
+        }
+    }
+    return c*motes;
+}
 vec4 draw(vec2 uv) {
     ivec2 pixel = ivec2(uv*vec2(textureSize(worldTex,0)));
     vec4 sampleColor = texelFetch(worldTex,pixel,0);
-    vec3 radiance = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
+    vec4 smoke = vaporAt(uv);
+    vec3 ray = viewRay(uv);
+    vec3 eye = camera();
+    float plane = (10.31-eye.z)/ray.z;
+    if (sampleColor.w>plane-0.71) {
+        vec2 sheet = eye.xy+ray.xy*plane;
+        vec4 eddy = ironAt(vec2(0.61*sheet.x,0.471*sheet.y-9.0*fract(time)));
+        float heat = bell(0.311*sheet.x)*bell(0.63*(sheet.y-2.931))*smoothstep(1.79,2.21,sheet.y);
+        vec2 span = vec2(textureSize(worldTex,0));
+        vec2 offset = heat*(0.51+1.41*veil)*(eddy.xy-vec2(0.5))*4.711;
+        vec2 coord = clamp(vec2(pixel)+offset*span.y/720.0,vec2(0.0),max(vec2(0.0),span-vec2(1.001)));
+        ivec2 a = ivec2(coord);
+        ivec2 b = min(ivec2(span)-ivec2(1),a+ivec2(1));
+        vec2 f = fract(coord);
+        vec3 refracted = mix(mix(texelFetch(worldTex,a,0),texelFetch(worldTex,ivec2(b.x,a.y),0),f.x),
+                             mix(texelFetch(worldTex,ivec2(a.x,b.y),0),texelFetch(worldTex,b,0),f.x),f.y).rgb;
+        float mask = smoothstep(-0.71,0.11,sampleColor.w-plane);
+        sampleColor = vec4(mix(sampleColor.rgb,refracted,mask),sampleColor.w);
+    }
+    vec3 radiance = sampleColor.rgb*smoke.w+smoke.rgb+scatter(eye,ray,sampleColor.a,6.28318530718*fract(time));
     vec3 halo = vec3(0.0);
     ivec2 hi = ivec2(textureSize(worldTex,0))-ivec2(1);
     for (int i = 0; i < 8; i++) {
@@ -116,7 +198,7 @@ vec4 draw(vec2 uv) {
         vec3 spill = texelFetch(worldTex,clamp(pixel+ivec2(round(delta)),ivec2(0),hi),0).rgb;
         halo += max(spill-vec3(0.54),vec3(0.0));
     }
-    radiance += halo*0.104;
+    radiance += halo*0.013+splash(ray,sampleColor.w);
     float grain = (hashCell(vec2(pixel))-0.5)*0.007;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }

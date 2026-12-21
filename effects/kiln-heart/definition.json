@@ -119,23 +119,23 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 288,
+      "height": 1120,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 24,
+      "height": 1120,
       "format": "rgba32f"
     },
     "_solar": {
-      "width": 512,
-      "height": 256,
-      "format": "rgba32f"
+      "width": 384,
+      "height": 384,
+      "format": "rgba16f"
     },
     "_land": {
-      "width": 640,
-      "height": 512,
-      "format": "rgba32f"
+      "width": 768,
+      "height": 768,
+      "format": "rgba16f"
     },
     "_world": {
       "width": {
@@ -145,6 +145,35 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_bins": {
+      "width": 896,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_feed": {
+      "width": 2,
+      "height": 21,
+      "format": "rgba32f"
+    },
+    "_steam": {
+      "width": {
+        "scale": 0.5
+      },
+      "height": {
+        "scale": 0.5
+      },
+      "format": "rgba16f"
+    },
+    "_speck": {
+      "width": 2,
+      "height": 1920,
+      "format": "rgba32f"
+    },
+    "_bank": {
+      "width": 1296,
+      "height": 42,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -167,11 +196,21 @@
       }
     },
     {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
       "name": "solar",
       "program": "solar",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds"
+        "binsTex": "_bins"
       },
       "outputs": {
         "color": "_solar"
@@ -186,26 +225,80 @@
       }
     },
     {
+      "name": "feed",
+      "program": "feed",
+      "inputs": {},
+      "outputs": {
+        "color": "_feed"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "binsTex": "_bins",
+        "feedTex": "_feed"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "ironSampler": "default"
+      }
+    },
+    {
+      "name": "steam",
+      "program": "steam",
+      "inputs": {
+        "landTex": "_land",
+        "worldTex": "_world",
+        "solarTex": "_solar"
+      },
+      "outputs": {
+        "color": "_steam"
+      },
+      "samplerTypes": {
+        "ironSampler": "default"
+      }
+    },
+    {
+      "name": "speck",
+      "program": "speck",
+      "inputs": {
+        "feedTex": "_feed"
+      },
+      "outputs": {
+        "color": "_speck"
+      }
+    },
+    {
+      "name": "bank",
+      "program": "bank",
+      "inputs": {
+        "speckTex": "_speck"
+      },
+      "outputs": {
+        "color": "_bank"
       }
     },
     {
       "name": "finish",
       "program": "finish",
       "inputs": {
-        "worldTex": "_world"
+        "worldTex": "_world",
+        "steamTex": "_steam",
+        "speckTex": "_speck",
+        "bankTex": "_bank",
+        "landTex": "_land"
       },
       "outputs": {
         "color": "outputTex"
+      },
+      "samplerTypes": {
+        "ironSampler": "default"
       }
     }
   ]

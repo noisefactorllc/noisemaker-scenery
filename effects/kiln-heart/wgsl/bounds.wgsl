@@ -16,23 +16,32 @@ struct Uniforms {
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var poseTex: texture_2d<f32>;
 
-// Cull each moving cluster as a unit. Include the full tilt of every member.
+fn camera() -> vec3f {
+    return vec3f(2.717*(uniforms.travel-0.5),2.719+0.93*(uniforms.altitude-0.5),2.19*(uniforms.approach-0.5));
+}
+fn sun() -> vec3f { return vec3f(-0.213,1.0,0.171); }
+fn projectSun(p: vec3f) -> vec2f {
+    return (p.xz-p.y*sun().xz-vec2f(0.0,14.31))/12.0;
+}
+// Tight projected hull rectangles for both direct and shadow rays.
 fn draw(pixel: vec2f) -> vec4f {
-    var first: i32 = i32(pixel.y)*12;
-    var lo: vec3f = vec3f(10000.0);
-    var hi: vec3f = vec3f(-10000.0);
-    for (var j: i32 = 0; j < 12; j++) {
-        var i: i32 = first+j;
-        var p: vec3f = textureLoad(poseTex,vec2i(0,i),0).xyz;
-        var u: vec4f = textureLoad(poseTex,vec2i(1,i),0);
-        var v: vec4f = textureLoad(poseTex,vec2i(2,i),0);
-        var w: vec4f = textureLoad(poseTex,vec2i(3,i),0);
-        var r: vec3f = abs(u.xyz)*u.w+abs(v.xyz)*v.w+abs(w.xyz)*w.w;
-        lo = min(lo,p-r);
-        hi = max(hi,p+r);
+    var i: i32 = i32(pixel.y);
+    var p: vec3f = textureLoad(poseTex,vec2i(0,i),0).xyz;
+    var a: vec4f = textureLoad(poseTex,vec2i(1,i),0);
+    var b: vec4f = textureLoad(poseTex,vec2i(2,i),0);
+    var c: vec4f = textureLoad(poseTex,vec2i(3,i),0);
+    var lo: vec2f = vec2f(71.0);
+    var hi: vec2f = vec2f(-71.0);
+    for (var j: i32 = 0; j<8; j++) {
+        var signCorner: vec3f = vec3f(f32(j%2),f32((j/2)%2),f32(j/4))*2.0-vec3f(1.0);
+        var world: vec3f = p+signCorner.x*a.xyz*a.w+signCorner.y*b.xyz*b.w+signCorner.z*c.xyz*c.w;
+        var q: vec3f = world-camera();
+        var s: vec2f = q.xy/(abs(q.xy)+vec2f(max(0.001,q.z)));
+        if (pixel.x>1.0) { s = projectSun(world); }
+        lo = min(s,lo);
+        hi = max(s,hi);
     }
-    if (pixel.x < 1.0) { return vec4f(lo-vec3f(0.002),f32(first)); }
-    return vec4f(hi+vec3f(0.002),f32(first+12));
+    return vec4f(lo-vec2f(0.00031),hi+vec2f(0.00031));
 }
 
 @fragment

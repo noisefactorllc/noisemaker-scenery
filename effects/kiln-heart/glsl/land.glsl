@@ -49,16 +49,35 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
-float heightAt(vec2 p, float t) {
-    return 0.047+0.24*fbm(p*1.81)+0.71*exp(-4.1*abs(length(p-vec2(0.0,13.71))-4.14));
+float turnTime() { return fract(time)*6.28318530718; }
+float bell(float a) { return exp(-a*a); }
+float sideOf(float x) { return 2.0*step(0.0,x)-1.0; }
+float reciprocal(float x) { return sideOf(x)/max(0.00000001,abs(x)); }
+vec3 inverseRay(vec3 d) {
+    return (2.0*step(vec3(0.0),d)-vec3(1.0))/max(abs(d),vec3(0.00000001));
 }
-
 vec4 draw(vec2 pixel) {
-    // Share the elevation field between tracing, shading and contact tests.
-    vec2 p = (pixel-vec2(320.0,86.0))*0.084;
-    float t = fract(time)*6.28318530718;
-    float h = heightAt(p,t);
-    return vec4(h,0.0,0.0,1.0);
+    vec2 q = pixel/768.0;
+    float grain = hashCell(floor(pixel));
+    float bone = fbm(q*19.7);
+    float soot = fbm(q*53.11+vec2(bone*2.7));
+    vec2 st = q*97.0+vec2(0.431*soot);
+    vec2 cell = floor(st);
+    vec2 f = fract(st);
+    float a = 5.0;
+    float b = 5.0;
+    for (int j = -1; j<2; j++) {
+        for (int i = -1; i<2; i++) {
+            vec2 k = vec2(float(i),float(j));
+            vec2 r = k+vec2(hashCell(cell+k),hashCell(cell+k+vec2(71.0)))-f;
+            float d = dot(r,r);
+            b = min(b,max(a,d));
+            a = min(a,d);
+        }
+    }
+    float line = 1.0-smoothstep(0.013,0.111,b-a);
+    float fidelity = smoothstep(177.0,811.0,min(resolution.x,resolution.y));
+    return vec4(bone,soot,mix(0.5,grain,0.57+0.43*fidelity),line*0.89);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }
