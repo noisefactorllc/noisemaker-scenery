@@ -24,9 +24,6 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
-
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
@@ -35,7 +32,6 @@ vec4 draw(vec2 pixel) {
 
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
-
 
     float key = a;
 
@@ -58,21 +54,22 @@ vec4 draw(vec2 pixel) {
             key = 0.0;
         } else if (section<3.0) {
             if (j<4.0) {
-                center = latch+beam*1.67+up*(0.211+1.311*j)-facing*0.211;
-                extent = vec3(1.661,0.123,0.121);
+                float depth = 0.174+0.067*min(2.0,3.0-j);
+                center = latch+beam*1.67+up*(0.211+1.311*j)-facing*(depth+0.062);
+                extent = vec3(1.661,0.123,depth);
                 key = 1.0;
             } else if (j<7.0) {
-                center = latch+beam*(0.107+1.531*(j-4.0))+up*1.791-facing*0.319;
+                center = latch+beam*(0.107+1.531*(j-4.0))+up*1.791-facing*0.657;
                 extent = vec3(0.089,2.441,0.081);
                 key = 2.0;
             } else if (j==7.0) {
-                center = latch+beam*1.639+up*2.171-facing*0.304;
+                center = latch+beam*1.639+up*2.171-facing*0.523;
                 direction = beam*2.991+up*3.671;
-                extent = vec3(0.119,2.413,0.091);
+                extent = vec3(0.13,2.413,0.117);
                 key = 0.0;
             } else {
                 center = latch+beam*4.313+up*4.611;
-                extent = vec3(2.121,0.161,0.179);
+                extent = vec3(1.99,0.149,0.171);
                 key = 1.0;
             }
         } else {
@@ -93,27 +90,27 @@ vec4 draw(vec2 pixel) {
         float z = 4.11+0.519*j;
         if (j==0.0) { z = 0.161; }
         if (j>3.0) { z += 1.791; }
-        center = vec3(-3.331,0.5*y-0.71,z);
-        extent = vec3(1.17,0.5*y+0.71,0.261);
+        center = vec3(-3.303,0.5*y-0.71,z);
+        extent = vec3(1.21,0.5*y+0.71,0.261);
         if (j==0.0) { extent.z = 4.231; }
         if (j==4.0) { center.z -= 0.897; extent.z += 0.897; }
         key = 3.0;
     } else if (g==9.0) {
         if (j==0.0) {
-            center = vec3(-4.887,1.731,4.91);
-            extent = vec3(0.431,2.741,7.71);
+            center = vec3(-4.887,2.1,4.91);
+            extent = vec3(0.431,3.119,7.71);
         } else if (j==1.0) {
-            center = vec3(4.831,1.371,5.11);
-            extent = vec3(0.571,2.471,7.71);
+            center = vec3(4.831,1.534,5.11);
+            extent = vec3(0.571,2.63,7.71);
         } else if (j==2.0) {
-            center = vec3(-3.37,0.419,11.571);
+            center = vec3(-3.37,0.411,11.571);
             extent = vec3(1.211,1.29,1.581);
         } else if (j<5.0) {
             center = vec3(-2.419+6.951*(j-3.0),1.371,11.791);
             extent = vec3(0.331,2.941,0.911);
         } else {
-            center = vec3(-3.49,1.311+0.841*(j-5.0),10.471+0.51*(j-5.0));
-            extent = vec3(1.071,0.817,0.291);
+            center = vec3(-3.49,1.649+0.51*(j-5.0),11.932+0.33*(j-5.0));
+            extent = vec3(1.071,0.803,0.471);
         }
         key = 3.0;
     } else if (g==10.0) {
@@ -129,7 +126,7 @@ vec4 draw(vec2 pixel) {
     } else {
         float id = g-11.0;
         float a0 = 0.071*sin(t*3.0+2.73*id)+0.039*sin(5.0*t+id);
-        vec3 hook = vec3(-3.913,3.921-0.337*id,4.421+2.69*id);
+        vec3 hook = vec3(-3.913,4.105-0.387*id,5.918+2.177*id);
         vec3 pole = vec3(sin(a0),cos(a0),0.0);
         vec3 bar = vec3(cos(a0),-sin(a0),0.0);
         vec3 lamp = hook-0.379*pole;

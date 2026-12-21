@@ -132,11 +132,11 @@
     "_stone": {
       "width": 768,
       "height": 768,
-      "format": "rgba32f"
+      "format": "rgba16f"
     },
     "_sky": {
-      "width": 1440,
-      "height": 360,
+      "width": 1792,
+      "height": 193,
       "format": "rgba32f"
     },
     "_pose": {
@@ -151,20 +151,55 @@
     },
     "_world": {
       "width": {
-        "scale": 0.89
+        "scale": 1.0
       },
       "height": {
-        "scale": 0.89
+        "scale": 1.0
       },
-      "format": "rgba16f"
+      "format": "rgba32f"
     },
     "_wood": {
       "width": 80,
-      "height": 54,
+      "height": 80,
       "format": "rgba32f"
     },
     "_bins": {
-      "width": 1512,
+      "width": 2240,
+      "height": 46,
+      "format": "rgba32f"
+    },
+    "_screen": {
+      "width": 768,
+      "height": 4,
+      "format": "rgba32f"
+    },
+    "_ashlar": {
+      "width": 960,
+      "height": 432,
+      "format": "rgba16f"
+    },
+    "_fold": {
+      "width": 1792,
+      "height": 6,
+      "format": "rgba32f"
+    },
+    "_basin": {
+      "width": 384,
+      "height": 512,
+      "format": "rgba32f"
+    },
+    "_crest": {
+      "width": 48,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_corners": {
+      "width": 384,
+      "height": 512,
+      "format": "rgba32f"
+    },
+    "_crown": {
+      "width": 56,
       "height": 46,
       "format": "rgba32f"
     }
@@ -181,9 +216,7 @@
     {
       "name": "sky",
       "program": "sky",
-      "inputs": {
-        "stoneTex": "_stone"
-      },
+      "inputs": {},
       "outputs": {
         "color": "_sky"
       }
@@ -207,16 +240,86 @@
       }
     },
     {
+      "name": "screen",
+      "program": "screen",
+      "inputs": {
+        "poseTex": "_pose"
+      },
+      "outputs": {
+        "color": "_screen"
+      }
+    },
+    {
+      "name": "ashlar",
+      "program": "ashlar",
+      "inputs": {
+        "stoneTex": "_stone"
+      },
+      "outputs": {
+        "color": "_ashlar"
+      },
+      "samplerTypes": {
+        "stoneSampler": "default"
+      }
+    },
+    {
+      "name": "fold",
+      "program": "fold",
+      "inputs": {
+        "skyTex": "_sky"
+      },
+      "outputs": {
+        "color": "_fold"
+      }
+    },
+    {
+      "name": "basin",
+      "program": "basin",
+      "inputs": {},
+      "outputs": {
+        "color": "_basin"
+      }
+    },
+    {
+      "name": "crest",
+      "program": "crest",
+      "inputs": {
+        "basinTex": "_basin"
+      },
+      "outputs": {
+        "color": "_crest"
+      }
+    },
+    {
+      "name": "corners",
+      "program": "corners",
+      "inputs": {
+        "basinTex": "_basin"
+      },
+      "outputs": {
+        "color": "_corners"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "skyTex": "_sky",
         "stoneTex": "_stone",
         "poseTex": "_pose",
-        "boundsTex": "_bounds"
+        "boundsTex": "_bounds",
+        "screenTex": "_screen",
+        "ashlarTex": "_ashlar",
+        "foldTex": "_fold",
+        "basinTex": "_basin",
+        "crestTex": "_crest",
+        "cornersTex": "_corners"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "stoneSampler": "default"
       }
     },
     {
@@ -238,16 +341,30 @@
       }
     },
     {
+      "name": "crown",
+      "program": "crown",
+      "inputs": {
+        "binsTex": "_bins"
+      },
+      "outputs": {
+        "color": "_crown"
+      }
+    },
+    {
       "name": "finish",
       "program": "finish",
       "inputs": {
         "worldTex": "_world",
         "stoneTex": "_stone",
         "woodTex": "_wood",
-        "binsTex": "_bins"
+        "binsTex": "_bins",
+        "crownTex": "_crown"
       },
       "outputs": {
         "color": "outputTex"
+      },
+      "samplerTypes": {
+        "stoneSampler": "default"
       }
     }
   ]

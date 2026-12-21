@@ -15,7 +15,6 @@ struct Uniforms {
     motes: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var stoneTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -32,76 +31,63 @@ fn noise2(p: vec2f) -> f32 {
                mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
 }
 
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
+fn turn(p: vec2f, a: f32) -> vec2f {
+    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+}
 
 fn tide() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn level() -> f32 { return -0.291+0.761*uniforms.fill+0.037*sin(2.0*tide()); }
+
 fn camera() -> vec3f {
     var t: f32 = tide();
-    return vec3f(-2.041+0.981*(uniforms.travel-0.5)+0.171*cos(t),2.061+0.571*(uniforms.altitude-0.5),0.19+1.919*(uniforms.approach-0.5));
+    return vec3f(-2.465+0.876*(uniforms.travel-0.5)+0.171*cos(t),1.916+0.487*(uniforms.altitude-0.5),0.43+1.549*(uniforms.approach-0.5));
+}
+fn viewRay(uv: vec2f) -> vec3f {
+    var narrow: f32 = 1.0-smoothstep(0.69,1.31,uniforms.resolution.x/uniforms.resolution.y);
+    var screen: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.271);
+    var yz: vec2f = turn(vec2f(screen.y,1.024-0.031*narrow),-0.004+0.031*sin(tide()));
+    var xz: vec2f = turn(vec2f(screen.x,yz.y),-0.216-0.059*narrow+0.091*(uniforms.travel-0.5));
+    return normalize(vec3f(xz.x,yz.x,max(0.01,xz.y)));
 }
 
-// Atmospheric panorama projected onto a plane behind the lock.
-// Wind-driven ragged cloud deck, hanging valley fog and independently carved ridges.
-fn crags(q: vec2f) -> f32 {
-    var st: vec2f = abs(fract(q*0.043)*2.0-vec2f(1.0));
-    var field: vec4f = textureLoad(stoneTex,vec2i(st*767.99),0);
-    return 0.87*field.x+0.131*field.y;
+// Logarithmic radial spacing preserves detail in the nearer glens.
+fn ridgeDistance(row: f32) -> f32 { return 13.0*exp2(row/47.0); }
+fn compass(col: f32) -> vec2f {
+    var a: f32 = (col-895.5)*(3.144/1792.0);
+    return vec2f(sin(a),cos(a));
 }
-fn ridge(x: f32, i: f32) -> f32 {
-    var n: f32 = crags(vec2f(x*4.31,71.1*i+11.31));
-    var cut: f32 = abs(x-0.379+0.061*sin(13.11*i));
-    var m: f32 = 0.17+0.161*smoothstep(0.0,0.59,cut)+0.049*sin(7.11*x+2.4*i);
-    return m+0.087-0.033*i+0.131*(n-0.511)+0.031*(noise2(vec2f(x*71.71,i))-0.5);
-}
+// Sample the glen in the ground plane. Sharp ridgelines alternate
+// with saddles that descend toward the glow at the head of the lock.
 fn draw(pixel: vec2f) -> vec4f {
-    var st: vec2f = pixel/vec2f(1440.0,360.0);
-    var x: f32 = -1.091+2.911*st.x;
-    var y: f32 = st.y*0.891;
-    var t: f32 = tide();
-    var wind: vec2f = vec2f(sin(t),cos(t));
-    var glow: f32 = bell((x-0.417)*4.17)*bell((y-0.331)*31.1);
-    var alpenglow: f32 = bell(11.71*(y-0.311))*bell(2.171*(x-0.37));
-    var light: vec3f = vec3f(0.69,0.251,0.119)*alpenglow+vec3f(1.171,0.439,0.141)*glow;
-    var c: vec3f = vec3f(0.087,0.159,0.319)+light;
-    var uv: vec2f = vec2f(x*6.37,y*27.19)+wind*0.179;
-    var clouds: f32 = fbm(uv+vec2f(0.31*noise2(uv*2.0)));
-    var cover: f32 = smoothstep(0.291,0.547,clouds+2.11*(y-0.39));
-    var blush: f32 = bell((y-0.301+0.009*(clouds-0.41))*51.31)*bell((x-0.411)*4.73);
-    light += vec3f(1.11,0.541,0.131)*blush;
-    cover *= 1.0-0.931*blush;
-    var storm: vec3f = vec3f(0.111,0.19,0.36)*sq(1.11-clouds);
-    c = mix(c,storm+0.071*light,cover);
-    for (var k: i32 = 0; k<6; k++) {
-        var i: f32 = f32(k);
-        var q: f32 = x+camera().x*(0.001+0.0011*i);
-        var peak: f32 = ridge(q,i);
-        var dz: f32 = peak-y;
-        var snow: f32 = smoothstep(0.32,0.519,y)*smoothstep(0.619,0.751,crags(vec2f(q*37.11,y*37.39))+dz*0.117);
-        var detail: f32 = crags(vec2f(q*19.71+0.47*i,y*6.91)+vec2f(0.53*dz));
-        var hill: vec3f = vec3f(0.107,0.177,0.319)*(0.371+detail*0.63)*exp(-0.41*i);
-        hill += vec3f(0.241,0.391,0.511)*snow;
-        if (k>=3) { dz += 0.011*noise2(vec2f(q*317.17,i)); }
-        c = mix(c,hill,smoothstep(-0.001,0.001,dz));
-        var wisp: f32 = crags(vec2f(q*6.31+13.71*i,y*71.39)+wind*0.371);
-        var veil: f32 = bell(43.1*(dz-0.057-0.077*(wisp-0.5)))*smoothstep(0.329,0.73,wisp);
-        c += vec3f(0.079,0.123,0.219)*veil;
-        var bank: f32 = bell((y-0.271+0.023*i+0.037*(wisp-0.51))*61.0);
-        c += vec3f(0.027,0.057,0.091)*bank*wisp;
+    var eye: vec3f = camera();
+    var r: f32 = ridgeDistance(floor(pixel.y));
+    var p: vec2f = eye.xz+r*compass(floor(pixel.x));
+    var depth: f32 = length(p);
+    var q: vec2f = p*vec2f(0.027,0.034)+vec2f(57.31,19.79);
+    var gran: f32 = 0.0;
+    var detail: f32 = 0.0;
+    var gain: f32 = 1.0;
+    var amplitude: f32 = 0.56;
+    for (var i: i32 = 0; i < 6; i++) {
+        var a: f32 = noise2(q);
+        var crest: f32 = 1.0-abs(2.0*a-1.0);
+        gran += amplitude*gain*sq(crest);
+        detail += amplitude*a;
+        q = vec2f(1.83*q.x+1.07*q.y,1.83*q.y-1.07*q.x)+vec2f(12.41,3.731);
+        gain = sat(1.38*crest);
+        amplitude *= 0.493;
     }
-    return vec4f(c,1.0);
+    var passDir: f32 = p.x/depth;
+    var gap: f32 = bell((passDir-0.427+0.053*cos(p.y*0.187))*6.45);
+    var highlands: f32 = smoothstep(22.0,151.0,depth);
+    var slope: f32 = 0.16+0.079*highlands+0.091*gran+0.053*detail-0.076*gap;
+    var knoll: f32 = 0.026*sin(0.187*p.y+0.081*p.x)+0.018*cos(0.29*p.y-0.067*p.x);
+    var mass: f32 = slope+knoll+0.042*bell((passDir-0.119)*5.87);
+    var h: f32 = mass*depth;
+    return vec4f((h-eye.y)/r,h,highlands,detail);
 }
 
 @fragment
