@@ -166,8 +166,8 @@
   },
   "textures": {
     "_basin": {
-      "width": 960,
-      "height": 800,
+      "width": 1280,
+      "height": 1024,
       "format": "rgba32f"
     },
     "_world": {
@@ -177,6 +177,31 @@
       "height": {
         "scale": 1.0
       },
+      "format": "rgba16f"
+    },
+    "_blocks": {
+      "width": 160,
+      "height": 128,
+      "format": "rgba32f"
+    },
+    "_peaks": {
+      "width": 160,
+      "height": 128,
+      "format": "rgba32f"
+    },
+    "_corners": {
+      "width": 1280,
+      "height": 1024,
+      "format": "rgba32f"
+    },
+    "_density": {
+      "width": 1280,
+      "height": 384,
+      "format": "rgba16f"
+    },
+    "_mist": {
+      "width": 1280,
+      "height": 384,
       "format": "rgba16f"
     }
   },
@@ -190,10 +215,62 @@
       }
     },
     {
+      "name": "blocks",
+      "program": "blocks",
+      "inputs": {
+        "basinTex": "_basin"
+      },
+      "outputs": {
+        "color": "_blocks"
+      }
+    },
+    {
+      "name": "peaks",
+      "program": "peaks",
+      "inputs": {
+        "blockTex": "_blocks"
+      },
+      "outputs": {
+        "color": "_peaks"
+      }
+    },
+    {
+      "name": "corners",
+      "program": "corners",
+      "inputs": {
+        "basinTex": "_basin"
+      },
+      "outputs": {
+        "color": "_corners"
+      }
+    },
+    {
+      "name": "density",
+      "program": "density",
+      "inputs": {},
+      "outputs": {
+        "color": "_density"
+      }
+    },
+    {
+      "name": "mist",
+      "program": "mist",
+      "inputs": {
+        "densityTex": "_density"
+      },
+      "outputs": {
+        "color": "_mist"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
-        "basinTex": "_basin"
+        "basinTex": "_basin",
+        "peaksTex": "_peaks",
+        "cornersTex": "_corners",
+        "blockTex": "_blocks",
+        "mistTex": "_mist"
       },
       "outputs": {
         "color": "_world"
