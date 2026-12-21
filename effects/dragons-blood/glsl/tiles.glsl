@@ -28,7 +28,7 @@ vec4 draw(vec2 pixel) {
         uint flags = 0u;
         for (int j = 0; j < 24; j++) {
             int i = int(group)*96+c*24+j;
-            if (i >= 1746) { break; }
+            if (i >= 1906) { break; }
             vec4 box = texelFetch(forksTex,ivec2(2,i),0);
             if (box.z >= lo.x && box.x < hi.x && box.w >= lo.y && box.y < hi.y) {
                 flags = flags | (1u << uint(j));

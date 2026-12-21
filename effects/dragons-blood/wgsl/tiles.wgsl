@@ -27,7 +27,7 @@ fn draw(pixel: vec2f) -> vec4f {
         var flags: u32 = 0u;
         for (var j: i32 = 0; j < 24; j++) {
             var i: i32 = i32(group)*96+c*24+j;
-            if (i >= 1746) { break; }
+            if (i >= 1906) { break; }
             var box: vec4f = textureLoad(forksTex,vec2i(2,i),0);
             if (box.z >= lo.x && box.x < hi.x && box.w >= lo.y && box.y < hi.y) {
                 flags = flags | (1u << u32(j));

@@ -64,13 +64,13 @@ fn expose(c: vec3f) -> vec3f {
 
 fn camera() -> vec3f {
     var t: f32 = 6.28318531*fract(uniforms.time);
-    return vec3f(0.11+1.91*(uniforms.travel-0.5),1.53+0.71*(uniforms.altitude-0.5)+0.057*sin(3.0*t),2.26*(uniforms.approach-0.5)+0.27*sin(2.0*t));
+    return vec3f(0.11+1.28*(uniforms.travel-0.5),1.81+0.71*(uniforms.altitude-0.5)+0.057*sin(3.0*t),-0.33+1.72*(uniforms.approach-0.5)+0.27*sin(2.0*t));
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.32);
-    var yz: vec2f = turn(vec2f(film.y,0.923),-0.039+0.03*(uniforms.altitude-0.5));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.213*(uniforms.travel-0.5)+0.02);
+    var yz: vec2f = turn(vec2f(film.y,0.896),-0.047+0.03*(uniforms.altitude-0.5));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.117*(uniforms.travel-0.5)+0.034);
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
@@ -87,14 +87,14 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var cell: vec2f = floor(flow);
         var id: f32 = hashCell(cell);
         var shift: vec2f = vec2f(id,hashCell(cell+vec2f(3.0,27.0)));
-        var delta: vec2f = fract(flow)-vec2f(0.5)-(shift-vec2f(0.5))*0.65;
+        var delta: vec2f = fract(flow)-vec2f(0.5)-(shift-vec2f(0.5))*0.53;
         delta += vec2f(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
         var blur: f32 = 0.0024*abs(dist-6.0*uniforms.focus-1.2);
         var rad: f32 = (0.0019+0.0031*id+0.44*blur+dist*0.00074)/span;
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3f(3.11,1.51,0.39)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += vec3f(3.11,1.51,0.39)*(exp(-r)+0.058*exp(-0.14*r))*(1.0-smoothstep(0.092,0.148,length(delta)))*fade*shine/(1.0+blur*82.0);
     }
     light *= 0.19;
     // A backlit seed has fine vanes around a dark moving husk.
@@ -122,10 +122,37 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     return light*uniforms.motes;
 }
 
+
+// Opposing depth slopes cancel on a flat slope and accumulate in
+// fissures, at fork joints and beneath overhanging roots.
+fn obscurance(uv: vec2f, depth: f32) -> f32 {
+    if (depth > 36.0) { return 1.0; }
+    var sum: f32 = 0.0;
+    var size: vec2i = vec2i(textureDimensions(worldTex,0));
+    var center: vec2i = vec2i(uv*vec2f(size));
+    var r: f32 = clamp(0.118*min(uniforms.resolution.x*1.32,uniforms.resolution.y)/max(0.21,depth),2.0,22.0);
+    var spoke: vec2f = vec2f(0.942,0.335);
+    for (var j: i32 = 0; j<8; j++) {
+        var pixels: f32 = 1.0+r*(0.089+0.11*f32(j));
+        var span: vec2f = floor(spoke*pixels+vec2f(0.5));
+        var shift: vec2i = vec2i(span);
+        var a: f32 = textureLoad(worldTex,clamp(center-shift,vec2i(0),size-vec2i(1)),0).a;
+        var b: f32 = textureLoad(worldTex,clamp(center+shift,vec2i(0),size-vec2i(1)),0).a;
+        var delta: vec2f = vec2f(depth)-vec2f(a,b);
+        var len: f32 = depth*length(span)/min(uniforms.resolution.x*1.32,uniforms.resolution.y);
+        var slope: vec2f = delta*inverseSqrt(delta*delta+vec2f(1.31*len*len+0.000003));
+        var weight: vec2f = vec2f(1.0)-smoothstep(vec2f(0.097),vec2f(0.49),abs(delta));
+        var factor: f32 = slope.x*weight.x+slope.y*weight.y;
+        sum += clamp(factor-0.11,0.0,1.71);
+        spoke = vec2f(0.36236*spoke.x-0.93204*spoke.y,0.93204*spoke.x+0.36236*spoke.y);
+    }
+    return exp(-sum*0.12);
+}
+
 fn draw(uv: vec2f) -> vec4f {
     var pixel: vec2i = vec2i(uv*vec2f(textureDimensions(worldTex,0)));
     var sampleColor: vec4f = textureLoad(worldTex,pixel,0);
-    var radiance: vec3f = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(uniforms.time));
+    var radiance: vec3f = sampleColor.rgb*obscurance(uv,sampleColor.a)+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(uniforms.time));
     var grain: f32 = (hashCell(vec2f(pixel))-0.5)*0.007;
     return vec4f(clamp(expose(radiance)+vec3f(grain),vec3f(0.0),vec3f(1.0)),1.0);
 }

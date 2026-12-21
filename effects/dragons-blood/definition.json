@@ -148,11 +148,11 @@
     },
     "_forks": {
       "width": 5,
-      "height": 1746,
+      "height": 1906,
       "format": "rgba32f"
     },
     "_tiles": {
-      "width": 2432,
+      "width": 2560,
       "height": 80,
       "format": "rgba32f"
     },
@@ -164,6 +164,21 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_field": {
+      "width": 1024,
+      "height": 1024,
+      "format": "rgba32f"
+    },
+    "_blocks": {
+      "width": 128,
+      "height": 128,
+      "format": "rgba32f"
+    },
+    "_peaks": {
+      "width": 128,
+      "height": 128,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -171,6 +186,36 @@
       "name": "land",
       "program": "land",
       "inputs": {},
+      "outputs": {
+        "color": "_field"
+      }
+    },
+    {
+      "name": "blocks",
+      "program": "blocks",
+      "inputs": {
+        "fieldTex": "_field"
+      },
+      "outputs": {
+        "color": "_blocks"
+      }
+    },
+    {
+      "name": "peaks",
+      "program": "peaks",
+      "inputs": {
+        "blockTex": "_blocks"
+      },
+      "outputs": {
+        "color": "_peaks"
+      }
+    },
+    {
+      "name": "corners",
+      "program": "corners",
+      "inputs": {
+        "fieldTex": "_field"
+      },
       "outputs": {
         "color": "_land"
       }
@@ -199,7 +244,8 @@
       "inputs": {
         "landTex": "_land",
         "forksTex": "_forks",
-        "tilesTex": "_tiles"
+        "tilesTex": "_tiles",
+        "peaksTex": "_peaks"
       },
       "outputs": {
         "color": "_world"

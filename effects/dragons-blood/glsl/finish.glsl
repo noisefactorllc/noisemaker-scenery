@@ -66,13 +66,13 @@ vec3 expose(vec3 c) {
 
 vec3 camera() {
     float t = 6.28318531*fract(time);
-    return vec3(0.11+1.91*(travel-0.5),1.53+0.71*(altitude-0.5)+0.057*sin(3.0*t),2.26*(approach-0.5)+0.27*sin(2.0*t));
+    return vec3(0.11+1.28*(travel-0.5),1.81+0.71*(altitude-0.5)+0.057*sin(3.0*t),-0.33+1.72*(approach-0.5)+0.27*sin(2.0*t));
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.32);
-    vec2 yz = turn(vec2(film.y,0.923),-0.039+0.03*(altitude-0.5));
-    vec2 xz = turn(vec2(film.x,yz.y),0.213*(travel-0.5)+0.02);
+    vec2 yz = turn(vec2(film.y,0.896),-0.047+0.03*(altitude-0.5));
+    vec2 xz = turn(vec2(film.x,yz.y),0.117*(travel-0.5)+0.034);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -89,14 +89,14 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         vec2 cell = floor(flow);
         float id = hashCell(cell);
         vec2 shift = vec2(id,hashCell(cell+vec2(3.0,27.0)));
-        vec2 delta = fract(flow)-vec2(0.5)-(shift-vec2(0.5))*0.65;
+        vec2 delta = fract(flow)-vec2(0.5)-(shift-vec2(0.5))*0.53;
         delta += vec2(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
         float blur = 0.0024*abs(dist-6.0*focus-1.2);
         float rad = (0.0019+0.0031*id+0.44*blur+dist*0.00074)/span;
         float r = dot(delta,delta)/sq(rad);
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3(3.11,1.51,0.39)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += vec3(3.11,1.51,0.39)*(exp(-r)+0.058*exp(-0.14*r))*(1.0-smoothstep(0.092,0.148,length(delta)))*fade*shine/(1.0+blur*82.0);
     }
     light *= 0.19;
     // A backlit seed has fine vanes around a dark moving husk.
@@ -124,10 +124,37 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     return light*motes;
 }
 
+
+// Opposing depth slopes cancel on a flat slope and accumulate in
+// fissures, at fork joints and beneath overhanging roots.
+float obscurance(vec2 uv, float depth) {
+    if (depth > 36.0) { return 1.0; }
+    float sum = 0.0;
+    ivec2 size = ivec2(textureSize(worldTex,0));
+    ivec2 center = ivec2(uv*vec2(size));
+    float r = clamp(0.118*min(resolution.x*1.32,resolution.y)/max(0.21,depth),2.0,22.0);
+    vec2 spoke = vec2(0.942,0.335);
+    for (int j = 0; j<8; j++) {
+        float pixels = 1.0+r*(0.089+0.11*float(j));
+        vec2 span = floor(spoke*pixels+vec2(0.5));
+        ivec2 shift = ivec2(span);
+        float a = texelFetch(worldTex,clamp(center-shift,ivec2(0),size-ivec2(1)),0).a;
+        float b = texelFetch(worldTex,clamp(center+shift,ivec2(0),size-ivec2(1)),0).a;
+        vec2 delta = vec2(depth)-vec2(a,b);
+        float len = depth*length(span)/min(resolution.x*1.32,resolution.y);
+        vec2 slope = delta*inversesqrt(delta*delta+vec2(1.31*len*len+0.000003));
+        vec2 weight = vec2(1.0)-smoothstep(vec2(0.097),vec2(0.49),abs(delta));
+        float factor = slope.x*weight.x+slope.y*weight.y;
+        sum += clamp(factor-0.11,0.0,1.71);
+        spoke = vec2(0.36236*spoke.x-0.93204*spoke.y,0.93204*spoke.x+0.36236*spoke.y);
+    }
+    return exp(-sum*0.12);
+}
+
 vec4 draw(vec2 uv) {
     ivec2 pixel = ivec2(uv*vec2(textureSize(worldTex,0)));
     vec4 sampleColor = texelFetch(worldTex,pixel,0);
-    vec3 radiance = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
+    vec3 radiance = sampleColor.rgb*obscurance(uv,sampleColor.a)+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
     float grain = (hashCell(vec2(pixel))-0.5)*0.007;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }
