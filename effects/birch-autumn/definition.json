@@ -77,47 +77,283 @@
   },
   "defaultProgram": "search user, filter, render\n\nlet trailWalk = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet forestSway = osc(type: oscKind.sine, min: 0.36, max: 0.64, speed: 1, offset: 0.17)\nlet rayPulse = osc(type: oscKind.sine, min: 0.60, max: 0.84, speed: 2, offset: 0.32)\nlet leafDrift = osc(type: oscKind.sine, min: 0.54, max: 0.78, speed: 1, offset: 0.55)\n\nbirchAutumn(\n  travel: trailWalk,\n  drift: forestSway,\n  altitude: 0.48,\n  canopy: 0.68,\n  sunbeams: rayPulse,\n  leaves: leafDrift,\n  mist: 0.54,\n  warmth: 0.60\n)\n  .subchain(name: \"optics\", id: \"brau\") {\n    .fxaa(strength: 0.52, sharpness: 1.04)\n    .bloom(threshold: 0.76, softKnee: 0.16, radius: 16, intensity: 0.12, taps: 13)\n    .grade(vibrance: 0.09, vignetteAmount: 0.20, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
-    "resolution": { "slot": 0, "components": "xy" },
-    "time": { "slot": 0, "components": "z" },
-    "travel": { "slot": 0, "components": "w" },
-    "drift": { "slot": 1, "components": "x" },
-    "altitude": { "slot": 1, "components": "y" },
-    "canopy": { "slot": 1, "components": "z" },
-    "sunbeams": { "slot": 1, "components": "w" },
-    "leaves": { "slot": 2, "components": "x" },
-    "mist": { "slot": 2, "components": "y" },
-    "warmth": { "slot": 2, "components": "z" }
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "drift": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "canopy": {
+      "slot": 1,
+      "components": "z"
+    },
+    "sunbeams": {
+      "slot": 1,
+      "components": "w"
+    },
+    "leaves": {
+      "slot": 2,
+      "components": "x"
+    },
+    "mist": {
+      "slot": 2,
+      "components": "y"
+    },
+    "warmth": {
+      "slot": 2,
+      "components": "z"
+    }
   },
   "textures": {
     "_world": {
-      "width": { "scale": 0.72 },
-      "height": { "scale": 0.72 },
+      "width": {
+        "scale": 0.75
+      },
+      "height": {
+        "scale": 0.75
+      },
       "format": "rgba16f"
     },
     "_glow": {
-      "width": { "scale": 0.375 },
-      "height": { "scale": 0.375 },
+      "width": {
+        "scale": 0.375
+      },
+      "height": {
+        "scale": 0.375
+      },
       "format": "rgba16f"
+    },
+    "_visible": {
+      "width": 64,
+      "height": 44,
+      "format": "rgba32f"
+    },
+    "_tiles": {
+      "width": 1536,
+      "height": 88,
+      "format": "rgba32f"
+    },
+    "_spans": {
+      "width": 108,
+      "height": 48,
+      "format": "rgba32f"
+    },
+    "_planes": {
+      "width": 1536,
+      "height": 2,
+      "format": "rgba32f"
+    },
+    "_bounds": {
+      "width": 1536,
+      "height": 2,
+      "format": "rgba32f"
+    },
+    "_branches": {
+      "width": 1536,
+      "height": 4,
+      "format": "rgba32f"
+    },
+    "_shadow": {
+      "width": 704,
+      "height": 304,
+      "format": "rgba16f"
+    },
+    "_casters": {
+      "width": 704,
+      "height": 3,
+      "format": "rgba32f"
+    },
+    "_roots": {
+      "width": 10,
+      "height": 16,
+      "format": "rgba32f"
+    },
+    "_patches": {
+      "width": 640,
+      "height": 1024,
+      "format": "rgba16f"
+    },
+    "_floor": {
+      "width": 640,
+      "height": 1024,
+      "format": "rgba16f"
+    },
+    "_buds": {
+      "width": 320,
+      "height": 288,
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
+      "name": "buds",
+      "program": "buds",
+      "inputs": {},
+      "outputs": {
+        "color": "_buds"
+      }
+    },
+    {
+      "name": "floor",
+      "program": "floor",
+      "inputs": {},
+      "outputs": {
+        "color": "_floor"
+      }
+    },
+    {
+      "name": "patches",
+      "program": "patches",
+      "inputs": {
+        "floorTex": "_floor"
+      },
+      "outputs": {
+        "color": "_patches"
+      }
+    },
+    {
+      "name": "roots",
+      "program": "roots",
+      "inputs": {
+        "floorTex": "_floor"
+      },
+      "outputs": {
+        "color": "_roots"
+      }
+    },
+    {
+      "name": "casters",
+      "program": "casters",
+      "inputs": {
+        "rootTex": "_roots"
+      },
+      "outputs": {
+        "color": "_casters"
+      }
+    },
+    {
+      "name": "shadow",
+      "program": "shadow",
+      "inputs": {
+        "rootTex": "_roots",
+        "casterTex": "_casters"
+      },
+      "outputs": {
+        "color": "_shadow"
+      }
+    },
+    {
+      "name": "branches",
+      "program": "branches",
+      "inputs": {
+        "rootTex": "_roots"
+      },
+      "outputs": {
+        "color": "_branches"
+      }
+    },
+    {
+      "name": "bounds",
+      "program": "bounds",
+      "inputs": {
+        "branchTex": "_branches"
+      },
+      "outputs": {
+        "color": "_bounds"
+      }
+    },
+    {
+      "name": "planes",
+      "program": "planes",
+      "inputs": {
+        "branchTex": "_branches"
+      },
+      "outputs": {
+        "color": "_planes"
+      }
+    },
+    {
+      "name": "spans",
+      "program": "spans",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_spans"
+      }
+    },
+    {
+      "name": "tiles",
+      "program": "tiles",
+      "inputs": {
+        "spanTex": "_spans",
+        "planeTex": "_planes"
+      },
+      "outputs": {
+        "color": "_tiles"
+      }
+    },
+    {
+      "name": "visible",
+      "program": "visible",
+      "inputs": {
+        "listTex": "_tiles"
+      },
+      "outputs": {
+        "color": "_visible"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
-      "outputs": { "color": "_world" }
+      "inputs": {
+        "rootTex": "_roots",
+        "laneTex": "_visible",
+        "branchTex": "_branches",
+        "listTex": "_tiles",
+        "floorTex": "_floor",
+        "patchTex": "_patches",
+        "sunTex": "_shadow",
+        "budTex": "_buds"
+      },
+      "outputs": {
+        "color": "_world"
+      }
     },
     {
       "name": "glow",
       "program": "glow",
-      "inputs": { "worldTex": "_world" },
-      "outputs": { "color": "_glow" }
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
     },
     {
       "name": "finish",
       "program": "finish",
-      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
-      "outputs": { "color": "outputTex" }
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
     }
   ]
 }
