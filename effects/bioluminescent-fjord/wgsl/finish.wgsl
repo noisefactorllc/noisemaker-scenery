@@ -16,10 +16,9 @@ struct Uniforms {
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var worldSampler: sampler;
-@group(0) @binding(2) var worldTex: texture_2d<f32>;
-@group(0) @binding(3) var glowSampler: sampler;
-@group(0) @binding(4) var glowTex: texture_2d<f32>;
+@group(0) @binding(1) var worldTex: texture_2d<f32>;
+@group(0) @binding(2) var glowSampler: sampler;
+@group(0) @binding(3) var glowTex: texture_2d<f32>;
 
 fn acesFilm(x: vec3f) -> vec3f {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
@@ -29,7 +28,13 @@ fn acesFilm(x: vec3f) -> vec3f {
 fn main(@location(0) uvIn: vec2f) -> @location(0) vec4f {
     let uv = vec2f(uvIn.x, 1.0 - uvIn.y);
     let px = 1.0 / max(uniforms.resolution * 0.5, vec2f(1.0));
-    var col = textureSample(worldTex, worldSampler, uv).rgb;
+    let size = vec2f(textureDimensions(worldTex, 0));
+    let q = clamp(uv*size-vec2f(0.5),vec2f(0.0),size-vec2f(1.001));
+    let a = vec2i(q);
+    let f = fract(q);
+    let lo = mix(textureLoad(worldTex,a,0).rgb,textureLoad(worldTex,a+vec2i(1,0),0).rgb,f.x);
+    let hi = mix(textureLoad(worldTex,a+vec2i(0,1),0).rgb,textureLoad(worldTex,a+vec2i(1),0).rgb,f.x);
+    var col = mix(lo,hi,f.y);
     let g0 = textureSample(glowTex, glowSampler, uv).rgb;
     let g1 = 0.25 * (
         textureSample(glowTex, glowSampler, clamp(uv + vec2f(px.x * 2.4, 0.0), vec2f(0.001), vec2f(0.999))).rgb +

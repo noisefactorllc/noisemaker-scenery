@@ -18,7 +18,13 @@ vec3 acesFilm(vec3 x) {
 void main() {
     vec2 uv = v_texCoord;
     vec2 px = 1.0 / max(resolution * 0.5, vec2(1.0));
-    vec3 col = texture(worldTex, uv).rgb;
+    vec2 size = vec2(textureSize(worldTex, 0));
+    vec2 q = clamp(uv*size-vec2(0.5),vec2(0.0),size-vec2(1.001));
+    ivec2 a = ivec2(q);
+    vec2 f = fract(q);
+    vec3 lo = mix(texelFetch(worldTex,a,0).rgb,texelFetch(worldTex,a+ivec2(1,0),0).rgb,f.x);
+    vec3 hi = mix(texelFetch(worldTex,a+ivec2(0,1),0).rgb,texelFetch(worldTex,a+ivec2(1),0).rgb,f.x);
+    vec3 col = mix(lo,hi,f.y);
     vec3 g0 = texture(glowTex, uv).rgb;
     vec3 g1 = 0.25 * (
         texture(glowTex, clamp(uv + vec2(px.x * 2.4, 0.0), vec2(0.001), vec2(0.999))).rgb +
