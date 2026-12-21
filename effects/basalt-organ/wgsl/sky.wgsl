@@ -45,9 +45,34 @@ fn fbm(q: vec2f) -> f32 {
 fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 fn sq(x: f32) -> f32 { return x * x; }
 
+// A rising bank of Atlantic stratocumulus is sampled along each ray.
+// Integrate the tinted light reaching successive layers of cloud.
+fn overcast(ray: vec3f, base: vec3f, t: f32) -> vec3f {
+    if (ray.y<0.014 || abs(ray.x)>0.76) { return base; }
+    var slope: vec2f = ray.xz/max(0.064,ray.y+0.108);
+    var drift: vec2f = vec2f(0.218*sin(t),0.112*cos(t));
+    var visibility: f32 = 1.0;
+    var sum: vec3f = vec3f(0.0);
+    for (var i: i32 = 0; i<7; i++) {
+        var h: f32 = f32(i)/6.0;
+        var p: vec2f = slope*(1.34+0.24*h)+drift;
+        var mass: f32 = fbm(p+vec2f(1.3,3.81));
+        var lobe: f32 = noise2(p*4.21+vec2f(3.2*h,0.0));
+        var rho: f32 = smoothstep(0.45,0.72,mass+0.23*lobe-0.79*sq(h-0.52));
+        var shade: f32 = noise2(p*2.6+vec2f(0.22,0.53));
+        var silver: f32 = sat(0.41+0.48*h+0.23*shade-0.37*rho);
+        var c: vec3f = mix(vec3f(0.197,0.167,0.142),vec3f(1.41,1.24,1.032),silver);
+        var alpha: f32 = 1.0-exp(-0.73*rho);
+        sum += c*alpha*visibility;
+        visibility *= 1.0-alpha;
+    }
+    return mix(base,sum+visibility*base,smoothstep(0.025,0.167,ray.y)*(1.0-smoothstep(0.64,0.76,abs(ray.x))));
+}
+
+// Cached golden sunlit Atlantic coastal sky, textured clouds & craggy distant sea stacks.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718 * fract(uniforms.time);
-    var uv: vec2f = pixel / vec2f(512.0, 256.0);
+    var uv: vec2f = pixel / vec2f(864.0, 384.0);
     var az: f32 = (uv.x - 0.5) * 2.4;
     var el: f32 = -0.10 + uv.y * 1.15;
 
@@ -74,21 +99,25 @@ fn draw(pixel: vec2f) -> vec4f {
     var silver: f32 = sat((1.0 - cloud) * 0.44 + exp(-4.2 * sunDist) * (0.38 + 0.62 * w2));
     col = mix(col, mix(cloudShadow, cloudEdge, silver * 0.84), cloud * 0.88 * smoothstep(-0.04, 0.22, ray.y));
 
+    // Luminous soft golden sun haze behind coastal clouds (preserving cloud texture).
     col += vec3f(1.10, 0.78, 0.38) * sunBoost * (0.34 * exp(-6.2 * sunDist) + 0.48 * exp(-22.0 * sunDist) * (0.50 + 0.50 * (1.0 - cloud)));
 
-    var crag: f32 = fbm(vec2f(slope.x * 58.0, 2.7)) * 0.022 + noise2(vec2f(slope.x * 135.0, 9.1)) * 0.008;
-    var sHead: f32 = (0.068 - abs(slope.x + 0.072) * 1.35 + crag * 1.15) - slope.y;
-    var sNeedle: f32 = (0.042 - abs(slope.x - 0.015) * 2.95 + crag * 0.72) - slope.y;
-    var sSpire: f32 = (0.026 - abs(slope.x - 0.062) * 3.40 + crag * 0.55) - slope.y;
+    col = overcast(ray,col,t);
+    // Craggy distant volcanic headland and sea stacks along the lower-left Atlantic horizon.
+    var crag: f32 = fbm(vec2f(slope.x * 58.0, 2.7)) * 0.022 + noise2(vec2f(slope.x * 315.0, 9.1)) * 0.017;
+    var sHead: f32 = (0.089 - abs(slope.x + 0.116) * 1.63 + crag * 1.15) - slope.y;
+    var sNeedle: f32 = (0.042 - abs(slope.x + 0.073) * 2.95 + crag * 0.72) - slope.y;
+    var sSpire: f32 = (0.026 - abs(slope.x + 0.034) * 3.40 + crag * 0.55) - slope.y;
     var stacks: f32 = max(sHead, max(sNeedle, sSpire));
     if (stacks > -0.002 && slope.y > -0.042) {
         var sMask: f32 = smoothstep(-0.0012, 0.0018, stacks) * smoothstep(-0.042, -0.012, slope.y);
         var rimLit: f32 = exp(-max(0.0, stacks) * 140.0);
-        var rockSil: vec3f = mix(vec3f(0.18, 0.16, 0.13), horizonGold * 0.62, 0.52 + 0.20 * uniforms.mist);
-        rockSil += vec3f(0.52, 0.36, 0.18) * sunBoost * rimLit;
+        var rockSil: vec3f = mix(vec3f(0.18, 0.16, 0.13), horizonGold * 0.62, 0.072 + 0.129 * uniforms.mist);
+        rockSil += vec3f(0.22, 0.15, 0.073) * sunBoost * rimLit;
         col = mix(col, rockSil, sMask);
     }
 
+    // Distant sunlit Atlantic surf horizon band below y = 0.
     if (ray.y < 0.002) {
         var surfMask: f32 = 1.0 - smoothstep(-0.012, 0.002, ray.y);
         var waveBand: f32 = fbm(vec2f(slope.x * 22.0, slope.y * 55.0 - 0.45 * sin(t)));

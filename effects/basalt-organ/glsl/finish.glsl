@@ -26,21 +26,20 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
 vec2 turn(vec2 p, float a) { return p * cos(a) + vec2(-p.y, p.x) * sin(a); }
 
 vec3 camera() {
     float t = 6.28318530718 * fract(time);
     float bob = 0.09 * swell * sin(2.0 * t + 0.5);
-    return vec3(1.05 * (travel - 0.5), 1.08 + 0.42 * (altitude - 0.5) + bob, 2.2 * (approach - 0.5));
+    return vec3(1.05 * (travel - 0.5), 1.56 + 0.36 * (altitude - 0.5) + bob, 2.2 * (approach - 0.5));
 }
 
 vec3 viewRay(vec2 uv) {
     float t = 6.28318530718 * fract(time);
     vec2 film = (uv - vec2(0.5)) * resolution / min(resolution.y, resolution.x * 1.24);
     film = turn(film, 0.018 * swell * cos(t + 0.3));
-    vec2 yz = turn(vec2(film.y, 1.04), -(0.075 - 0.03 * (altitude - 0.5)));
+    vec2 yz = turn(vec2(film.y, 0.827), -(0.084 - 0.03 * (altitude - 0.5)));
     vec2 xz = turn(vec2(film.x, yz.y), -0.09 * (travel - 0.5));
     return normalize(vec3(xz.x, yz.x, xz.y));
 }
@@ -74,7 +73,7 @@ vec3 sprayMotes(vec3 eye, vec3 ray, float depth, float t) {
         vec2 shift = vec2(id, hashCell(cell + vec2(7.0, 23.0)));
         vec2 delta = fract(flow) - vec2(0.5) - (shift - vec2(0.5)) * 0.64;
         delta += vec2(sin(t * 2.0 + id * 39.0), cos(t + id * 61.0)) * 0.075;
-        float blur = 0.0042 * abs(dist - (2.0 + 13.0 * focus));
+        float blur = 0.0023 * abs(dist - (2.0 + 13.0 * focus));
         float rad = (0.0022 + 0.0034 * id + 0.65 * blur + dist * 0.00085) / span;
         float r = dot(delta, delta) / sq(rad);
         float glint = sq(0.45 + 0.55 * sin(2.0 * t + id * 57.0));
@@ -83,7 +82,7 @@ vec3 sprayMotes(vec3 eye, vec3 ray, float depth, float t) {
         vec3 col = mix(vec3(0.38, 0.84, 0.80), vec3(2.85, 2.00, 0.92) * sunScale, archLit);
         light += col * (exp(-r) + 0.10 * exp(-0.18 * r)) * fade * glint / (1.0 + blur * 52.0);
     }
-    return light * motes * 1.15;
+    return light * motes * 0.79;
 }
 
 vec3 sampleGlow(vec2 uv) {
@@ -99,9 +98,15 @@ vec3 sampleGlow(vec2 uv) {
 }
 
 vec4 draw(vec2 uv) {
-    ivec2 dims = textureSize(worldTex, 0);
+    ivec2 dims = ivec2(textureSize(worldTex, 0));
     ivec2 pixel = clamp(ivec2(uv * vec2(dims)), ivec2(0), dims - ivec2(1));
-    vec4 scene = texelFetch(worldTex, pixel, 0);
+    vec2 q = clamp(uv*vec2(dims)-vec2(0.5),vec2(0.0),vec2(dims)-vec2(1.001));
+    ivec2 i = ivec2(q);
+    vec2 f = fract(q);
+    vec4 lo = mix(texelFetch(worldTex,i,0),texelFetch(worldTex,i+ivec2(1,0),0),f.x);
+    vec4 hi = mix(texelFetch(worldTex,i+ivec2(0,1),0),texelFetch(worldTex,i+ivec2(1),0),f.x);
+    vec4 scene = mix(lo,hi,f.y);
+    scene.a = texelFetch(worldTex,pixel,0).a;
     float t = 6.28318530718 * fract(time);
     vec3 radiance = scene.rgb + sampleGlow(uv) * 0.20;
     radiance += sprayMotes(camera(), viewRay(uv), scene.a, t);

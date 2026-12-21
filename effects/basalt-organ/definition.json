@@ -118,16 +118,16 @@
   },
   "textures": {
     "_sky": {
-      "width": 512,
-      "height": 256,
+      "width": 864,
+      "height": 384,
       "format": "rgba16f"
     },
     "_world": {
       "width": {
-        "scale": 1.0
+        "scale": 0.875
       },
       "height": {
-        "scale": 1.0
+        "scale": 0.875
       },
       "format": "rgba16f"
     },
@@ -138,6 +138,21 @@
       "height": {
         "scale": 0.25
       },
+      "format": "rgba16f"
+    },
+    "_erosion": {
+      "width": 512,
+      "height": 512,
+      "format": "rgba16f"
+    },
+    "_organs": {
+      "width": 56,
+      "height": 56,
+      "format": "rgba16f"
+    },
+    "_sea": {
+      "width": 640,
+      "height": 960,
       "format": "rgba16f"
     }
   },
@@ -151,10 +166,37 @@
       }
     },
     {
+      "name": "sea",
+      "program": "sea",
+      "inputs": {},
+      "outputs": {
+        "color": "_sea"
+      }
+    },
+    {
+      "name": "organs",
+      "program": "organs",
+      "inputs": {},
+      "outputs": {
+        "color": "_organs"
+      }
+    },
+    {
+      "name": "erosion",
+      "program": "erosion",
+      "inputs": {},
+      "outputs": {
+        "color": "_erosion"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
-        "skyTex": "_sky"
+        "skyTex": "_sky",
+        "chipTex": "_erosion",
+        "organTex": "_organs",
+        "seaTex": "_sea"
       },
       "outputs": {
         "color": "_world"

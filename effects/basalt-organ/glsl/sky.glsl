@@ -46,10 +46,34 @@ float fbm(vec2 q) {
 float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
 
+// A rising bank of Atlantic stratocumulus is sampled along each ray.
+// Integrate the tinted light reaching successive layers of cloud.
+vec3 overcast(vec3 ray, vec3 base, float t) {
+    if (ray.y<0.014 || abs(ray.x)>0.76) { return base; }
+    vec2 slope = ray.xz/max(0.064,ray.y+0.108);
+    vec2 drift = vec2(0.218*sin(t),0.112*cos(t));
+    float visibility = 1.0;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i<7; i++) {
+        float h = float(i)/6.0;
+        vec2 p = slope*(1.34+0.24*h)+drift;
+        float mass = fbm(p+vec2(1.3,3.81));
+        float lobe = noise2(p*4.21+vec2(3.2*h,0.0));
+        float rho = smoothstep(0.45,0.72,mass+0.23*lobe-0.79*sq(h-0.52));
+        float shade = noise2(p*2.6+vec2(0.22,0.53));
+        float silver = sat(0.41+0.48*h+0.23*shade-0.37*rho);
+        vec3 c = mix(vec3(0.197,0.167,0.142),vec3(1.41,1.24,1.032),silver);
+        float alpha = 1.0-exp(-0.73*rho);
+        sum += c*alpha*visibility;
+        visibility *= 1.0-alpha;
+    }
+    return mix(base,sum+visibility*base,smoothstep(0.025,0.167,ray.y)*(1.0-smoothstep(0.64,0.76,abs(ray.x))));
+}
+
 // Cached golden sunlit Atlantic coastal sky, textured clouds & craggy distant sea stacks.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718 * fract(time);
-    vec2 uv = pixel / vec2(512.0, 256.0);
+    vec2 uv = pixel / vec2(864.0, 384.0);
     float az = (uv.x - 0.5) * 2.4;
     float el = -0.10 + uv.y * 1.15;
 
@@ -79,17 +103,18 @@ vec4 draw(vec2 pixel) {
     // Luminous soft golden sun haze behind coastal clouds (preserving cloud texture).
     col += vec3(1.10, 0.78, 0.38) * sunBoost * (0.34 * exp(-6.2 * sunDist) + 0.48 * exp(-22.0 * sunDist) * (0.50 + 0.50 * (1.0 - cloud)));
 
+    col = overcast(ray,col,t);
     // Craggy distant volcanic headland and sea stacks along the lower-left Atlantic horizon.
-    float crag = fbm(vec2(slope.x * 58.0, 2.7)) * 0.022 + noise2(vec2(slope.x * 135.0, 9.1)) * 0.008;
-    float sHead = (0.068 - abs(slope.x + 0.072) * 1.35 + crag * 1.15) - slope.y;
-    float sNeedle = (0.042 - abs(slope.x - 0.015) * 2.95 + crag * 0.72) - slope.y;
-    float sSpire = (0.026 - abs(slope.x - 0.062) * 3.40 + crag * 0.55) - slope.y;
+    float crag = fbm(vec2(slope.x * 58.0, 2.7)) * 0.022 + noise2(vec2(slope.x * 315.0, 9.1)) * 0.017;
+    float sHead = (0.089 - abs(slope.x + 0.116) * 1.63 + crag * 1.15) - slope.y;
+    float sNeedle = (0.042 - abs(slope.x + 0.073) * 2.95 + crag * 0.72) - slope.y;
+    float sSpire = (0.026 - abs(slope.x + 0.034) * 3.40 + crag * 0.55) - slope.y;
     float stacks = max(sHead, max(sNeedle, sSpire));
     if (stacks > -0.002 && slope.y > -0.042) {
         float sMask = smoothstep(-0.0012, 0.0018, stacks) * smoothstep(-0.042, -0.012, slope.y);
         float rimLit = exp(-max(0.0, stacks) * 140.0);
-        vec3 rockSil = mix(vec3(0.18, 0.16, 0.13), horizonGold * 0.62, 0.52 + 0.20 * mist);
-        rockSil += vec3(0.52, 0.36, 0.18) * sunBoost * rimLit;
+        vec3 rockSil = mix(vec3(0.18, 0.16, 0.13), horizonGold * 0.62, 0.072 + 0.129 * mist);
+        rockSil += vec3(0.22, 0.15, 0.073) * sunBoost * rimLit;
         col = mix(col, rockSil, sMask);
     }
 
