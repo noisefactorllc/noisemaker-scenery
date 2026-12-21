@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 precision highp float;
-
+precision highp int;
 uniform vec2 resolution;
 uniform float time;
 uniform float travel;
@@ -14,40 +14,39 @@ uniform float minerals;
 uniform float turquoise;
 uniform float sunlight;
 uniform float warmth;
-
+uniform highp sampler2D basinTex;
+uniform highp sampler2D peaksTex;
+uniform highp sampler2D cornersTex;
+uniform highp sampler2D blockTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 const float PERIOD_Z = 24.0;
-const float TIER_SCALE = 3.10;
-
-float sat(float x) { return clamp(x, 0.0, 1.0); }
-float sq(float x) { return x * x; }
-float wrapMod(float x, float m) { return x - m * floor(x / m); }
-
+const float TIER_SCALE = 3.08;
+float wrapMod(float x, float m) { return x-m*floor(x/m); }
 float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+    uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
 float noise2(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-        u.y
-    );
+    f = f*f*(vec2(3.0)-2.0*f);
+    return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),f.x),
+               mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0)),f.x),f.y);
 }
 
+float sat(float x) { return clamp(x,0.0,1.0); }
+float sq(float x) { return x*x; }
+float bell(float x) { return exp(-x*x); }
 float noise2Z(vec2 p, float repY) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 u = f * f * (vec2(3.0) - 2.0 * f);
     float y0 = wrapMod(i.y, repY);
     float y1 = wrapMod(i.y + 1.0, repY);
     return mix(
@@ -74,324 +73,339 @@ float fbm3Z(vec2 p, float repY) {
 float fbm4(vec2 p) {
     float s = 0.0;
     float a = 0.5;
-    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+    vec2 q = p;
     for (int i = 0; i < 4; i++) {
-        s += a * noise2(p);
-        p = rot * p * 2.03 + vec2(13.7, 9.3);
+        s += a * noise2(q);
+        q = vec2(0.80 * q.x - 0.60 * q.y, 0.60 * q.x + 0.80 * q.y) * 2.03 + vec2(13.7, 9.3);
         a *= 0.5;
     }
     return s;
 }
 
-// Gentle cascading left-to-right travertine slope with wide shallow scalloped hot-spring shelves
-float macroSlope(vec2 xz, float zScroll) {
-    float pzLin = xz.y + zScroll;
-    float a = pzLin * (TAU / PERIOD_Z);
-    float leftCascade = 0.96 * (1.0 - smoothstep(-6.2, 2.8, xz.x));
-    float rightDrop = -0.26 * smoothstep(1.8, 7.2, xz.x);
-    float lobe1 = 0.24 * sin(a + xz.x * 0.38) + 0.16 * cos(2.0 * a - xz.x * 0.56);
-    float scallop = (fbm3Z(vec2(xz.x * 0.38, pzLin * 0.375), 9.0) - 0.5) * 0.68;
-    float microScallop = (noise2Z(vec2(xz.x * 1.35 + scallop * 1.4, pzLin * 1.25), 30.0) - 0.5) * 0.16;
-    return 0.65 + leftCascade + rightDrop + lobe1 + scallop + microScallop;
+
+
+vec3 camera() {
+    float t = TAU*fract(time);
+    float x = 0.62+(drift-0.5)*2.37+0.163*sin(t*2.0);
+    float y = 2.164+1.31*altitude+0.171*cos(3.0*t);
+    return vec3(x,y,fract(travel)*PERIOD_Z);
+}
+vec3 viewRay(vec2 uv) {
+    float t = TAU*fract(time);
+    vec2 f = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.34);
+    float pan = (drift-0.5)*0.26-0.021+0.019*sin(2.0*t);
+    float lift = -0.205+0.071*(altitude-0.5)+0.011*cos(t);
+    vec3 aim = normalize(vec3(pan,lift,1.0));
+    vec3 u = normalize(cross(vec3(0.0,1.0,0.0),aim));
+    return normalize(0.923*aim+u*f.x+cross(aim,u)*f.y);
 }
 
-// Evaluate shallow stepped travertine shelves: x = rock height, y = water height, z = raised calcified rim mask
-vec3 evalTerrace(vec2 xz, float zScroll) {
-    float pzLin = xz.y + zScroll;
-    float m = macroSlope(xz, zScroll);
-    float tiers = m * TIER_SCALE;
-    float tid = floor(tiers);
-    float f = fract(tiers);
-
-    float stepRise = smoothstep(0.0, 0.20, f);
-    float rimLip = exp(-sq((f - 0.22) * 14.0)) * 0.036 + exp(-sq((f - 0.96) * 16.0)) * 0.028;
-    float fineFlute = sin(xz.x * 18.0 + pzLin * (24.0 * TAU / PERIOD_Z) + m * 12.0) * 0.011 * (1.0 - smoothstep(0.02, 0.22, f));
-    float basinMask = smoothstep(0.22, 0.34, f) * (1.0 - smoothstep(0.88, 0.97, f));
-    float microCrust = (noise2Z(vec2(xz.x * 5.2, pzLin * 5.0), 120.0) - 0.5) * 0.018;
-
-    float waterH = (tid + 0.935) / TIER_SCALE;
-    float rockH = (tid + stepRise * 0.95) / TIER_SCALE + rimLip + fineFlute - basinMask * 0.145 + microCrust * (1.0 - basinMask * 0.94);
-
-    float poolZone = (1.0 - smoothstep(1.55, 1.95, waterH)) * smoothstep(-6.8, -2.5, xz.x) * (1.0 - smoothstep(6.8, 11.2, xz.x));
-    float effWaterH = mix(rockH - 0.04, waterH, poolZone * smoothstep(0.20, 0.32, f));
-    return vec3(rockH, effWaterH, sat(rimLip * 24.0));
+ivec2 vertex(ivec2 q) { return ivec2(clamp(q.x,0,959),q.y%1024); }
+vec2 terrainUV(vec2 p) {
+    float x = p.x-0.5*(min(p.x+5.625,0.0)+max(p.x-5.625,0.0));
+    x -= (0.5-1.0/11.0)*(min(p.x+9.0,0.0)+max(p.x-9.0,0.0));
+    return vec2(clamp(x*(1024.0/24.0)+480.0,0.0,958.998),wrapMod(p.y*(1024.0/24.0),1024.0));
+}
+vec4 field(vec2 p) {
+    vec2 q = terrainUV(p);
+    ivec2 b = ivec2(floor(q));
+    vec2 f = fract(q);
+    vec4 lo = mix(texelFetch(basinTex,b,0),texelFetch(basinTex,vertex(b+ivec2(1,0)),0),f.x);
+    vec4 hi = mix(texelFetch(basinTex,vertex(b+ivec2(0,1)),0),texelFetch(basinTex,vertex(b+ivec2(1)),0),f.x);
+    return mix(lo,hi,f.y);
 }
 
-// Golden dawn mountain valley sky with backlit pine ridges descending into a sunlit glacial notch
-vec3 evalGeyserSky(vec3 rd, vec3 sunDir, bool isRefl) {
-    float sunAmt = 0.55 + 0.65 * sat(sunlight);
-    float up = sat(rd.y);
-    float az = atan(rd.x, max(rd.z, 0.001));
-    float sunDot = sat(dot(rd, sunDir));
-
-    vec3 zenCol = vec3(0.20, 0.28, 0.44);
-    vec3 midCol = vec3(0.48, 0.42, 0.46);
-    vec3 horWarm = vec3(0.78, 0.60, 0.44) * sunAmt;
-    vec3 sky = mix(horWarm, midCol, smoothstep(0.0, 0.24, up));
-    sky = mix(sky, zenCol, smoothstep(0.18, 0.60, up));
-    sky += vec3(0.54, 0.42, 0.28) * pow(max(1e-4, sunDot), 7.0) * 0.20 * sunAmt;
-    sky += vec3(0.56, 0.46, 0.34) * pow(max(1e-4, sunDot), 28.0) * 0.12 * sunAmt;
-
-    // Soft pastel dawn high-altitude cloud streaks catching golden light
-    if (rd.y > 0.02) {
-        vec2 cUV = rd.xz / (rd.y + 0.18);
-        float c1 = fbm4(cUV * vec2(0.45, 0.75) + vec2(1.4, 0.6));
-        float c2 = fbm4(cUV * vec2(1.2, 1.6) + vec2(c1 * 1.1, -0.4));
-        float cloud = smoothstep(0.42, 0.78, c1 * 0.6 + c2 * 0.4) * smoothstep(0.02, 0.14, up);
-        vec3 clCol = mix(vec3(0.50, 0.46, 0.50), vec3(0.84, 0.68, 0.50) * sunAmt, sat(pow(max(1e-4, sunDot), 1.8) * 0.75 + 0.20));
-        sky = mix(sky, clCol, cloud * 0.42);
-    }
-
-    // Asymmetric forested mountain valley ridges with differing slopes & distant layered blue-peach pass
-    float passH = 0.105 + 0.055 * sin(az * 2.4 + 0.85) + 0.028 * fbm4(vec2(az * 7.5 + 2.1, 1.7));
-    if (rd.y < passH) {
-        float aaFar = 1.0 - smoothstep(passH - 0.0025, passH, rd.y);
-        vec3 farCol = mix(vec3(0.30, 0.32, 0.42), vec3(0.72, 0.56, 0.44) * sunAmt, sat(pow(max(1e-4, sunDot), 1.4) * 0.72 + 0.24));
-        sky = mix(sky, farCol, aaFar * 0.86);
-    }
-
-    // Asymmetric layered mountain shoulders breaking the V + irregular conifer treeline
-    float leftShoulder = 0.145 * exp(-sq((az + 0.62) * 1.85)) + 0.082 * exp(-sq((az + 0.22) * 3.8)) + max(0.0, -az - 0.38) * 0.08;
-    float rightShoulder = 0.185 * exp(-sq((az - 0.52) * 1.75)) + 0.072 * exp(-sq((az - 0.88) * 2.6)) + max(0.0, az - 0.18) * 0.12;
-    float ridgeWarp = fbm4(vec2(az * 12.0, 3.3)) * 0.028;
-    float hillTop = 0.042 + max(leftShoulder, rightShoulder) + ridgeWarp;
-    float aaW = isRefl ? 0.048 : 0.0032;
-
-    if (rd.y < hillTop + aaW) {
-        float aaHill = 1.0 - smoothstep(hillTop - aaW, hillTop + (isRefl ? aaW : 0.0), rd.y);
-        float tex = fbm4(vec2(az * 28.0, rd.y * 36.0));
-        vec3 pineDark = vec3(0.048, 0.068, 0.044);
-        vec3 pineWarm = vec3(0.18, 0.16, 0.095) * sunAmt;
-        vec3 hillCol = mix(pineDark, pineWarm, sat(tex * 0.75 + 0.20) * (0.35 + 0.65 * (1.0 - smoothstep(-0.6, 0.6, az))));
-        float valleyHaze = exp(-sq(max(0.0, rd.y) * 12.0)) * (0.52 + 0.48 * exp(-sq(az * 2.0)));
-        vec3 hazeCol = mix(vec3(0.42, 0.40, 0.42), vec3(0.80, 0.64, 0.48) * sunAmt, sat(pow(max(1e-4, sunDot), 1.3) * 0.68 + 0.30));
-        hillCol = mix(hillCol, hazeCol, sat(valleyHaze * 0.74));
-        sky = mix(sky, hillCol, aaHill * (isRefl ? 0.72 : 1.0));
-    }
-
-    // Near asymmetric conifer treeline silhouette on the left and far-right bench
-    if (!isRefl) {
-        float nearBench = 0.062 * exp(-sq((az + 0.62) * 3.0)) + 0.095 * exp(-sq((az - 0.64) * 2.5)) + 0.036 * exp(-sq((az - 0.22) * 4.6));
-        float jagA = noise2(vec2(az * 46.0 + 1.3, 4.1));
-        float jagB = noise2(vec2(az * 118.0 - 2.7, 9.7));
-        float jagC = noise2(vec2(az * 240.0 + jagA * 3.5, 13.2));
-        float nearTop = 0.010 + nearBench + (0.008 + 0.026 * jagA * (0.45 + 0.55 * jagB) + 0.008 * jagC) * smoothstep(0.012, 0.048, nearBench);
-        if (rd.y < nearTop && nearBench > 0.008) {
-            float aaNear = 1.0 - smoothstep(nearTop - 0.0025, nearTop, rd.y);
-            float foli = fbm4(vec2(az * 54.0, rd.y * 92.0));
-            float crownTip = smoothstep(nearTop - 0.028, nearTop, rd.y);
-            vec3 nearPine = mix(vec3(0.022, 0.038, 0.020), vec3(0.11, 0.125, 0.058) * sunAmt, sat(foli * 0.72 + crownTip * 0.35));
-            float lowMist = exp(-sq(max(0.0, rd.y) * 18.0));
-            nearPine = mix(nearPine, vec3(0.58, 0.49, 0.41) * sunAmt, sat(0.18 + 0.54 * lowMist));
-            sky = mix(sky, nearPine, aaNear * smoothstep(0.008, 0.024, nearBench));
-        }
-    }
-
-    return sky;
+float surfaceHeight(vec2 p) {
+    vec2 t = terrainUV(p);
+    vec4 h = texelFetch(cornersTex,ivec2(t),0);
+    vec2 f = fract(t);
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
 }
 
-// Trace scalloped travertine terrace and geothermal pool surface
-float traceTerrace(vec3 eye, vec3 ray, float maxDist, float zScroll) {
-    if (ray.y > 0.22) { return maxDist; }
-    float tm = 0.25;
-    float lastT = tm;
-    for (int i = 0; i < 68; i++) {
-        if (tm > maxDist) { break; }
-        vec3 p = eye + ray * tm;
-        if (p.y > 4.2 && ray.y > 0.0) { return maxDist; }
-        vec3 tf = evalTerrace(p.xz, zScroll);
-        float surfH = max(tf.x, tf.y);
-        if (p.y <= surfH) {
-            float lo = lastT;
-            float hi = tm;
-            for (int b = 0; b < 4; b++) {
-                float mid = 0.5 * (lo + hi);
-                vec3 pm = eye + ray * mid;
-                vec3 tmF = evalTerrace(pm.xz, zScroll);
-                if (pm.y <= max(tmF.x, tmF.y)) { hi = mid; } else { lo = mid; }
+// Use the upper envelope for air and the bare mineral floor for refracted rays.
+float trace(vec3 eye, vec3 rd, float start, float maxD, bool liquid) {
+    float d = start;
+    float dx = 1.0/max(abs(rd.x),0.000001);
+    float dz = 1.0/max(rd.z,0.000001);
+    float nearEdge = step(0.0,rd.x);
+    float invXZ = 1.0/max(0.1,max(abs(rd.x),rd.z));
+    float slope = min(0.0,rd.y)*invXZ;
+    for (int i = 0; i < 482; i++) {
+        vec3 p = eye+rd*d;
+        if (d > maxD || (rd.y >= 0.0 && p.y > 3.25) || abs(p.x) > 50.6) { break; }
+        vec2 texel = terrainUV(p.xz);
+        ivec2 cell = ivec2(texel*0.125);
+        float high = 0.0;
+        if (liquid) {
+            vec4 cap = texelFetch(peaksTex,cell,0);
+            float advance = 0.0;
+            if (p.y+1.125*slope > cap.w) { advance = 1.125; }
+            else if (p.y+0.375*slope > cap.z) { advance = 0.375; }
+            else if (p.y+0.1875*slope > cap.y) { advance = 0.1875; }
+            if (advance > 0.0) {
+                d += advance*invXZ;
+                continue;
             }
-            return hi;
+            high = cap.x;
+        } else { high = texelFetch(blockTex,cell,0).y; }
+        float ring = abs(float(cell.x)-59.5);
+        float mulX = 1.0+step(30.0,ring)+9.0*step(39.0,ring);
+        float mulZ = 1.0;
+        vec2 edgeF = fract(texel*0.125);
+        float skip = 0.1875*min(abs(nearEdge-edgeF.x)*dx*mulX,(1.0-edgeF.y)*dz*mulZ);
+        if (p.y+skip*min(0.0,rd.y) > high) {
+            d += skip+0.000013;
+            continue;
         }
-        lastT = tm;
-        tm += max(0.020, (p.y - surfH) * 0.38 + 0.020 * tm);
+        vec2 a = fract(texel);
+        float span = 0.0234375*min(abs(nearEdge-a.x)*dx*mulX,(1.0-a.y)*dz*mulZ);
+        vec2 v = vec2(rd.x/mulX,rd.z/mulZ)/0.0234375;
+        vec4 h = texelFetch(cornersTex,ivec2(texel),0);
+        if (!liquid) {
+            ivec2 vtx = ivec2(texel);
+            h = vec4(texelFetch(basinTex,vtx,0).x,texelFetch(basinTex,vertex(vtx+ivec2(1,0)),0).x,
+                     texelFetch(basinTex,vertex(vtx+ivec2(0,1)),0).x,texelFetch(basinTex,vertex(vtx+ivec2(1)),0).x);
+        }
+        float twist = h.w-h.z-h.y+h.x;
+        vec2 delta = vec2(h.y-h.x,h.z-h.x);
+        float c = p.y-h.x-dot(a,delta)-twist*a.x*a.y;
+        if (c <= 0.0) { return d; }
+        float b = rd.y-dot(v,delta)-twist*(v.x*a.y+v.y*a.x);
+        float discr = b*b+4.0*twist*v.x*v.y*c;
+        if (discr >= 0.0) {
+            float denom = sqrt(discr)-b;
+            if (denom*span >= 2.0*c) { return d+2.0*c/max(0.0000001,denom); }
+        }
+        d += span+0.000008;
     }
-    return maxDist;
+    return 160.0;
 }
 
-// Shade fluted ivory/ochre travertine ledges and luminous turquoise-teal geothermal pools
+
+
+vec3 dawn() { return normalize(vec3(-0.418,0.354,1.0)); }
+vec3 overcast(vec3 ray, float t) {
+    float glow = exp(-3.1*length(ray-dawn()));
+    float edge = exp(-6.71*abs(ray.y));
+    vec3 color = mix(vec3(0.097,0.169,0.326),vec3(0.57,0.407,0.279),edge);
+    color += vec3(1.86,0.937,0.387)*glow;
+    return color*(0.47+0.66*sunlight);
+}
+vec3 divide(vec3 ray, vec3 eye, float t) {
+    vec2 uv = ray.xy/max(0.15,ray.z);
+    float sunspot = bell(2.87*(uv.x+0.56));
+    vec3 sky = overcast(ray,t);
+    vec2 driftUV = vec2(0.16*sin(t),0.084*cos(t));
+    vec2 stratus = uv*vec2(4.51,19.3)+driftUV;
+    float cloud = fbm4(stratus+vec2(0.16*fbm4(stratus*2.4)));
+    sky *= 0.736+0.247*smoothstep(0.17,0.73,cloud);
+    if (uv.y > 0.46) { return sky; }
+    vec3 color = sky;
+    for (int i = 0; i < 6; i++) {
+        float k = float(i);
+        float x = uv.x+0.00074*eye.x*sq(k)+0.0014*k*sin(t);
+        float h = uv.y;
+        float valley = abs(x-0.117*sin(k*4.92));
+        float side = smoothstep(0.01,0.76,valley);
+        float shoulder = mix(0.134-0.036*k,0.153-0.021*k,side);
+        shoulder += (0.038+0.039*cos(1.1+k*3.31))*side;
+        float s = fbm4(vec2(3.71*x,7.1*k));
+        float edge = shoulder+0.187*(s-0.54)+0.024*cos(11.3*x+3.07*k);
+        if (h > edge+0.171) { continue; }
+        float haze = 0.003+0.612*exp(-0.87*k);
+        float rise = 1.0-smoothstep(-0.01,0.16,h-edge+0.131);
+        vec3 air = mix(vec3(0.31,0.279,0.253),vec3(0.639,0.398,0.226),sunspot);
+        float wood = fbm4(vec2(34.0*x+17.71*k,h*23.41));
+        float ravine = fbm4(vec2(x*12.11+0.93*k,11.21*h+1.8*s));
+        vec3 ground = mix(vec3(0.011,0.018,0.015),vec3(0.044,0.051,0.028),sq(sat(wood+0.52*ravine-0.17)));
+        ground *= (0.21+1.74*sq(sat(1.21*ravine)))*(0.71+0.69*noise2(vec2(731.9*x,224.0*h)));
+        vec3 mist = air*(haze+0.112*rise*(1.0-0.187*k));
+        if (h < edge) { color = ground+mist; }
+        if (k < 1.0 || h < edge-0.29) { continue; }
+        // Each row has an independent pitch and canopy. Branch tiers
+        // broaden downward, with irregular drooping edges in backlight.
+        for (int j = 0; j < 5; j++) {
+            float lane = float(j);
+            float tall = (0.0051+0.0031*sq(k))*(0.57+0.106*lane);
+            float pitch = tall*(0.239+0.018*lane);
+            float xx = x/pitch+34.7*k+3.21*lane+0.093*s+0.041*sin(119.1*x);
+            float id = floor(xx);
+            float seed = hash21(vec2(id,k*13.0+lane));
+            float grove = noise2(vec2(0.187*id+71.47*k,42.69*lane));
+            if (seed < 0.005+0.36*sq(1.0-grove)) { continue; }
+            float angle = hash21(vec2(id+18.0,k*31.0+lane));
+            float base = edge+(seed-0.51)*tall*0.52-lane*0.049-0.037*lane*hash21(vec2(floor(id/4.0),k+31.0));
+            float height = tall*(0.27+0.773*angle+0.52*grove);
+            float y = (h-base)/height;
+            if (y < 0.0 || y > 1.0) { continue; }
+            float r = (fract(xx)-0.5+(angle-0.5)*0.23+0.071*y*(0.5-seed))*pitch/height;
+            float level = y*(7.1+4.1*angle)+seed+abs(r)*3.74;
+            float bristle = noise2(vec2(93.1*r+37.1*id,46.1*y+seed));
+            float fringe = 0.29*(1.0-y)*(0.69+0.42*fract(level)+0.54*(bristle-0.29));
+            float width = max(0.007*sqrt(1.0-y),fringe*smoothstep(0.02,0.117,y));
+            if (abs(r) >= width) { continue; }
+            float limb = sat(0.46-3.51*r+0.26*y);
+            float needles = (0.18+0.74*bristle)*sq(limb)*(0.41+0.89*fract(level));
+            vec3 spruce = vec3(0.005,0.008,0.009)+vec3(0.086,0.073,0.021)*needles*(0.39+seed);
+            color = mix(color,spruce+mist*(1.0-0.069*lane),smoothstep(0.0,0.29,y));
+        }
+    }
+    float valleyFog = bell(7.4*(uv.y+0.041))*bell(1.73*uv.x);
+    float low = bell(16.4*(uv.y+0.072));
+    vec3 air = mix(vec3(0.237,0.227,0.224),vec3(0.611,0.423,0.28),sunspot);
+    return mix(color,air,(0.321*valleyFog+0.139*low)*(0.63+0.69*cloud));
+}
+
 vec3 shadeTerrace(vec3 p, vec3 eye, vec3 ray, float zScroll, float t, vec3 sunDir) {
     float pzLin = p.z + zScroll;
     float minAmt = sat(minerals);
     float turqAmt = sat(turquoise);
-    float sunAmt = 0.55 + 0.65 * sat(sunlight);
+    float sunAmt = 0.58 + 0.64 * sat(sunlight);
     float dist = length(p - eye);
-    float distAtten = exp(-dist * 0.042);
+    float distAtten = exp(-dist * 0.040);
 
-    vec3 tf = evalTerrace(p.xz, zScroll);
+    vec4 tf = field(p.xz);
     float rockH = tf.x;
     float waterH = tf.y;
     float rimMask = tf.z;
     bool isWater = waterH > rockH + 0.004;
 
-    float e = 0.042;
-    float rL = evalTerrace(p.xz - vec2(e, 0.0), zScroll).x;
-    float rR = evalTerrace(p.xz + vec2(e, 0.0), zScroll).x;
-    float rD = evalTerrace(p.xz - vec2(0.0, e), zScroll).x;
-    float rU = evalTerrace(p.xz + vec2(0.0, e), zScroll).x;
+    float e = 0.027;
+    float rL = surfaceHeight(p.xz - vec2(e, 0.0));
+    float rR = surfaceHeight(p.xz + vec2(e, 0.0));
+    float rD = surfaceHeight(p.xz - vec2(0.0, e));
+    float rU = surfaceHeight(p.xz + vec2(0.0, e));
     vec3 nRock = normalize(vec3(rL - rR, 2.0 * e, rD - rU));
 
     float mTex = fbm3Z(vec2(p.x * 1.4, pzLin * 1.25), 30.0);
     float fine = noise2Z(vec2(p.x * 7.5, pzLin * 7.0), 168.0);
-    float micro = noise2Z(vec2(p.x * 22.0 + mTex * 2.0, pzLin * 20.0), 480.0);
+    float micro = noise2Z(vec2(p.x * 24.0 + mTex * 2.0, pzLin * 20.0), 480.0);
     float streak = noise2Z(vec2(p.x * 18.0 + mTex * 2.6, pzLin * 6.0), 144.0);
-    float dripFlute = 0.5 + 0.5 * sin(p.x * 24.0 + pzLin * (24.0 * TAU / PERIOD_Z) + mTex * 8.0);
+    float ribs = noise2Z(p.xz*14.0+vec2(mTex+0.25*fine-0.34*p.y),336.0);
+    float dripFlute = 0.54*ribs+0.33*fine+0.23*micro;
 
-    // Calcified ivory-white travertine rim crust vs iron-oxide amber-rust thermophilic bacterial mats
-    vec3 ivoryDry = vec3(0.76, 0.72, 0.66);
-    vec3 creamWet = vec3(0.46, 0.40, 0.31);
-    vec3 ochreGold = vec3(0.58, 0.30, 0.075);
-    vec3 rustOrange = vec3(0.46, 0.13, 0.025);
-    vec3 darkSinter = vec3(0.14, 0.125, 0.11);
+    // Calcified chalky ivory travertine lips vs deep sienna/rust/ochre thermophile bacterial basins
+    vec3 ivoryDry = vec3(0.84, 0.80, 0.74);
+    vec3 creamWet = vec3(0.50, 0.43, 0.34);
+    vec3 ochreGold = vec3(0.68, 0.36, 0.085);
+    vec3 rustSienna = vec3(0.52, 0.145, 0.022);
+    vec3 darkSinter = vec3(0.16, 0.14, 0.12);
 
     float steepWall = 1.0 - smoothstep(0.42, 0.88, nRock.y);
-    float mineralBand = smoothstep(0.28, 0.70, mTex * 0.55 + streak * 0.45) * minAmt;
-    float rustPocket = smoothstep(0.44, 0.80, (1.0 - mTex) * 0.52 + fine * 0.48) * minAmt;
-    float wetDryBand = 0.5 + 0.5 * sin(p.y * 42.0 + mTex * 4.5);
-    float crustLip = sat(rimMask * (0.72 + 0.28 * micro) + smoothstep(0.58, 0.90, fine * 0.50 + micro * 0.50) * 0.44);
+    float mineralBand = smoothstep(0.26, 0.68, mTex * 0.55 + streak * 0.45) * minAmt;
+    float rustPocket = smoothstep(0.40, 0.78, (1.0 - mTex) * 0.52 + fine * 0.48) * minAmt;
+    float wetDryBand = 0.5 + 0.5 * sin(p.y * 41.0 + mTex * 4.5+1.16*micro);
+    float crustLip = sat(rimMask * (0.76 + 0.24 * micro) + smoothstep(0.58, 0.90, fine * 0.50 + micro * 0.50) * 0.40);
 
-    vec3 rockAlb = mix(creamWet, ivoryDry, sat(crustLip + (1.0 - steepWall) * wetDryBand * 0.32));
-    rockAlb = mix(rockAlb, ochreGold, sat((steepWall * 0.62 + mineralBand * 0.62) * minAmt));
-    rockAlb = mix(rockAlb, rustOrange, sat(rustPocket * (0.50 + 0.50 * (1.0 - rimMask)) * (0.65 + 0.35 * wetDryBand) * 0.90));
-    rockAlb *= (0.78 + 0.30 * mix(micro, dripFlute * 0.5 + wetDryBand * 0.5, steepWall));
-    rockAlb = mix(rockAlb, darkSinter, smoothstep(0.64, 0.94, 1.0 - fine * 0.5 - micro * 0.5) * 0.34);
+    vec3 rockAlb = mix(creamWet, ivoryDry, sat(crustLip + (1.0 - steepWall) * wetDryBand * 0.30));
+    rockAlb = mix(rockAlb, ochreGold, sat((steepWall * 0.64 + mineralBand * 0.62) * minAmt * (1.0 - rimMask * 0.45)));
+    rockAlb = mix(rockAlb, rustSienna, sat(rustPocket * (1.0 - rimMask * 0.72) * (0.62 + 0.38 * wetDryBand) * 0.95));
+    rockAlb *= (0.76 + 0.32 * mix(micro, dripFlute * 0.55 + wetDryBand * 0.45, steepWall));
+    rockAlb = mix(rockAlb, darkSinter, smoothstep(0.66, 0.94, 1.0 - fine * 0.5 - micro * 0.5) * 0.32);
 
+    float scale = noise2Z(vec2((p.x+p.y)*123.41,pzLin*143.0)+vec2(ribs+1.43*wetDryBand),3432.0);
+    float gravel = (scale-0.5)*(1.0-smoothstep(3.51,8.16,dist));
+    vec3 margin = vec3(0.117,0.079,0.048)*(0.42+0.98*micro+0.57*gravel);
     if (!isWater) {
+        float sinter = noise2Z(vec2(p.x*35.6+0.48*p.y,pzLin*32.0-0.53*p.y)+vec2(ribs+0.17*wetDryBand),768.0);
+        float fluting = mix(dripFlute,streak,0.29)+0.21*(sinter-0.43);
+        float calcium = smoothstep(0.04,0.66,fluting+0.29*(mTex-0.44));
+        float siderite = smoothstep(0.24,0.67,mTex)*smoothstep(0.23,0.51,wetDryBand);
+        vec3 curtain = mix(vec3(0.441,0.176,0.041),vec3(0.968,0.896,0.791),calcium);
+        curtain *= (0.39+0.67*fluting+0.22*siderite);
+        rockAlb = mix(rockAlb,curtain,steepWall*(1.0-smoothstep(-3.7,0.12,p.x)));
+        float veins = noise2Z(vec2(p.x*53.7+0.83*p.y,pzLin*(1498.0/PERIOD_Z)+1.23*p.y),1498.0);
+        float moss = sat(tf.w+0.14*smoothstep(-1.64,0.21,p.x));
+        rockAlb = mix(rockAlb, mix(vec3(0.117,0.047,0.021),vec3(0.439,0.163,0.027),mTex), sat((1.09-0.91*crustLip)*moss*minerals*1.24));
+        float sparkle = gravel;
+        float trough = (rL+rR+rU+rD-4.0*p.y)/e;
+        float ao = 1.0-0.43*smoothstep(0.018,0.96,trough);
+        rockAlb *= (0.37+0.72*veins+0.32*micro+0.69*sparkle+0.15*steepWall*sinter)*ao;
         vec3 n = normalize(nRock + vec3(
-            (streak - 0.5) * 0.34 + (dripFlute - 0.5) * 0.18 * steepWall,
-            (micro - 0.5) * 0.22 + (wetDryBand - 0.5) * 0.16,
-            (fine - 0.5) * 0.32 + (micro - 0.5) * 0.24
+            (streak - 0.5) * 0.28+0.31*sparkle + (ribs+0.49*sinter-0.74) * 1.11 * steepWall,
+            (micro - 0.5) * 0.24 + (wetDryBand - 0.5) * 0.16,
+            (fine - 0.5) * 0.22 + (micro - 0.5) * 0.24+0.21*(veins-0.5)
         ) * distAtten);
-        float ndl = sat(dot(n, sunDir));
+        float sunVis = 1.0;
+        float stepLen = 0.036;
+        for (int i = 0; i < 7; i++) {
+            vec3 s = p+stepLen*sunDir;
+            sunVis = min(sunVis,smoothstep(-0.046,0.22,(s.y+0.021-surfaceHeight(s.xz))/stepLen));
+            stepLen *= 2.26;
+        }
+        float ndl = sat(dot(n, sunDir))*sunVis;
+        float rimGlow = pow(1.0 - sat(dot(n, -ray)), 2.6) * rimMask * sunAmt;
         vec3 hVec = normalize(sunDir - ray);
-        float wetPatch = smoothstep(0.32, 0.72, wetDryBand * 0.6 + mTex * 0.4);
-        float wetSheen = pow(max(1e-4, sat(dot(n, hVec))), 44.0) * (0.10 + 0.42 * wetPatch) * sunAmt;
-        vec3 skyAmb = mix(vec3(0.14, 0.17, 0.24), vec3(0.32, 0.28, 0.26), sat(n.y * 0.5 + 0.5));
-        vec3 sunLit = vec3(1.42, 1.04, 0.60) * ndl * sunAmt;
-        return rockAlb * (skyAmb + sunLit) + vec3(1.10, 0.84, 0.52) * wetSheen;
+        float wetPatch = smoothstep(0.30, 0.70, wetDryBand * 0.6 + mTex * 0.4);
+        float wetSheen = sunVis*pow(max(1e-4, sat(dot(n, hVec))), 48.0) * (0.09 + 0.39 * wetPatch) * sunAmt;
+        vec3 skyAmb = mix(vec3(0.16, 0.19, 0.26), vec3(0.156,0.161,0.19), sat(n.y * 0.5 + 0.5));
+        skyAmb += vec3(0.032,0.027,0.016)*steepWall;
+        vec3 sunLit = vec3(1.06,0.687,0.314) * ndl * sunAmt;
+        float flow = noise2Z(vec2(p.x*2.34,pzLin*(89.0/PERIOD_Z)),89.0);
+        vec3 wetSky = vec3(0.087,0.119,0.172)*sq(sat(n.y))*(0.31+0.64*flow);
+        wetSky += vec3(1.05,0.41,0.123)*0.53*pow(sat(dot(reflect(ray,n),sunDir)),21.0);
+        wetSky *= smoothstep(0.39,0.74,flow)*(1.0-steepWall)*sat(0.74+0.41*micro);
+        vec3 mineral = wetSky+rockAlb*(skyAmb+sunLit)+vec3(1.25,0.94,0.58)*(0.49*wetSheen+rimGlow*0.032);
+        float meniscus = smoothstep(-0.006,0.004,waterH-rockH);
+        return mix(mineral,margin,meniscus);
     }
 
-    // Translucent wind-rippled turquoise geothermal hot-spring pools with sparkling golden sun glints
-    float wDepth = max(0.0, waterH - rockH);
+
+
+    // Translucent wind-rippled turquoise-jade geothermal pools over visible calcified ochre ledges
     float windWave = sin(p.x * 9.5 + pzLin * (8.0 * TAU / PERIOD_Z) - t * 2.0 + mTex * 2.4) * 0.42;
     float ripB = noise2Z(vec2(p.x * 7.5 + 0.28 * sin(t), pzLin * 7.0), 168.0) - 0.5;
-    float ripC = noise2Z(vec2(p.x * 19.0 - 0.22 * cos(t), pzLin * 18.0), 432.0) - 0.5;
+    float ripC = noise2Z(vec2(p.x * 20.0 - 0.22 * cos(t), pzLin * 18.0), 432.0) - 0.5;
     float ripFoot = exp(-dist * 0.095);
-    float ripScale = 0.018 + 0.078 * ripFoot;
-    vec3 wn = normalize(vec3((windWave * 0.34 + ripB * 0.65 + ripC * 0.45 * ripFoot) * ripScale, 1.0, (windWave * 0.36 - ripB * 0.62 + ripC * 0.48 * ripFoot) * ripScale));
+    float ripScale = 0.014 + 0.097 * ripFoot;
+    vec3 wn = normalize(vec3((windWave * 0.32 + ripB * 0.62 + ripC * 0.44 * ripFoot) * ripScale, 1.0, (windWave * 0.34 - ripB * 0.58 + ripC * 0.46 * ripFoot) * ripScale));
 
-    // Submerged mineral floor visible in shallow pool margins, transitioning into deep turquoise-emerald core
-    vec3 floorLit = mix(rockAlb, vec3(0.52, 0.30, 0.10), 0.45 * minAmt) * (0.45 + 0.55 * sunAmt);
-    vec3 shallowTeal = mix(vec3(0.10, 0.42, 0.44), vec3(0.16, 0.60, 0.58), turqAmt);
-    vec3 deepTurq = mix(vec3(0.035, 0.22, 0.30), vec3(0.055, 0.40, 0.46), turqAmt);
-    float depthAbsorb = 1.0 - exp(-wDepth * (13.0 + 10.0 * turqAmt));
-    vec3 waterBody = mix(floorLit, mix(shallowTeal, deepTurq, smoothstep(0.015, 0.08, wDepth)), sat(depthAbsorb));
-    waterBody += vec3(0.08, 0.14, 0.14) * smoothstep(0.35, 0.85, windWave * 0.5 + 0.5) * 0.25;
 
-    vec3 reflDir = reflect(ray, wn);
-    reflDir.y = max(0.012, reflDir.y);
-    vec3 reflSky = evalGeyserSky(normalize(reflDir), sunDir, true);
-    float fres = mix(0.12, 0.86, pow(max(1e-4, 1.0 - sat(dot(wn, -ray))), 3.1));
-    vec3 col = mix(waterBody, reflSky * 0.80, fres * 0.84);
-
-    vec3 hVec = normalize(sunDir - ray);
-    float glint = pow(max(1e-4, sat(dot(wn, hVec))), 68.0) * 0.34 * sunAmt;
-    col += vec3(0.95, 0.78, 0.52) * glint;
-    return col;
+    vec3 bent = refract(ray,wn,0.75);
+    float lengthWet = min(trace(p,bent,0.002,2.87,false),2.87);
+    vec3 floorP = p+bent*lengthWet;
+    float folds = fbm3Z(vec2(floorP.x*4.31,floorP.z*4.25),102.0);
+    float grit = noise2Z(floorP.xz*41.0,984.0);
+    float web = bell(22.3*(folds+0.41*ripB-0.49));
+    vec3 rust = mix(vec3(0.071,0.026,0.008),vec3(0.37,0.094,0.023),folds*minAmt);
+    vec3 ochre = mix(vec3(0.22,0.066,0.014),vec3(0.622,0.217,0.039),sq(folds));
+    vec3 silt = mix(mix(rust,rockAlb,0.21),ochre,0.49*tf.w);
+    vec3 floorLit = silt*(0.27+0.78*grit+0.33*web);
+    vec3 body = mix(vec3(0.006,0.061,0.079),vec3(0.021,0.238,0.291),turqAmt);
+    vec3 attenuation = exp(-lengthWet*vec3(3.71,1.52,1.34));
+    vec3 water = mix(body,floorLit,attenuation);
+    water *= (0.49+0.39*sunAmt+0.24*folds)*(1.0+0.39*gravel*tf.w);
+    vec3 reflectDir = reflect(ray,wn);
+    float fresnel = 0.027+0.87*pow(1.0-sat(dot(-ray,wn)),4.31);
+    vec3 reflected = overcast(reflectDir,t);
+    float slopeSky = reflectDir.x/max(0.24,reflectDir.z);
+    float valley = smoothstep(0.018,0.75,abs(slopeSky));
+    float divideY = 0.069+0.121*valley+0.073*(noise2(vec2(8.13*slopeSky,4.9))-0.53);
+    float forest = 1.0-smoothstep(divideY-0.057,divideY+0.031,reflectDir.y);
+    reflected *= mix(0.19,0.72,smoothstep(0.062,0.41,reflectDir.y));
+    reflected = mix(reflected,vec3(0.027,0.029,0.043)*(0.74+0.83*folds),0.82*forest);
+    float sparkle = pow(sat(dot(reflectDir,sunDir)),157.0);
+    vec3 pool = mix(water,reflected,fresnel)+vec3(0.77,0.521,0.273)*sparkle*sunAmt;
+    float meniscus = smoothstep(0.004,0.018,waterH-rockH);
+    pool += vec3(0.156,0.092,0.051)*tf.w*pow(sat(dot(reflectDir,sunDir)),32.0);
+    return mix(margin,pool,meniscus);
 }
 
-// Backlit rising geothermal steam plumes drifting above the hot-spring pools
-vec3 applySteamPlumes(vec3 eye, vec3 ray, vec3 col, float depth, float zScroll, float t, vec3 sunDir) {
-    float stAmt = sat(steam);
-    float sunAmt = 0.55 + 0.65 * sat(sunlight);
-    if (stAmt <= 0.02 || ray.z <= 0.12) { return col; }
-
-    vec3 steamAcc = vec3(0.0);
-    float trans = 1.0;
-    float sStep = 4.0;
-    float k0 = floor((eye.z + zScroll) / sStep);
-
-    for (int k = 0; k < 7; k++) {
-        float idx = k0 + float(k);
-        float sMod = wrapMod(idx, 6.0);
-        float sz = (idx + 0.5) * sStep - zScroll;
-        float st = (sz - eye.z) / ray.z;
-        if (st <= 2.4 || st >= depth || st > 32.0) { continue; }
-        vec3 sp = eye + ray * st;
-        if (sp.y < -0.2 || sp.y > 5.8) { continue; }
-
-        float h1 = hash21(vec2(sMod * 11.3, 5.7));
-        float h2 = hash21(vec2(sMod * 7.9, 19.1));
-        float ventX = mix(-2.8, 3.4, h1) + 0.55 * sin(sMod * 2.1);
-        float ventBaseY = max(0.2, evalTerrace(vec2(ventX, sz), zScroll).y);
-        float riseY = sp.y - ventBaseY;
-        if (riseY < -0.15 || riseY > 4.2) { continue; }
-
-        float uRise = sat(riseY / 3.4);
-        float driftX = (sp.x - ventX) - uRise * (0.55 + 0.38 * sin(t + sMod * 1.4));
-        float plumeW = 0.52 + uRise * 1.35;
-        float env = exp(-sq(driftX / plumeW)) * smoothstep(0.02, 0.35, riseY) * (1.0 - smoothstep(1.5, 3.3, riseY));
-
-        float wispA = fbm4(vec2(sp.x * 1.15 + 0.25 * sin(t + h2 * TAU), riseY * 1.15 - 0.35 * sin(t + sMod)));
-        float wispB = fbm4(vec2(sp.x * 2.4 - 0.22 * cos(t), riseY * 2.1 - 0.42 * cos(t + h1 * TAU) + wispA * 1.2));
-        float dens = env * smoothstep(0.30, 0.74, wispA * 0.52 + wispB * 0.48);
-        float rangeFade = smoothstep(2.4, 5.2, st) * (1.0 - smoothstep(22.0, 31.0, st));
-        float alpha = sat(dens * rangeFade * stAmt * 0.68);
-
-        if (alpha > 0.01) {
-            float backSun = pow(max(1e-4, sat(dot(ray, sunDir))), 1.8);
-            vec3 shadeSteam = vec3(0.36, 0.38, 0.44);
-            vec3 litSteam = vec3(0.96, 0.78, 0.56) * sunAmt;
-            vec3 pCol = mix(shadeSteam, litSteam, sat(backSun * 0.65 + wispB * 0.40 + (1.0 - uRise) * 0.18));
-            steamAcc += pCol * alpha * trans;
-            trans *= (1.0 - alpha);
-        }
+vec4 draw(vec2 uv) {
+    vec3 eye = camera();
+    vec3 ray = viewRay(uv);
+    float t = TAU*fract(time);
+    float d = trace(eye,ray,0.23,48.0,true);
+    vec3 col = vec3(0.0);
+    if (d < 48.0) {
+        vec3 p = eye+ray*d;
+        col = shadeTerrace(p,eye,ray,0.0,t,dawn());
+        col = mix(col,vec3(0.47,0.32,0.21),0.34*smoothstep(7.0,41.0,d));
+        if (d > 29.0) { col = mix(col,divide(ray,eye,t),smoothstep(29.0,47.51,d)); }
+    } else {
+        col = divide(ray,eye,t);
     }
-    return col * trans + steamAcc;
+    return vec4(max(vec3(0.0),col),d);
 }
 
-void main() {
-    vec2 res = max(resolution, vec2(1.0));
-    vec2 uv = (v_texCoord - vec2(0.5)) * res / min(res.y, res.x * 1.24);
-    float t = time * TAU;
-    float zScroll = fract(travel) * PERIOD_Z;
-
-    float swayX = (sat(drift) - 0.5) * 1.85 + 0.10 * sin(t);
-    float eyeX = 0.45 + swayX;
-    float smoothBase = macroSlope(vec2(eyeX, 0.0), zScroll);
-    float eyeY = smoothBase + 1.82 + (sat(altitude) - 0.5) * 0.95 + 0.025 * cos(2.0 * t);
-    vec3 eye = vec3(eyeX, eyeY, 0.0);
-    vec3 lookAt = vec3(eyeX * 0.22 + 0.55, eyeY - 0.92 + (sat(altitude) - 0.5) * 0.30, 11.5);
-    vec3 fwd = normalize(lookAt - eye);
-    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
-    vec3 up = cross(fwd, right);
-    vec3 ray = normalize(fwd * 0.80 + right * uv.x + up * uv.y);
-
-    vec3 sunDir = normalize(vec3(-0.56, 0.24, 0.79));
-
-    float maxDist = 48.0;
-    vec3 skyCol = evalGeyserSky(ray, sunDir, false);
-    vec3 col = skyCol;
-    float bestT = maxDist;
-
-    float hitT = traceTerrace(eye, ray, maxDist, zScroll);
-    if (hitT < maxDist - 0.1) {
-        bestT = hitT;
-        col = shadeTerrace(eye + ray * hitT, eye, ray, zScroll, t, sunDir);
-        float fog = 1.0 - exp(-max(0.0, hitT - 9.0) * 0.026);
-        float farFade = smoothstep(28.0, maxDist - 1.5, hitT);
-        col = mix(col, skyCol, sat(max(fog * 0.58, farFade)));
-    }
-
-    col = applySteamPlumes(eye, ray, col, bestT, zScroll, t, sunDir);
-    fragColor = vec4(max(col, vec3(0.0)), 1.0);
-}
+void main() { fragColor = draw(v_texCoord); }
