@@ -16,6 +16,8 @@ uniform float haze;
 uniform float motes;
 uniform float focus;
 uniform highp sampler2D worldTex;
+uniform highp sampler2D ledgeTex;
+uniform highp sampler2D tileTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -38,7 +40,7 @@ float fbm(vec2 q) {
     vec2 p = q;
     float a = 0.51;
     float v = 0.0;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 4; i++) {
         v += a*noise2(p);
         p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
         a *= 0.5;
@@ -52,6 +54,36 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
+float tau() { return 6.28318530718*fract(time); }
+float bell(float x) { return exp(-x*x); }
+vec3 camera() {
+    float t = tau();
+    float z = 3.931*approach-2.661;
+    return vec3(-1.691+0.601*(travel-0.5)-0.307*z+0.131*sin(2.0*t),1.871+0.741*altitude+0.056*sin(8.0*t),z);
+}
+vec3 viewRay(vec2 uv) {
+    float t = tau();
+    float tall = 1.0-smoothstep(0.67,1.49,resolution.x/resolution.y);
+    vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.241);
+    p = turn(p,0.019*sin(2.0*t)-0.016*cos(t));
+    vec2 yz = turn(vec2(p.y,1.029-0.347*tall),0.011+0.061*(0.5-altitude)+0.026*cos(t));
+    vec2 xz = turn(vec2(p.x,yz.y),0.202-0.098*(travel-0.5)-0.154*tall);
+    return normalize(vec3(xz.x,yz.x,xz.y));
+}
+
+
+vec3 keyLight() { return normalize(vec3(-1.131,0.417,1.0)); }
+float faceX(float z) { return 3.917-0.307*z; }
+float lip(float z) {
+    return -4.421+0.594*sin(0.841*z+0.33)+0.151*sin(1.78*z)+0.49*smoothstep(5.7,8.7,z);
+}
+float meander(float z) {
+    return -12.97-0.494*z+3.831*sin(z*0.251+0.781)+1.13*sin(0.413*z)+1.317*sin(0.586*z);
+}
+float bench(float z) {
+    return -3.01*smoothstep(14.71,18.41,z)-4.33*smoothstep(17.13,34.71,z)-3.69*smoothstep(34.71,41.19,z)-3.14*smoothstep(41.19,60.0,z);
+}
+
 vec3 expose(vec3 c) {
     vec3 light = max(c,vec3(0.0));
     float peak = max(light.r,max(light.g,light.b));
@@ -63,22 +95,6 @@ vec3 expose(vec3 c) {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
-float tau() { return 6.28318530718*fract(time); }
-float bell(float x) { return exp(-x*x); }
-vec3 camera() {
-    float t = tau();
-    float z = 4.17*approach-2.577;
-    return vec3(-1.297+0.571*(travel-0.5)-0.307*z+0.131*sin(2.0*t),1.701+0.671*altitude+0.056*sin(8.0*t),z);
-}
-vec3 viewRay(vec2 uv) {
-    float t = tau();
-    float tall = 1.0-smoothstep(0.67,1.49,resolution.x/resolution.y);
-    vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.241);
-    p = turn(p,0.019*sin(2.0*t)-0.016*cos(t));
-    vec2 yz = turn(vec2(p.y,0.949-0.316*tall),0.017+0.121*(0.5-altitude)+0.043*cos(t));
-    vec2 xz = turn(vec2(p.x,yz.y),0.131-0.134*(travel-0.5)-0.219*tall);
-    return normalize(vec3(xz.x,yz.x,xz.y));
-}
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
@@ -98,6 +114,7 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         float blur = 0.00089*abs(dist-6.0*focus-1.2);
         float rad = (0.0027+0.004*id+blur+dist*0.00074)/span;
         float r = dot(delta,delta)/sq(rad);
+        if (r>127.0) { continue; }
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
         light += vec3(1.783,0.591,0.071)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
@@ -105,8 +122,6 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     return light*motes;
 }
 
-float faceX(float z) { return 4.331-0.307*z; }
-vec3 keyLight() { return normalize(vec3(-0.761,0.441,0.681)); }
 
 vec4 kernel(float f) {
     float g = 1.0-f;
@@ -136,38 +151,44 @@ vec4 reconstruct(vec2 uv) {
     return vec4(clamp(v,lo,hi),z);
 }
 
-vec4 scree(vec3 eye, vec3 ray, vec4 background, float t) {
+
+vec4 scree(vec3 eye, vec3 ray, vec4 background, float t, vec2 uvTile) {
     if (ray.y > 0.036 || ray.x < -0.71 || ray.x > 0.83) { return background; }
     vec4 result = background;
     vec3 ground = eye+ray*background.a;
     float occlusion = 1.0;
     float visible = 1.0;
-    for (int i = 0; i < 15; i++) {
-        float id = float(i);
-        float seed = hashCell(vec2(id,13.0));
-        float rand = hashCell(vec2(id,27.0));
-        float z = 1.82+0.64*id+0.411*rand;
-        float h = clamp(floor((z-4.617)/0.483),0.0,6.0)*0.149;
-        float edge = -3.651-0.419*rand+0.361*seed;
-        float x = faceX(z)+edge-0.071;
-        float r = 0.131+0.279*seed;
-        if (i == 2 || i == 6) { r = 0.531; x -= 0.311; }
-        if (i == 0) { r = 0.59; }
-        vec3 center = vec3(x,h-0.211*r,z);
+    vec3 mask = texelFetch(tileTex,clamp(ivec2(uvTile*vec2(128.0,72.0)),ivec2(0),ivec2(127,71)),0).xyz;
+    uint stones = uint(mask.x);
+    uint geometry = uint(mask.z);
+    if (stones==0u && mask.y<0.5) { return background; }
+    for (int jRock = 0; jRock<23; jRock++) {
+        if (stones==0u) { break; }
+        uint low = stones&(0u-stones);
+        int i = int(floatBitsToUint(float(low))>>23u)-127;
+        stones = stones&(stones-1u);
+        vec4 place = texelFetch(ledgeTex,ivec2(i,0),0);
+        vec4 data = texelFetch(ledgeTex,ivec2(i,1),0);
+        float seed = data.x;
+        float rand = data.y;
+        float h = data.z;
+        float z = place.z;
+        float r = place.w;
+        vec3 center = place.xyz;
         vec3 rel = ground-center;
         vec3 radial = rel-dot(rel,keyLight())*keyLight();
         float shadeMask = smoothstep(-0.17,0.13,-dot(rel,keyLight()));
         float castShade = (1.0-smoothstep(0.513,1.36,dot(radial,radial)/(r*r)))*shadeMask;
+        castShade *= 1.0-smoothstep(6.31,14.44,dot(rel,rel)/(r*r));
         occlusion = min(occlusion,1.0-0.631*castShade);
+        if ((geometry&low)==0u) { continue; }
         float nearZ = center.z-eye.z;
-        if (nearZ < -r || nearZ > result.a*ray.z+1.7) { continue; }
-        vec3 delta = eye+ray*nearZ/max(0.04,ray.z)-center;
-        if (abs(delta.x) > 2.86*r || abs(delta.y) > 0.97+1.69*r) { continue; }
+        if (nearZ < -1.31*r || nearZ > result.a*ray.z+1.31*r) { continue; }
         vec3 origin = eye-center;
-        float a = (rand-0.5)*1.71;
+        float a = (rand-0.5)*0.79;
         vec3 q = vec3(turn(origin.xy,a),origin.z);
         vec3 v = vec3(turn(ray.xy,a),ray.z);
-        vec3 width = vec3(0.911,0.491+0.371*rand,1.231)*r;
+        vec3 width = vec3(1.231,0.549+0.351*rand,1.31)*r;
         // Chamfered blocks, split at a second oblique fracture plane.
         vec3 inv = sign(v)/max(abs(v),vec3(0.000001));
         vec3 b = -q*inv;
@@ -181,23 +202,52 @@ vec4 scree(vec3 eye, vec3 ray, vec4 background, float t) {
             if (lo == f.x) { norm = vec3(-sign(v.x),0.0,0.0); }
             else if (lo == f.y) { norm = vec3(0.0,-sign(v.y),0.0); }
             for (int j = 0; j < 4; j++) {
-                float l = 1.571*float(j)+seed;
-                vec3 axis = normalize(vec3(cos(l),0.911,sin(l)));
+                float l = 1.571*float(j)+seed+0.417*rand;
+                vec3 axis = normalize(vec3(cos(l),0.811+rand*0.671,sin(l)));
                 float den = dot(axis,v);
-                float cut = (r*(0.67+0.211*rand)-dot(axis,q))/(den+0.000001);
+                float cut = (r*(0.541+0.257*rand)-dot(axis,q))/max(abs(den),0.0000001)*sign(den);
                 if (den < 0.0 && cut > lo) { lo = cut; norm = axis; }
                 if (den > 0.0) { hi = min(hi,cut); }
             }
+            // Round the broken lower corners with an ellipsoid inscribed in
+            // the slab bounds. Keep the split planes on the exposed crown.
+            vec3 axes = vec3(0.913+0.081*rand,1.093,0.893+0.103*seed)*width;
+            vec3 w = q/axes;
+            vec3 dir = v/axes;
+            float av = dot(dir,dir);
+            float peak = -dot(w,dir)/av;
+            vec3 closest = w+peak*dir;
+            float chord = (1.0-dot(closest,closest))/av;
+            if (chord<0.0) { continue; }
+            float reach = sqrt(chord);
+            hi = min(hi,peak+reach);
+            lo = max(lo,peak-reach);
+            if (hi<lo || lo>result.a) { continue; }
+            vec3 pos = q+v*lo;
+            vec3 bevel = normalize(pos/(axes*axes));
+            float blend = smoothstep(0.709,0.999,dot(pos/axes,pos/axes));
+            norm = normalize(mix(norm,bevel,blend));
             if (hi >= lo && lo < result.a) {
                 vec3 p = eye+ray*lo;
-                vec2 uv = vec2(p.x+0.711*p.z,p.y+0.271*p.z);
-                float k = fbm(uv*vec2(7.61,24.71));
-                float du = noise2(uv*171.711);
-                vec3 n = normalize(vec3(turn(norm.xy,-a),norm.z)+vec3(k-0.5,du-0.5,0.0)*0.611);
+                vec3 normal = vec3(turn(norm.xy,-a),norm.z);
+                vec2 uv = vec2(p.x+0.71*p.z,p.y+0.41*p.z-0.23*p.x);
+                float chip = fbm(uv*vec2(3.631,5.791));
+                float k = 0.46*chip+0.54*fbm(uv*vec2(12.91,16.13)+vec2(1.91*chip));
+                float du = noise2(uv*84.71);
+                k = 0.77*k+0.23*noise2(vec2(p.z+0.57*p.x,p.y+0.131*chip)*vec2(13.0,43.0));
+                float strataY = p.y+0.11*p.x+0.039*chip+0.011*du;
+                float bands = noise2(vec2(3.71*p.z,51.07*strataY));
+                float facets = noise2(139.71*uv+vec2(0.037*strataY));
+                k += 0.227*(bands-0.5)+0.19*(facets-0.5);
+                float crack = 1.0-smoothstep(0.013,0.063,abs(chip-0.391));
+                vec3 n = normalize(normal+vec3(k-0.5,du-0.5,chip-0.43)*0.69);
+                n = normalize(n+vec3(0.13,0.26,-0.076)*crack);
                 float ao = smoothstep(-0.217,0.21,p.y-h);
-                float lit = sat(dot(n,keyLight()));
-                vec3 albedo = mix(vec3(0.091,0.021,0.013),vec3(0.83,0.451,0.291),smoothstep(0.161,0.87,k+0.231*(du-0.5)));
-                vec3 col = albedo*(vec3(0.461,0.253,0.241)+vec3(2.16,1.13,0.611)*lit*sunlight)*(0.62+0.38*ao);
+                float lit = sat(dot(n,keyLight())+0.11);
+                vec3 albedo = mix(vec3(0.091,0.021,0.013),vec3(0.83,0.451,0.291),smoothstep(0.19,0.816,k+0.219*(du-0.5)));
+                vec3 col = albedo*(vec3(0.719,0.461,0.527)+vec3(2.16,1.13,0.611)*lit*sunlight)*(0.62+0.38*ao);
+                col *= (1.0-0.39*crack)*(0.697+0.23*du+0.221*facets+0.169*bands);
+                col += vec3(0.34,0.191,0.109)*pow(sat(1.0+dot(n,ray)),4.0);
                 result = vec4(col,lo);
                 visible = 0.0;
             }
@@ -205,25 +255,25 @@ vec4 scree(vec3 eye, vec3 ray, vec4 background, float t) {
     }
     vec3 solid = result.rgb-visible*(1.0-occlusion)*background.rgb;
     // Back to front, after all opaque intersections are known.
+    uint turf = uint(mask.y);
     for (int i = 14; i >= 0; i--) {
+        if ((turf & (1u << uint(i)))==0u) { continue; }
         float id = float(i);
-        float seed = hashCell(vec2(id,13.0));
-        float rand = hashCell(vec2(id,27.0));
-        float z = 1.82+0.64*id+0.411*rand;
-        float h = clamp(floor((z-4.617)/0.483),0.0,6.0)*0.149;
-        float edge = -3.651-0.419*rand+0.361*seed;
-        float x = faceX(z)+edge-0.071;
-        float r = 0.131+0.279*seed;
-        if (i == 2 || i == 6) { r = 0.531; x -= 0.311; }
-        if (i == 0) { r = 0.59; }
-        vec3 center = vec3(x,h-0.211*r,z);
+        vec4 place = texelFetch(ledgeTex,ivec2(i,0),0);
+        vec4 data = texelFetch(ledgeTex,ivec2(i,1),0);
+        float seed = data.x;
+        float rand = data.y;
+        float h = data.z;
+        float z = place.z;
+        float r = place.w;
+        vec3 center = place.xyz;
         float nearZ = center.z-eye.z;
         if (nearZ <= 0.0 || nearZ >= result.a*ray.z) { continue; }
         vec3 delta = eye+ray*nearZ/max(0.04,ray.z)-center;
         if (abs(delta.x) > 0.931+0.711*r || abs(delta.y) > 0.97+1.69*r) { continue; }
         float stalk = nearZ/max(0.04,ray.z);
         if (stalk > 0.071 && stalk < result.a && delta.y > 0.051 && delta.y < 0.881) {
-            vec2 root = delta.xy-vec2(0.719*r+0.161,0.051);
+            vec2 root = delta.xy-vec2(0.651*r+0.071,0.051);
             float s = root.x/max(0.091,root.y)-0.171*root.y*sin(t*2.0+id);
             float stem = floor(14.0*s);
             float lengthY = (0.191+0.291*hashCell(vec2(stem,id)))*bell(0.981*s);
@@ -237,16 +287,27 @@ vec4 scree(vec3 eye, vec3 ray, vec4 background, float t) {
 }
 // Swifts bank on different thermals. Project each pair of tapered,
 // articulated wings through the same ray as the terrain.
-vec3 flock(vec3 eye, vec3 ray, vec4 scene, float t) {
+vec4 swift(float k, float t) {
+    float id = hashCell(vec2(k,34.0));
+    float phase = t+1.93*id+0.097*k;
+    float z = 26.13+6.11*sin(phase)+9.031*id;
+    vec3 pos = vec3(-13.17+4.73*cos(phase)+2.631*cos(3.61*k),9.51+2.31*sin(2.0*phase+1.21*k)+1.71*cos(0.71*k),z);
+    return vec4(pos,id);
+}
+vec3 flock(vec3 eye, vec3 ray, vec4 scene, float t, uint lanes) {
     if (ray.y < -0.061 || ray.x > 0.043 || scene.a < 14.0) { return scene.rgb; }
     float m = 0.0;
-    for (int i = 0; i < 23; i++) {
-        float k = float(i);
-        float id = hashCell(vec2(k,34.0));
+    uint birds = lanes;
+    for (int j = 0; j<23; j++) {
+        if (birds==0u) { break; }
+        uint bit = birds&(0u-birds);
+        float k = float(int(floatBitsToUint(float(bit))>>23u)-127);
+        birds = birds&(birds-1u);
+        vec4 bird = swift(k,t);
+        float id = bird.w;
         float phase = t+1.93*id+0.097*k;
-        float z = 26.13+6.11*sin(phase)+9.031*id;
-        vec3 pos = vec3(-13.17+4.73*cos(phase)+2.631*cos(3.61*k),9.51+2.31*sin(2.0*phase+1.21*k)+1.71*cos(0.71*k),z);
-        float d = (z-eye.z)/max(ray.z,0.05);
+        vec3 pos = bird.xyz;
+        float d = (pos.z-eye.z)/max(ray.z,0.05);
         if (d > scene.a) { continue; }
         vec2 q = (eye+ray*d-pos).xy;
         if (dot(q,q) > 0.751) { continue; }
@@ -266,8 +327,10 @@ vec4 draw(vec2 uv) {
     vec3 eye = camera();
     vec3 ray = viewRay(uv);
     float t = tau();
-    vec4 layer = scree(eye,ray,field,t);
-    vec3 c = flock(eye,ray,layer,t);
+    vec4 layer = scree(eye,ray,field,t,uv);
+    ivec2 tile = clamp(ivec2(uv*vec2(128.0,72.0)),ivec2(0),ivec2(127,71));
+    uint birds = uint(texelFetch(tileTex,tile,0).w);
+    vec3 c = flock(eye,ray,layer,t,birds);
     vec3 radiance = c+scatter(eye,ray,layer.a,t);
     float grain = (hashCell(floor(uv*resolution))-0.5)*0.016;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);

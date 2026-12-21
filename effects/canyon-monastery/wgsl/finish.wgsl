@@ -16,6 +16,8 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var worldTex: texture_2d<f32>;
+@group(0) @binding(2) var ledgeTex: texture_2d<f32>;
+@group(0) @binding(3) var tileTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -36,7 +38,7 @@ fn fbm(q: vec2f) -> f32 {
     var p: vec2f = q;
     var a: f32 = 0.51;
     var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
+    for (var i: i32 = 0; i < 4; i++) {
         v += a*noise2(p);
         p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
         a *= 0.5;
@@ -50,6 +52,36 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
+fn tau() -> f32 { return 6.28318530718*fract(uniforms.time); }
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn camera() -> vec3f {
+    var t: f32 = tau();
+    var z: f32 = 3.931*uniforms.approach-2.661;
+    return vec3f(-1.691+0.601*(uniforms.travel-0.5)-0.307*z+0.131*sin(2.0*t),1.871+0.741*uniforms.altitude+0.056*sin(8.0*t),z);
+}
+fn viewRay(uv: vec2f) -> vec3f {
+    var t: f32 = tau();
+    var tall: f32 = 1.0-smoothstep(0.67,1.49,uniforms.resolution.x/uniforms.resolution.y);
+    var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.241);
+    p = turn(p,0.019*sin(2.0*t)-0.016*cos(t));
+    var yz: vec2f = turn(vec2f(p.y,1.029-0.347*tall),0.011+0.061*(0.5-uniforms.altitude)+0.026*cos(t));
+    var xz: vec2f = turn(vec2f(p.x,yz.y),0.202-0.098*(uniforms.travel-0.5)-0.154*tall);
+    return normalize(vec3f(xz.x,yz.x,xz.y));
+}
+
+
+fn keyLight() -> vec3f { return normalize(vec3f(-1.131,0.417,1.0)); }
+fn faceX(z: f32) -> f32 { return 3.917-0.307*z; }
+fn lip(z: f32) -> f32 {
+    return -4.421+0.594*sin(0.841*z+0.33)+0.151*sin(1.78*z)+0.49*smoothstep(5.7,8.7,z);
+}
+fn meander(z: f32) -> f32 {
+    return -12.97-0.494*z+3.831*sin(z*0.251+0.781)+1.13*sin(0.413*z)+1.317*sin(0.586*z);
+}
+fn bench(z: f32) -> f32 {
+    return -3.01*smoothstep(14.71,18.41,z)-4.33*smoothstep(17.13,34.71,z)-3.69*smoothstep(34.71,41.19,z)-3.14*smoothstep(41.19,60.0,z);
+}
+
 fn expose(c: vec3f) -> vec3f {
     var light: vec3f = max(c,vec3f(0.0));
     var peak: f32 = max(light.r,max(light.g,light.b));
@@ -61,22 +93,6 @@ fn expose(c: vec3f) -> vec3f {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
-fn tau() -> f32 { return 6.28318530718*fract(uniforms.time); }
-fn bell(x: f32) -> f32 { return exp(-x*x); }
-fn camera() -> vec3f {
-    var t: f32 = tau();
-    var z: f32 = 4.17*uniforms.approach-2.577;
-    return vec3f(-1.297+0.571*(uniforms.travel-0.5)-0.307*z+0.131*sin(2.0*t),1.701+0.671*uniforms.altitude+0.056*sin(8.0*t),z);
-}
-fn viewRay(uv: vec2f) -> vec3f {
-    var t: f32 = tau();
-    var tall: f32 = 1.0-smoothstep(0.67,1.49,uniforms.resolution.x/uniforms.resolution.y);
-    var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.241);
-    p = turn(p,0.019*sin(2.0*t)-0.016*cos(t));
-    var yz: vec2f = turn(vec2f(p.y,0.949-0.316*tall),0.017+0.121*(0.5-uniforms.altitude)+0.043*cos(t));
-    var xz: vec2f = turn(vec2f(p.x,yz.y),0.131-0.134*(uniforms.travel-0.5)-0.219*tall);
-    return normalize(vec3f(xz.x,yz.x,xz.y));
-}
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
@@ -96,6 +112,7 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var blur: f32 = 0.00089*abs(dist-6.0*uniforms.focus-1.2);
         var rad: f32 = (0.0027+0.004*id+blur+dist*0.00074)/span;
         var r: f32 = dot(delta,delta)/sq(rad);
+        if (r>127.0) { continue; }
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
         light += vec3f(1.783,0.591,0.071)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
@@ -103,8 +120,6 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     return light*uniforms.motes;
 }
 
-fn faceX(z: f32) -> f32 { return 4.331-0.307*z; }
-fn keyLight() -> vec3f { return normalize(vec3f(-0.761,0.441,0.681)); }
 
 fn kernel(f: f32) -> vec4f {
     var g: f32 = 1.0-f;
@@ -134,38 +149,44 @@ fn reconstruct(uv: vec2f) -> vec4f {
     return vec4f(clamp(v,lo,hi),z);
 }
 
-fn scree(eye: vec3f, ray: vec3f, background: vec4f, t: f32) -> vec4f {
+
+fn scree(eye: vec3f, ray: vec3f, background: vec4f, t: f32, uvTile: vec2f) -> vec4f {
     if (ray.y > 0.036 || ray.x < -0.71 || ray.x > 0.83) { return background; }
     var result: vec4f = background;
     var ground: vec3f = eye+ray*background.a;
     var occlusion: f32 = 1.0;
     var visible: f32 = 1.0;
-    for (var i: i32 = 0; i < 15; i++) {
-        var id: f32 = f32(i);
-        var seed: f32 = hashCell(vec2f(id,13.0));
-        var rand: f32 = hashCell(vec2f(id,27.0));
-        var z: f32 = 1.82+0.64*id+0.411*rand;
-        var h: f32 = clamp(floor((z-4.617)/0.483),0.0,6.0)*0.149;
-        var edge: f32 = -3.651-0.419*rand+0.361*seed;
-        var x: f32 = faceX(z)+edge-0.071;
-        var r: f32 = 0.131+0.279*seed;
-        if (i == 2 || i == 6) { r = 0.531; x -= 0.311; }
-        if (i == 0) { r = 0.59; }
-        var center: vec3f = vec3f(x,h-0.211*r,z);
+    var mask: vec3f = textureLoad(tileTex,clamp(vec2i(uvTile*vec2f(128.0,72.0)),vec2i(0),vec2i(127,71)),0).xyz;
+    var stones: u32 = u32(mask.x);
+    var geometry: u32 = u32(mask.z);
+    if (stones==0u && mask.y<0.5) { return background; }
+    for (var jRock: i32 = 0; jRock<23; jRock++) {
+        if (stones==0u) { break; }
+        var low: u32 = stones&(0u-stones);
+        var i: i32 = i32(bitcast<u32>(f32(low))>>23u)-127;
+        stones = stones&(stones-1u);
+        var place: vec4f = textureLoad(ledgeTex,vec2i(i,0),0);
+        var data: vec4f = textureLoad(ledgeTex,vec2i(i,1),0);
+        var seed: f32 = data.x;
+        var rand: f32 = data.y;
+        var h: f32 = data.z;
+        var z: f32 = place.z;
+        var r: f32 = place.w;
+        var center: vec3f = place.xyz;
         var rel: vec3f = ground-center;
         var radial: vec3f = rel-dot(rel,keyLight())*keyLight();
         var shadeMask: f32 = smoothstep(-0.17,0.13,-dot(rel,keyLight()));
         var castShade: f32 = (1.0-smoothstep(0.513,1.36,dot(radial,radial)/(r*r)))*shadeMask;
+        castShade *= 1.0-smoothstep(6.31,14.44,dot(rel,rel)/(r*r));
         occlusion = min(occlusion,1.0-0.631*castShade);
+        if ((geometry&low)==0u) { continue; }
         var nearZ: f32 = center.z-eye.z;
-        if (nearZ < -r || nearZ > result.a*ray.z+1.7) { continue; }
-        var delta: vec3f = eye+ray*nearZ/max(0.04,ray.z)-center;
-        if (abs(delta.x) > 2.86*r || abs(delta.y) > 0.97+1.69*r) { continue; }
+        if (nearZ < -1.31*r || nearZ > result.a*ray.z+1.31*r) { continue; }
         var origin: vec3f = eye-center;
-        var a: f32 = (rand-0.5)*1.71;
+        var a: f32 = (rand-0.5)*0.79;
         var q: vec3f = vec3f(turn(origin.xy,a),origin.z);
         var v: vec3f = vec3f(turn(ray.xy,a),ray.z);
-        var width: vec3f = vec3f(0.911,0.491+0.371*rand,1.231)*r;
+        var width: vec3f = vec3f(1.231,0.549+0.351*rand,1.31)*r;
         // Chamfered blocks, split at a second oblique fracture plane.
         var inv: vec3f = sign(v)/max(abs(v),vec3f(0.000001));
         var b: vec3f = -q*inv;
@@ -179,23 +200,52 @@ fn scree(eye: vec3f, ray: vec3f, background: vec4f, t: f32) -> vec4f {
             if (lo == f.x) { norm = vec3f(-sign(v.x),0.0,0.0); }
             else if (lo == f.y) { norm = vec3f(0.0,-sign(v.y),0.0); }
             for (var j: i32 = 0; j < 4; j++) {
-                var l: f32 = 1.571*f32(j)+seed;
-                var axis: vec3f = normalize(vec3f(cos(l),0.911,sin(l)));
+                var l: f32 = 1.571*f32(j)+seed+0.417*rand;
+                var axis: vec3f = normalize(vec3f(cos(l),0.811+rand*0.671,sin(l)));
                 var den: f32 = dot(axis,v);
-                var cut: f32 = (r*(0.67+0.211*rand)-dot(axis,q))/(den+0.000001);
+                var cut: f32 = (r*(0.541+0.257*rand)-dot(axis,q))/max(abs(den),0.0000001)*sign(den);
                 if (den < 0.0 && cut > lo) { lo = cut; norm = axis; }
                 if (den > 0.0) { hi = min(hi,cut); }
             }
+            // Round the broken lower corners with an ellipsoid inscribed in
+            // the slab bounds. Keep the split planes on the exposed crown.
+            var axes: vec3f = vec3f(0.913+0.081*rand,1.093,0.893+0.103*seed)*width;
+            var w: vec3f = q/axes;
+            var dir: vec3f = v/axes;
+            var av: f32 = dot(dir,dir);
+            var peak: f32 = -dot(w,dir)/av;
+            var closest: vec3f = w+peak*dir;
+            var chord: f32 = (1.0-dot(closest,closest))/av;
+            if (chord<0.0) { continue; }
+            var reach: f32 = sqrt(chord);
+            hi = min(hi,peak+reach);
+            lo = max(lo,peak-reach);
+            if (hi<lo || lo>result.a) { continue; }
+            var pos: vec3f = q+v*lo;
+            var bevel: vec3f = normalize(pos/(axes*axes));
+            var blend: f32 = smoothstep(0.709,0.999,dot(pos/axes,pos/axes));
+            norm = normalize(mix(norm,bevel,blend));
             if (hi >= lo && lo < result.a) {
                 var p: vec3f = eye+ray*lo;
-                var uv: vec2f = vec2f(p.x+0.711*p.z,p.y+0.271*p.z);
-                var k: f32 = fbm(uv*vec2f(7.61,24.71));
-                var du: f32 = noise2(uv*171.711);
-                var n: vec3f = normalize(vec3f(turn(norm.xy,-a),norm.z)+vec3f(k-0.5,du-0.5,0.0)*0.611);
+                var normal: vec3f = vec3f(turn(norm.xy,-a),norm.z);
+                var uv: vec2f = vec2f(p.x+0.71*p.z,p.y+0.41*p.z-0.23*p.x);
+                var chip: f32 = fbm(uv*vec2f(3.631,5.791));
+                var k: f32 = 0.46*chip+0.54*fbm(uv*vec2f(12.91,16.13)+vec2f(1.91*chip));
+                var du: f32 = noise2(uv*84.71);
+                k = 0.77*k+0.23*noise2(vec2f(p.z+0.57*p.x,p.y+0.131*chip)*vec2f(13.0,43.0));
+                var strataY: f32 = p.y+0.11*p.x+0.039*chip+0.011*du;
+                var bands: f32 = noise2(vec2f(3.71*p.z,51.07*strataY));
+                var facets: f32 = noise2(139.71*uv+vec2f(0.037*strataY));
+                k += 0.227*(bands-0.5)+0.19*(facets-0.5);
+                var crack: f32 = 1.0-smoothstep(0.013,0.063,abs(chip-0.391));
+                var n: vec3f = normalize(normal+vec3f(k-0.5,du-0.5,chip-0.43)*0.69);
+                n = normalize(n+vec3f(0.13,0.26,-0.076)*crack);
                 var ao: f32 = smoothstep(-0.217,0.21,p.y-h);
-                var lit: f32 = sat(dot(n,keyLight()));
-                var albedo: vec3f = mix(vec3f(0.091,0.021,0.013),vec3f(0.83,0.451,0.291),smoothstep(0.161,0.87,k+0.231*(du-0.5)));
-                var col: vec3f = albedo*(vec3f(0.461,0.253,0.241)+vec3f(2.16,1.13,0.611)*lit*uniforms.sunlight)*(0.62+0.38*ao);
+                var lit: f32 = sat(dot(n,keyLight())+0.11);
+                var albedo: vec3f = mix(vec3f(0.091,0.021,0.013),vec3f(0.83,0.451,0.291),smoothstep(0.19,0.816,k+0.219*(du-0.5)));
+                var col: vec3f = albedo*(vec3f(0.719,0.461,0.527)+vec3f(2.16,1.13,0.611)*lit*uniforms.sunlight)*(0.62+0.38*ao);
+                col *= (1.0-0.39*crack)*(0.697+0.23*du+0.221*facets+0.169*bands);
+                col += vec3f(0.34,0.191,0.109)*pow(sat(1.0+dot(n,ray)),4.0);
                 result = vec4f(col,lo);
                 visible = 0.0;
             }
@@ -203,25 +253,25 @@ fn scree(eye: vec3f, ray: vec3f, background: vec4f, t: f32) -> vec4f {
     }
     var solid: vec3f = result.rgb-visible*(1.0-occlusion)*background.rgb;
     // Back to front, after all opaque intersections are known.
+    var turf: u32 = u32(mask.y);
     for (var i: i32 = 14; i >= 0; i--) {
+        if ((turf & (1u << u32(i)))==0u) { continue; }
         var id: f32 = f32(i);
-        var seed: f32 = hashCell(vec2f(id,13.0));
-        var rand: f32 = hashCell(vec2f(id,27.0));
-        var z: f32 = 1.82+0.64*id+0.411*rand;
-        var h: f32 = clamp(floor((z-4.617)/0.483),0.0,6.0)*0.149;
-        var edge: f32 = -3.651-0.419*rand+0.361*seed;
-        var x: f32 = faceX(z)+edge-0.071;
-        var r: f32 = 0.131+0.279*seed;
-        if (i == 2 || i == 6) { r = 0.531; x -= 0.311; }
-        if (i == 0) { r = 0.59; }
-        var center: vec3f = vec3f(x,h-0.211*r,z);
+        var place: vec4f = textureLoad(ledgeTex,vec2i(i,0),0);
+        var data: vec4f = textureLoad(ledgeTex,vec2i(i,1),0);
+        var seed: f32 = data.x;
+        var rand: f32 = data.y;
+        var h: f32 = data.z;
+        var z: f32 = place.z;
+        var r: f32 = place.w;
+        var center: vec3f = place.xyz;
         var nearZ: f32 = center.z-eye.z;
         if (nearZ <= 0.0 || nearZ >= result.a*ray.z) { continue; }
         var delta: vec3f = eye+ray*nearZ/max(0.04,ray.z)-center;
         if (abs(delta.x) > 0.931+0.711*r || abs(delta.y) > 0.97+1.69*r) { continue; }
         var stalk: f32 = nearZ/max(0.04,ray.z);
         if (stalk > 0.071 && stalk < result.a && delta.y > 0.051 && delta.y < 0.881) {
-            var root: vec2f = delta.xy-vec2f(0.719*r+0.161,0.051);
+            var root: vec2f = delta.xy-vec2f(0.651*r+0.071,0.051);
             var s: f32 = root.x/max(0.091,root.y)-0.171*root.y*sin(t*2.0+id);
             var stem: f32 = floor(14.0*s);
             var lengthY: f32 = (0.191+0.291*hashCell(vec2f(stem,id)))*bell(0.981*s);
@@ -235,16 +285,27 @@ fn scree(eye: vec3f, ray: vec3f, background: vec4f, t: f32) -> vec4f {
 }
 // Swifts bank on different thermals. Project each pair of tapered,
 // articulated wings through the same ray as the terrain.
-fn flock(eye: vec3f, ray: vec3f, scene: vec4f, t: f32) -> vec3f {
+fn swift(k: f32, t: f32) -> vec4f {
+    var id: f32 = hashCell(vec2f(k,34.0));
+    var phase: f32 = t+1.93*id+0.097*k;
+    var z: f32 = 26.13+6.11*sin(phase)+9.031*id;
+    var pos: vec3f = vec3f(-13.17+4.73*cos(phase)+2.631*cos(3.61*k),9.51+2.31*sin(2.0*phase+1.21*k)+1.71*cos(0.71*k),z);
+    return vec4f(pos,id);
+}
+fn flock(eye: vec3f, ray: vec3f, scene: vec4f, t: f32, lanes: u32) -> vec3f {
     if (ray.y < -0.061 || ray.x > 0.043 || scene.a < 14.0) { return scene.rgb; }
     var m: f32 = 0.0;
-    for (var i: i32 = 0; i < 23; i++) {
-        var k: f32 = f32(i);
-        var id: f32 = hashCell(vec2f(k,34.0));
+    var birds: u32 = lanes;
+    for (var j: i32 = 0; j<23; j++) {
+        if (birds==0u) { break; }
+        var bit: u32 = birds&(0u-birds);
+        var k: f32 = f32(i32(bitcast<u32>(f32(bit))>>23u)-127);
+        birds = birds&(birds-1u);
+        var bird: vec4f = swift(k,t);
+        var id: f32 = bird.w;
         var phase: f32 = t+1.93*id+0.097*k;
-        var z: f32 = 26.13+6.11*sin(phase)+9.031*id;
-        var pos: vec3f = vec3f(-13.17+4.73*cos(phase)+2.631*cos(3.61*k),9.51+2.31*sin(2.0*phase+1.21*k)+1.71*cos(0.71*k),z);
-        var d: f32 = (z-eye.z)/max(ray.z,0.05);
+        var pos: vec3f = bird.xyz;
+        var d: f32 = (pos.z-eye.z)/max(ray.z,0.05);
         if (d > scene.a) { continue; }
         var q: vec2f = (eye+ray*d-pos).xy;
         if (dot(q,q) > 0.751) { continue; }
@@ -264,8 +325,10 @@ fn draw(uv: vec2f) -> vec4f {
     var eye: vec3f = camera();
     var ray: vec3f = viewRay(uv);
     var t: f32 = tau();
-    var layer: vec4f = scree(eye,ray,field,t);
-    var c: vec3f = flock(eye,ray,layer,t);
+    var layer: vec4f = scree(eye,ray,field,t,uv);
+    var tile: vec2i = clamp(vec2i(uv*vec2f(128.0,72.0)),vec2i(0),vec2i(127,71));
+    var birds: u32 = u32(textureLoad(tileTex,tile,0).w);
+    var c: vec3f = flock(eye,ray,layer,t,birds);
     var radiance: vec3f = c+scatter(eye,ray,layer.a,t);
     var grain: f32 = (hashCell(floor(uv*uniforms.resolution))-0.5)*0.016;
     return vec4f(clamp(expose(radiance)+vec3f(grain),vec3f(0.0),vec3f(1.0)),1.0);

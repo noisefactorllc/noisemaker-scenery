@@ -130,18 +130,47 @@
   },
   "textures": {
     "_mesa": {
-      "width": 662,
-      "height": 360,
+      "width": 848,
+      "height": 512,
       "format": "rgba32f"
     },
     "_world": {
       "width": {
-        "scale": 0.75
+        "scale": 0.6875
       },
       "height": {
-        "scale": 0.75
+        "scale": 0.6875
       },
       "format": "rgba16f"
+    },
+    "_path": {
+      "width": 512,
+      "height": 832,
+      "format": "rgba16f"
+    },
+    "_ledge": {
+      "width": 23,
+      "height": 2,
+      "format": "rgba32f"
+    },
+    "_sun": {
+      "width": 384,
+      "height": 228,
+      "format": "rgba16f"
+    },
+    "_survey": {
+      "width": {
+        "scale": 0.6875
+      },
+      "height": {
+        "scale": 0.6875
+      },
+      "format": "rgba32f"
+    },
+    "_tiles": {
+      "width": 128,
+      "height": 72,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -154,20 +183,75 @@
       }
     },
     {
+      "name": "path",
+      "program": "path",
+      "inputs": {},
+      "outputs": {
+        "color": "_path"
+      }
+    },
+    {
+      "name": "sun",
+      "program": "sun",
+      "inputs": {
+        "mesaTex": "_mesa"
+      },
+      "outputs": {
+        "color": "_sun"
+      }
+    },
+    {
+      "name": "survey",
+      "program": "survey",
+      "inputs": {
+        "mesaTex": "_mesa",
+        "pathTex": "_path"
+      },
+      "outputs": {
+        "color": "_survey"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
-        "mesaTex": "_mesa"
+        "mesaTex": "_mesa",
+        "pathTex": "_path",
+        "sunTex": "_sun",
+        "hitTex": "_survey"
       },
       "outputs": {
         "color": "_world"
       }
     },
     {
+      "name": "ledge",
+      "program": "ledge",
+      "inputs": {
+        "pathTex": "_path"
+      },
+      "outputs": {
+        "color": "_ledge"
+      }
+    },
+    {
+      "name": "tiles",
+      "program": "tiles",
+      "inputs": {
+        "ledgeTex": "_ledge",
+        "sizeTex": "_world"
+      },
+      "outputs": {
+        "color": "_tiles"
+      }
+    },
+    {
       "name": "finish",
       "program": "finish",
       "inputs": {
-        "worldTex": "_world"
+        "worldTex": "_world",
+        "ledgeTex": "_ledge",
+        "tileTex": "_tiles"
       },
       "outputs": {
         "color": "outputTex"
