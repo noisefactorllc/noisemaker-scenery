@@ -40,7 +40,7 @@ fn view(pixel: vec2f) -> vec2f {
 }
 
 fn summit(pixel: vec2f) -> vec2f {
-    return view(pixel)/(0.85+0.34*uniforms.approach)+vec2f(0.51*(uniforms.travel-0.5),0.17*(uniforms.altitude-0.5)+0.065);
+    return view(pixel)/(0.85+0.34*uniforms.approach)+vec2f(0.279*(uniforms.travel-0.5),0.091*(uniforms.altitude-0.5)+0.076);
 }
 // Evaluate trajectories once per fragment of rock for a seekable exposure.
 fn draw(pixel: vec2f) -> vec4f {
@@ -54,13 +54,13 @@ fn draw(pixel: vec2f) -> vec4f {
     var age: f32 = fract(rate*fract(uniforms.time)+rnd(id+245.0));
     var launch: f32 = 6.2831853*(fract(uniforms.time)-age/rate);
     var surge: f32 = sq(sq(0.5+0.5*cos(3.0*launch-0.11)));
-    var lift: f32 = 0.356+(0.91+0.59*surge)*seed*seed+0.13*surge;
-    var vx: f32 = side*(0.183+0.249*r);
+    var lift: f32 = 0.278+(0.613+0.453*surge)*seed*seed+0.13*surge;
+    var vx: f32 = side*(0.107+0.174*r);
     var x: f32 = side*0.036+vx*age;
     var point: vec2f = vec2f(x,age*(lift-(lift+0.32)*age));
     var v: vec2f = vec2f(vx,lift-2.0*age*(lift+0.32));
     if (pixel.y<1.0) { return vec4f(point,-(0.014+0.015*r)*v); }
-    var size: f32 = 0.00071+0.00288*r*r;
+    var size: f32 = 0.000611+0.00171*r*r;
     var k: f32 = smoothstep(0.0,0.028,age)*(1.0-smoothstep(0.72,0.979,age))*(0.52+0.69*surge);
     return vec4f(vec3f(3.63,0.143+(0.76+0.61*seed)*sq(1.0-age),0.034+0.14*surge)*k,size);
 }

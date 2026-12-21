@@ -41,7 +41,7 @@ vec2 view(vec2 pixel) {
 }
 
 vec2 summit(vec2 pixel) {
-    return view(pixel)/(0.85+0.34*approach)+vec2(0.51*(travel-0.5),0.17*(altitude-0.5)+0.065);
+    return view(pixel)/(0.85+0.34*approach)+vec2(0.279*(travel-0.5),0.091*(altitude-0.5)+0.076);
 }
 // Evaluate trajectories once per fragment of rock for a seekable exposure.
 vec4 draw(vec2 pixel) {
@@ -55,13 +55,13 @@ vec4 draw(vec2 pixel) {
     float age = fract(rate*fract(time)+rnd(id+245.0));
     float launch = 6.2831853*(fract(time)-age/rate);
     float surge = sq(sq(0.5+0.5*cos(3.0*launch-0.11)));
-    float lift = 0.356+(0.91+0.59*surge)*seed*seed+0.13*surge;
-    float vx = side*(0.183+0.249*r);
+    float lift = 0.278+(0.613+0.453*surge)*seed*seed+0.13*surge;
+    float vx = side*(0.107+0.174*r);
     float x = side*0.036+vx*age;
     vec2 point = vec2(x,age*(lift-(lift+0.32)*age));
     vec2 v = vec2(vx,lift-2.0*age*(lift+0.32));
     if (pixel.y<1.0) { return vec4(point,-(0.014+0.015*r)*v); }
-    float size = 0.00071+0.00288*r*r;
+    float size = 0.000611+0.00171*r*r;
     float k = smoothstep(0.0,0.028,age)*(1.0-smoothstep(0.72,0.979,age))*(0.52+0.69*surge);
     return vec4(vec3(3.63,0.143+(0.76+0.61*seed)*sq(1.0-age),0.034+0.14*surge)*k,size);
 }

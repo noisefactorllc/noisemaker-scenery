@@ -17,6 +17,8 @@ uniform float shimmer;
 uniform float embers;
 uniform highp sampler2D sceneTex;
 uniform highp sampler2D fountainTex;
+uniform highp sampler2D sparkTex;
+uniform highp sampler2D rimTex;
 out vec4 fragColor;
 
 float hashCell(vec2 p) {
@@ -84,18 +86,18 @@ vec2 view(vec2 pixel) {
     return (pixel-0.5*resolution)*scaleView();
 }
 
-vec3 sampleScene(vec2 pixel) {
-    ivec2 size = textureSize(sceneTex,0);
+vec4 sampleScene(vec2 pixel) {
+    ivec2 size = ivec2(textureSize(sceneTex,0));
     vec2 q = pixel*vec2(size)/resolution-vec2(0.5);
     vec2 f = fract(q);
     ivec2 i = clamp(ivec2(floor(q)),ivec2(0),size-ivec2(1));
     ivec2 j = clamp(ivec2(floor(q))+ivec2(1),ivec2(0),size-ivec2(1));
-    return mix(mix(texelFetch(sceneTex,i,0).rgb,texelFetch(sceneTex,ivec2(j.x,i.y),0).rgb,f.x),
-               mix(texelFetch(sceneTex,ivec2(i.x,j.y),0).rgb,texelFetch(sceneTex,j,0).rgb,f.x),f.y);
+    return mix(mix(texelFetch(sceneTex,i,0),texelFetch(sceneTex,ivec2(j.x,i.y),0),f.x),
+               mix(texelFetch(sceneTex,ivec2(i.x,j.y),0),texelFetch(sceneTex,j,0),f.x),f.y);
 }
 
 vec2 summit(vec2 pixel) {
-    return view(pixel)/(0.85+0.34*approach)+vec2(0.51*(travel-0.5),0.17*(altitude-0.5)+0.065);
+    return view(pixel)/(0.85+0.34*approach)+vec2(0.279*(travel-0.5),0.091*(altitude-0.5)+0.076);
 }
 float blast(float t) {
     return 0.31+0.39*eruption+0.45*sq(sq(0.5+0.5*cos(3.0*t-0.24)));
@@ -116,8 +118,8 @@ float eruptionFront(vec2 p, float t) {
 vec3 fountain(vec3 base, vec2 p, float t, float power, float rim) {
     if (abs(p.x)>0.216 || p.y< -0.047 || p.y>0.353) { return base; }
     float height = max(0.0,p.y);
-    float stretch = 0.046+0.174*power;
-    float spread = 0.042+0.39*height;
+    float stretch = 0.053+0.111*power;
+    float spread = 0.026+0.269*height;
     vec2 rolling = p*vec2(39.0,32.0)+0.61*unit(5.0*t);
     float clod = noise2(rolling);
     float mafic = noise2(rolling*2.41+vec2(1.71*clod));
@@ -147,7 +149,7 @@ vec3 avalanche(vec3 base, vec2 p, float rim, float t, float power) {
     if (flank>0.81 || abs(height)>0.187) { return base; }
     float bank = step(0.0,p.x);
     float age = fract(3.0*fract(time)+0.07*bank-0.043);
-    float run = 0.054+0.64*age*age+0.147*age;
+    float run = 0.031+0.244*age*age+0.129*age;
     float wake = flank-run;
     float falloff = 1.0-smoothstep(0.61,0.79,flank);
     float gate = smoothstep(0.01,0.23,age)*(1.0-smoothstep(0.62,0.993,age))*falloff;
@@ -158,72 +160,50 @@ vec3 avalanche(vec3 base, vec2 p, float rim, float t, float power) {
     float h = fbm(eddy);
     float n = noise2(eddy+vec2(-0.21,0.19))-noise2(eddy);
     float d = length(q*vec2(0.63,1.26))-0.14-0.79*h;
-    float density = ink(d,0.34)*smoothstep(0.064,0.183,flank)*ink(abs(height)-0.113,0.058);
-    vec3 gas = vec3(0.024,0.021,0.038)*(0.63+1.29*h+1.56*n);
-    gas += vec3(0.68,0.084,0.006)*glow(height+0.047,0.051)*sat(0.36+1.72*n)*power;
+    float density = ink(d,0.34)*smoothstep(0.017,0.094,flank)*ink(abs(height)-0.113,0.058);
+    vec3 gas = vec3(0.087,0.081,0.119)*(0.63+1.29*h+1.56*n);
+    gas += vec3(0.219,0.061,0.021)*glow(height+0.047,0.051)*sat(0.36+1.72*n)*power;
     gas += vec3(0.192,0.119,0.104)*glow(d,0.13)*sat(h+0.3*n);
     return mix(base,gas,density*gate*0.91);
 }
 
-vec3 basalt(vec2 p, float t, float power) {
-    float y = 0.014-p.y;
-    float h = 0.103+max(y,0.0)*2.22;
-    float u = p.x/h;
-    vec2 q = vec2(u*5.12,7.7*y);
-    vec2 orbit = unit(t);
-    vec2 grain = spin(p,0.74*u);
-    float rock = 0.64*noise2(grain*vec2(134.0,37.0))+0.36*noise2(grain*vec2(323.0,133.0));
-    // A fixed drainage network keeps the lava on the ridges as it advances.
-    float bank = fbm(q*vec2(1.14,0.63));
-    float curl = 0.32*sin(y*22.0-3.0*t+2.0*u)+0.24*sin(y*57.0-4.0*t);
-    float stream = q.x*1.21+bank*1.86+0.218*(rock-0.48)+0.119*curl;
-    float r = abs(fract(stream)-0.5);
-    float rift = 0.21+0.74*noise2(vec2(floor(stream),2.4));
-    float flow = 0.088*river+0.102*rift*rift+0.19*glow(y,0.053);
-    float heat = ink(r-flow,0.051)*smoothstep(0.38,0.69,rift+0.51*power-0.53*abs(u));
-    float clinkers = fbm(vec2(q.x*6.0,y*53.0-1.02*curl)+0.55*orbit);
-    float surge = 0.5+0.5*cos(41.0*y-3.0*t+1.1*u+1.7*bank);
-    float pulse = 0.48+0.68*sq(surge)+0.13*sin(69.0*y-6.0*t+2.5*bank);
-    float crustFlow = 0.5+0.5*sin(97.0*y-9.0*t+2.9*rock+7.8*bank);
-    clinkers += 0.26*(crustFlow-0.5);
-    float rim = sat(2.02*(rock-0.44)+0.33);
-    vec3 light = vec3(0.008,0.011,0.016)*(0.27+rim)*sq(bank+0.35);
-    light += vec3(0.094,0.014,0.002)*glow(r,0.109)*rift*power;
-    float liquid = heat*pulse*(0.16+1.08*smoothstep(0.19,0.81,clinkers+0.16*rim));
-    float crust = abs(clinkers-0.472-0.08*curl);
-    float lace = 0.49*glow(crust,0.027)*sat(1.24-abs(u))*power*rift;
-    light += vec3(2.49,0.176,0.001)*(liquid+lace)+vec3(0.81,0.68,0.097)*sq(sq(liquid));
-    light += vec3(2.69,0.206,0.004)*glow(length(p),0.057)*power*sq(rock);
-    return light;
-}
+
 vec4 draw(vec2 pixel) {
     vec2 p = summit(pixel);
     float t = 6.2831853*fract(time);
     float power = blast(t);
     float a = scaleView();
     float n = 0.71*fbm(vec2(p.x*16.0,0.0))+0.29*fbm(vec2(p.x*83.0,22.0));
-    float rim = -0.49*max(0.0,abs(p.x)-0.069)+0.066*(n-0.47)-0.029*glow(p.x,0.034);
+    float rim = -0.24*max(0.0,abs(p.x)-0.089)+0.031*(n-0.47)-0.017*glow(p.x,0.034);
     vec2 warp = vec2(2.0*noise2(p*vec2(38.0,92.0)+unit(4.0*t))-1.0,0.0);
     float shock = eruptionFront(p,t);
     vec2 displacement = warp*shimmer*glow(length(p),0.22)*4.2;
     displacement += 0.021*p*shock*power/a;
-    vec3 c = sampleScene(pixel+displacement);
-    c += vec3(0.13,0.092,0.078)*shock*power*(0.49+0.51*n);
-    c = fountain(c,p,t,power,rim);
-    if (p.y < rim+a) {
-        c = mix(c,basalt(p,t,power),ink(p.y-rim,a));
-    }
-    c += vec3(1.39,0.165,0.001)*power*glow(p.y-rim,0.008)*glow(p.x,0.11);
+    vec4 terrainHit = texelFetch(rimTex,ivec2(pixel),0);
+    vec4 gas = sampleScene(pixel+displacement);
+    float plumeMask = smoothstep(0.679,0.708,terrainHit.a);
+    vec3 c = mix(terrainHit.rgb,terrainHit.rgb*gas.a+gas.rgb,plumeMask);
+    c += vec3(0.131,0.091,0.079)*shock*power*(0.49+0.51*n);
+    float rimHeight = 0.006-0.017*glow(p.x,0.033);
+    float front = smoothstep(0.831,0.979,terrainHit.a);
+    float w = 0.017+0.031*smoothstep(-0.014,0.091,p.y);
+    float throat = (1.0-smoothstep(0.014,0.036,abs(p.y-0.008)))*glow(p.x,w);
+    c = mix(c,fountain(c,p,t,power,rimHeight),front*smoothstep(-0.011,0.024,p.y));
+    c += vec3(2.49,0.601,0.037)*throat*(0.369+0.71*power)*front;
+    c += vec3(1.39,0.165,0.001)*power*glow(p.y-rimHeight,0.008)*glow(p.x,0.11)*front*exp(-17.41*abs(p.x));
     c = avalanche(c,p,rim,t,power);
     // Each incandescent fragment follows a ballistic arc. Its tangent sets
     // the direction of the short exposure and the head stays white-hot.
     if (abs(p.x)<0.53 && p.y> -0.228 && p.y<0.558) {
-        // The two banks of the atlas launch to opposite sides of the vent.
-        int start = 0;
-        int stop = 72;
-        if (p.x>0.064) { start = 36; }
-        if (p.x< -0.064) { stop = 36; }
-        for (int i = start; i<stop; i++) {
+        ivec2 tile = clamp(ivec2(floor(p*54.0))+ivec2(32,28),ivec2(0),ivec2(63));
+        vec4 mask = texelFetch(sparkTex,tile,0);
+        for (int j = 0; j<3; j++) {
+          uint bits = uint(mask[j]);
+          for (int k = 0; k<24; k++) {
+            if (bits==0u) { break; }
+            uint low = bits&(0u-bits);
+            int i = 24*j+int(floatBitsToUint(float(low))>>23u)-127;
+            bits = bits&(bits-1u);
             vec4 arc = texelFetch(fountainTex,ivec2(i,0),0);
             vec2 u = p-arc.xy;
             if (dot(u,u)>0.0049) { continue; }
@@ -234,9 +214,10 @@ vec4 draw(vec2 pixel) {
             float radius = light.w*(1.29-0.91*s);
             float tail = (1.0-0.81*s)*glow(d,radius);
             float energy = (tail+0.042*glow(d,0.009))*ink(length(u)-0.057,0.012);
-            energy *= 0.41+0.82*eruption;
+            energy *= 0.27+0.54*eruption;
             c += vec3(1.76,0.726,0.22)*glow(length(u),1.12*light.w)*light.g;
             c += light.rgb*energy;
+          }
         }
     }
     return vec4(c,1.0);

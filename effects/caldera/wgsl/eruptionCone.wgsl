@@ -17,6 +17,8 @@ struct Uniforms {
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var sceneTex: texture_2d<f32>;
 @group(0) @binding(2) var fountainTex: texture_2d<f32>;
+@group(0) @binding(3) var sparkTex: texture_2d<f32>;
+@group(0) @binding(4) var rimTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -83,18 +85,18 @@ fn view(pixel: vec2f) -> vec2f {
     return (pixel-0.5*uniforms.resolution)*scaleView();
 }
 
-fn sampleScene(pixel: vec2f) -> vec3f {
+fn sampleScene(pixel: vec2f) -> vec4f {
     var size: vec2i = vec2i(textureDimensions(sceneTex,0));
     var q: vec2f = pixel*vec2f(size)/uniforms.resolution-vec2f(0.5);
     var f: vec2f = fract(q);
     var i: vec2i = clamp(vec2i(floor(q)),vec2i(0),size-vec2i(1));
     var j: vec2i = clamp(vec2i(floor(q))+vec2i(1),vec2i(0),size-vec2i(1));
-    return mix(mix(textureLoad(sceneTex,i,0).rgb,textureLoad(sceneTex,vec2i(j.x,i.y),0).rgb,f.x),
-               mix(textureLoad(sceneTex,vec2i(i.x,j.y),0).rgb,textureLoad(sceneTex,j,0).rgb,f.x),f.y);
+    return mix(mix(textureLoad(sceneTex,i,0),textureLoad(sceneTex,vec2i(j.x,i.y),0),f.x),
+               mix(textureLoad(sceneTex,vec2i(i.x,j.y),0),textureLoad(sceneTex,j,0),f.x),f.y);
 }
 
 fn summit(pixel: vec2f) -> vec2f {
-    return view(pixel)/(0.85+0.34*uniforms.approach)+vec2f(0.51*(uniforms.travel-0.5),0.17*(uniforms.altitude-0.5)+0.065);
+    return view(pixel)/(0.85+0.34*uniforms.approach)+vec2f(0.279*(uniforms.travel-0.5),0.091*(uniforms.altitude-0.5)+0.076);
 }
 fn blast(t: f32) -> f32 {
     return 0.31+0.39*uniforms.eruption+0.45*sq(sq(0.5+0.5*cos(3.0*t-0.24)));
@@ -115,8 +117,8 @@ fn eruptionFront(p: vec2f, t: f32) -> f32 {
 fn fountain(base: vec3f, p: vec2f, t: f32, power: f32, rim: f32) -> vec3f {
     if (abs(p.x)>0.216 || p.y< -0.047 || p.y>0.353) { return base; }
     var height: f32 = max(0.0,p.y);
-    var stretch: f32 = 0.046+0.174*power;
-    var spread: f32 = 0.042+0.39*height;
+    var stretch: f32 = 0.053+0.111*power;
+    var spread: f32 = 0.026+0.269*height;
     var rolling: vec2f = p*vec2f(39.0,32.0)+0.61*unit(5.0*t);
     var clod: f32 = noise2(rolling);
     var mafic: f32 = noise2(rolling*2.41+vec2f(1.71*clod));
@@ -146,7 +148,7 @@ fn avalanche(base: vec3f, p: vec2f, rim: f32, t: f32, power: f32) -> vec3f {
     if (flank>0.81 || abs(height)>0.187) { return base; }
     var bank: f32 = step(0.0,p.x);
     var age: f32 = fract(3.0*fract(uniforms.time)+0.07*bank-0.043);
-    var run: f32 = 0.054+0.64*age*age+0.147*age;
+    var run: f32 = 0.031+0.244*age*age+0.129*age;
     var wake: f32 = flank-run;
     var falloff: f32 = 1.0-smoothstep(0.61,0.79,flank);
     var gate: f32 = smoothstep(0.01,0.23,age)*(1.0-smoothstep(0.62,0.993,age))*falloff;
@@ -157,72 +159,50 @@ fn avalanche(base: vec3f, p: vec2f, rim: f32, t: f32, power: f32) -> vec3f {
     var h: f32 = fbm(eddy);
     var n: f32 = noise2(eddy+vec2f(-0.21,0.19))-noise2(eddy);
     var d: f32 = length(q*vec2f(0.63,1.26))-0.14-0.79*h;
-    var density: f32 = ink(d,0.34)*smoothstep(0.064,0.183,flank)*ink(abs(height)-0.113,0.058);
-    var gas: vec3f = vec3f(0.024,0.021,0.038)*(0.63+1.29*h+1.56*n);
-    gas += vec3f(0.68,0.084,0.006)*glow(height+0.047,0.051)*sat(0.36+1.72*n)*power;
+    var density: f32 = ink(d,0.34)*smoothstep(0.017,0.094,flank)*ink(abs(height)-0.113,0.058);
+    var gas: vec3f = vec3f(0.087,0.081,0.119)*(0.63+1.29*h+1.56*n);
+    gas += vec3f(0.219,0.061,0.021)*glow(height+0.047,0.051)*sat(0.36+1.72*n)*power;
     gas += vec3f(0.192,0.119,0.104)*glow(d,0.13)*sat(h+0.3*n);
     return mix(base,gas,density*gate*0.91);
 }
 
-fn basalt(p: vec2f, t: f32, power: f32) -> vec3f {
-    var y: f32 = 0.014-p.y;
-    var h: f32 = 0.103+max(y,0.0)*2.22;
-    var u: f32 = p.x/h;
-    var q: vec2f = vec2f(u*5.12,7.7*y);
-    var orbit: vec2f = unit(t);
-    var grain: vec2f = spin(p,0.74*u);
-    var rock: f32 = 0.64*noise2(grain*vec2f(134.0,37.0))+0.36*noise2(grain*vec2f(323.0,133.0));
-    // A fixed drainage network keeps the lava on the ridges as it advances.
-    var bank: f32 = fbm(q*vec2f(1.14,0.63));
-    var curl: f32 = 0.32*sin(y*22.0-3.0*t+2.0*u)+0.24*sin(y*57.0-4.0*t);
-    var stream: f32 = q.x*1.21+bank*1.86+0.218*(rock-0.48)+0.119*curl;
-    var r: f32 = abs(fract(stream)-0.5);
-    var rift: f32 = 0.21+0.74*noise2(vec2f(floor(stream),2.4));
-    var flow: f32 = 0.088*uniforms.river+0.102*rift*rift+0.19*glow(y,0.053);
-    var heat: f32 = ink(r-flow,0.051)*smoothstep(0.38,0.69,rift+0.51*power-0.53*abs(u));
-    var clinkers: f32 = fbm(vec2f(q.x*6.0,y*53.0-1.02*curl)+0.55*orbit);
-    var surge: f32 = 0.5+0.5*cos(41.0*y-3.0*t+1.1*u+1.7*bank);
-    var pulse: f32 = 0.48+0.68*sq(surge)+0.13*sin(69.0*y-6.0*t+2.5*bank);
-    var crustFlow: f32 = 0.5+0.5*sin(97.0*y-9.0*t+2.9*rock+7.8*bank);
-    clinkers += 0.26*(crustFlow-0.5);
-    var rim: f32 = sat(2.02*(rock-0.44)+0.33);
-    var light: vec3f = vec3f(0.008,0.011,0.016)*(0.27+rim)*sq(bank+0.35);
-    light += vec3f(0.094,0.014,0.002)*glow(r,0.109)*rift*power;
-    var liquid: f32 = heat*pulse*(0.16+1.08*smoothstep(0.19,0.81,clinkers+0.16*rim));
-    var crust: f32 = abs(clinkers-0.472-0.08*curl);
-    var lace: f32 = 0.49*glow(crust,0.027)*sat(1.24-abs(u))*power*rift;
-    light += vec3f(2.49,0.176,0.001)*(liquid+lace)+vec3f(0.81,0.68,0.097)*sq(sq(liquid));
-    light += vec3f(2.69,0.206,0.004)*glow(length(p),0.057)*power*sq(rock);
-    return light;
-}
+
 fn draw(pixel: vec2f) -> vec4f {
     var p: vec2f = summit(pixel);
     var t: f32 = 6.2831853*fract(uniforms.time);
     var power: f32 = blast(t);
     var a: f32 = scaleView();
     var n: f32 = 0.71*fbm(vec2f(p.x*16.0,0.0))+0.29*fbm(vec2f(p.x*83.0,22.0));
-    var rim: f32 = -0.49*max(0.0,abs(p.x)-0.069)+0.066*(n-0.47)-0.029*glow(p.x,0.034);
+    var rim: f32 = -0.24*max(0.0,abs(p.x)-0.089)+0.031*(n-0.47)-0.017*glow(p.x,0.034);
     var warp: vec2f = vec2f(2.0*noise2(p*vec2f(38.0,92.0)+unit(4.0*t))-1.0,0.0);
     var shock: f32 = eruptionFront(p,t);
     var displacement: vec2f = warp*uniforms.shimmer*glow(length(p),0.22)*4.2;
     displacement += 0.021*p*shock*power/a;
-    var c: vec3f = sampleScene(pixel+displacement);
-    c += vec3f(0.13,0.092,0.078)*shock*power*(0.49+0.51*n);
-    c = fountain(c,p,t,power,rim);
-    if (p.y < rim+a) {
-        c = mix(c,basalt(p,t,power),ink(p.y-rim,a));
-    }
-    c += vec3f(1.39,0.165,0.001)*power*glow(p.y-rim,0.008)*glow(p.x,0.11);
+    var terrainHit: vec4f = textureLoad(rimTex,vec2i(pixel),0);
+    var gas: vec4f = sampleScene(pixel+displacement);
+    var plumeMask: f32 = smoothstep(0.679,0.708,terrainHit.a);
+    var c: vec3f = mix(terrainHit.rgb,terrainHit.rgb*gas.a+gas.rgb,plumeMask);
+    c += vec3f(0.131,0.091,0.079)*shock*power*(0.49+0.51*n);
+    var rimHeight: f32 = 0.006-0.017*glow(p.x,0.033);
+    var front: f32 = smoothstep(0.831,0.979,terrainHit.a);
+    var w: f32 = 0.017+0.031*smoothstep(-0.014,0.091,p.y);
+    var throat: f32 = (1.0-smoothstep(0.014,0.036,abs(p.y-0.008)))*glow(p.x,w);
+    c = mix(c,fountain(c,p,t,power,rimHeight),front*smoothstep(-0.011,0.024,p.y));
+    c += vec3f(2.49,0.601,0.037)*throat*(0.369+0.71*power)*front;
+    c += vec3f(1.39,0.165,0.001)*power*glow(p.y-rimHeight,0.008)*glow(p.x,0.11)*front*exp(-17.41*abs(p.x));
     c = avalanche(c,p,rim,t,power);
     // Each incandescent fragment follows a ballistic arc. Its tangent sets
     // the direction of the short exposure and the head stays white-hot.
     if (abs(p.x)<0.53 && p.y> -0.228 && p.y<0.558) {
-        // The two banks of the atlas launch to opposite sides of the vent.
-        var start: i32 = 0;
-        var stop: i32 = 72;
-        if (p.x>0.064) { start = 36; }
-        if (p.x< -0.064) { stop = 36; }
-        for (var i: i32 = start; i<stop; i++) {
+        var tile: vec2i = clamp(vec2i(floor(p*54.0))+vec2i(32,28),vec2i(0),vec2i(63));
+        var mask: vec4f = textureLoad(sparkTex,tile,0);
+        for (var j: i32 = 0; j<3; j++) {
+          var bits: u32 = u32(mask[j]);
+          for (var k: i32 = 0; k<24; k++) {
+            if (bits==0u) { break; }
+            var low: u32 = bits&(0u-bits);
+            var i: i32 = 24*j+i32(bitcast<u32>(f32(low))>>23u)-127;
+            bits = bits&(bits-1u);
             var arc: vec4f = textureLoad(fountainTex,vec2i(i,0),0);
             var u: vec2f = p-arc.xy;
             if (dot(u,u)>0.0049) { continue; }
@@ -233,9 +213,10 @@ fn draw(pixel: vec2f) -> vec4f {
             var radius: f32 = light.w*(1.29-0.91*s);
             var tail: f32 = (1.0-0.81*s)*glow(d,radius);
             var energy: f32 = (tail+0.042*glow(d,0.009))*ink(length(u)-0.057,0.012);
-            energy *= 0.41+0.82*uniforms.eruption;
+            energy *= 0.27+0.54*uniforms.eruption;
             c += vec3f(1.76,0.726,0.22)*glow(length(u),1.12*light.w)*light.g;
             c += light.rgb*energy;
+          }
         }
     }
     return vec4f(c,1.0);
