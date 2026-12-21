@@ -12,33 +12,45 @@ struct Uniforms {
     cypress: f32,
     patina: f32,
     warmth: f32,
-    _pad0: f32,
-};
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var worldTex: texture_2d<f32>;
+@group(0) @binding(2) var glowTex: texture_2d<f32>;
 
-@group(0) @binding(0) var<uniform> uniforms : Uniforms;
-@group(0) @binding(1) var worldSampler : sampler;
-@group(0) @binding(2) var worldTex : texture_2d<f32>;
-@group(0) @binding(3) var glowSampler : sampler;
-@group(0) @binding(4) var glowTex : texture_2d<f32>;
-
-fn acesTone(x : vec3f) -> vec3f {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+fn sampleGlowBilinear(uv: vec2f) -> vec3f {
+    var dims: vec2i = vec2i(textureDimensions(glowTex, 0));
+    var fDims: vec2f = vec2f(dims);
+    var p: vec2f = uv * fDims - vec2f(0.5);
+    var i0: vec2i = clamp(vec2i(floor(p)), vec2i(0), dims - vec2i(1));
+    var i1: vec2i = clamp(vec2i(floor(p)) + vec2i(1), vec2i(0), dims - vec2i(1));
+    var f: vec2f = fract(p);
+    var c00: vec3f = textureLoad(glowTex, i0, 0).rgb;
+    var c10: vec3f = textureLoad(glowTex, vec2i(i1.x, i0.y), 0).rgb;
+    var c01: vec3f = textureLoad(glowTex, vec2i(i0.x, i1.y), 0).rgb;
+    var c11: vec3f = textureLoad(glowTex, i1, 0).rgb;
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
 }
 
-@fragment
-fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
-    let uv = vec2f(uvIn.x, 1.0 - uvIn.y);
-    let px = vec2f(1.0) / max(uniforms.resolution, vec2f(1.0));
-    var col = textureSample(worldTex, worldSampler, uv).rgb;
-    let g0 = textureSample(glowTex, glowSampler, uv).rgb;
-    let g1 = textureSample(glowTex, glowSampler, clamp(uv + vec2f(px.x * 6.0, px.y * 4.0), vec2f(0.001), vec2f(0.999))).rgb;
-    let g2 = textureSample(glowTex, glowSampler, clamp(uv - vec2f(px.x * 6.0, px.y * 4.0), vec2f(0.001), vec2f(0.999))).rgb;
-    let g3 = textureSample(glowTex, glowSampler, clamp(uv + vec2f(-px.x * 6.0, px.y * 4.0), vec2f(0.001), vec2f(0.999))).rgb;
-    let g4 = textureSample(glowTex, glowSampler, clamp(uv + vec2f(px.x * 6.0, -px.y * 4.0), vec2f(0.001), vec2f(0.999))).rgb;
-    let glow = (g0 * 0.40 + (g1 + g2 + g3 + g4) * 0.15);
+fn acesTone(x: vec3f) -> vec3f {
+    return clamp((x * (2.51 * x + vec3f(0.03))) / (x * (2.43 * x + vec3f(0.59)) + vec3f(0.14)), vec3f(0.0), vec3f(1.0));
+}
 
-    col += glow * 0.22;
-    col = acesTone(col * 1.05);
+fn draw(pixel: vec2f) -> vec4f {
+    var uv: vec2f = pixel/uniforms.resolution;
+    var px: vec2f = vec2f(1.0) / max(uniforms.resolution, vec2f(1.0));
+    var col: vec3f = textureLoad(worldTex,vec2i(pixel),0).rgb;
+    var g0: vec3f = sampleGlowBilinear(uv);
+    var g1: vec3f = sampleGlowBilinear(uv + vec2f(px.x * 6.0, px.y * 4.0));
+    var g2: vec3f = sampleGlowBilinear(uv - vec2f(px.x * 6.0, px.y * 4.0));
+    var g3: vec3f = sampleGlowBilinear(uv + vec2f(-px.x * 6.0, px.y * 4.0));
+    var g4: vec3f = sampleGlowBilinear(uv + vec2f(px.x * 6.0, -px.y * 4.0));
+    var glow: vec3f = (g0 * 0.40 + (g1 + g2 + g3 + g4) * 0.15);
+
+    col += glow * 0.20;
+    col = acesTone(col * 0.59);
     col = pow(max(col, vec3f(0.0)), vec3f(1.0 / 2.2));
     return vec4f(col, 1.0);
 }
+
+@fragment
+fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f { return draw(pos.xy); }
