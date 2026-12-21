@@ -26,8 +26,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
@@ -36,24 +34,25 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 fn season() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn bell(x: f32) -> f32 { return exp(-x*x); }
 fn street(z: f32) -> f32 {
-    var a: f32 = 6.28318530718*fract(z/40.0);
-    return 0.91*sin(a-0.17)+0.481*cos(a*2.0+1.271);
+    var a: f32 = 6.28318530718 * fract(z / 40.0);
+    return 0.78 * sin(a - 0.17) + 0.14 * cos(a * 2.0 + 1.271);
 }
+
 fn camera() -> vec3f {
     var z: f32 = 40.0*fract(uniforms.travel);
-    return vec3f(street(z)+1.351*(uniforms.approach-0.5),1.091+1.071*uniforms.altitude+0.039*sin(4.0*season()),z);
+    return vec3f(street(z)-0.711+1.291*(uniforms.approach-0.5),0.974+0.966*uniforms.altitude+0.039*sin(4.0*season()),z);
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = season();
     var tall: f32 = 1.0-smoothstep(0.67,1.51,uniforms.resolution.x/uniforms.resolution.y);
     var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,1.137*uniforms.resolution.x);
     p = turn(p,0.017*sin(2.0*t+0.411));
-    var angle: f32 = 0.051*cos(2.0*t)+(street(40.0*fract(uniforms.travel)+15.0)-camera().x)/15.0;
-    var yz: vec2f = turn(vec2f(p.y,1.061-0.291*tall),-0.077-0.041*cos(t)-0.071*tall);
+    var angle: f32 = 0.005*cos(2.0*t)+(street(40.0*fract(uniforms.travel)+18.0)-camera().x)/18.0;
+    var yz: vec2f = turn(vec2f(p.y,1.061-0.291*tall),-0.062-0.012*cos(t)-0.071*tall);
     var xz: vec2f = turn(vec2f(p.x,yz.y),-angle);
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
-fn sun() -> vec3f { return normalize(vec3f(-0.34,0.391,1.0)); }
+fn sun() -> vec3f { return normalize(vec3f(-0.319,0.424,1.0)); }
 
 fn expose(c: vec3f) -> vec3f {
     var light: vec3f = max(c,vec3f(0.0));
@@ -104,14 +103,13 @@ fn sprinkle(ray: vec3f, depth: f32, bg: vec3f) -> vec3f {
     return light;
 }
 
-
 // Invert the current eye basis and gather the actual gaps between branches.
 fn sunPosition() -> vec2f {
     var t: f32 = season();
     var tall: f32 = 1.0-smoothstep(0.67,1.51,uniforms.resolution.x/uniforms.resolution.y);
-    var angle: f32 = 0.051*cos(2.0*t)+(street(40.0*fract(uniforms.travel)+15.0)-camera().x)/15.0;
+    var angle: f32 = 0.005*cos(2.0*t)+(street(40.0*fract(uniforms.travel)+18.0)-camera().x)/18.0;
     var xz: vec2f = turn(sun().xz,angle);
-    var yz: vec2f = turn(vec2f(sun().y,xz.y),0.077+0.041*cos(t)+0.071*tall);
+    var yz: vec2f = turn(vec2f(sun().y,xz.y),0.062+0.012*cos(t)+0.071*tall);
     var p: vec2f = vec2f(xz.x,yz.x)*(1.061-0.291*tall)/yz.y;
     return vec2f(0.5)+turn(p,-0.017*sin(2.0*t+0.411))*min(uniforms.resolution.y,1.137*uniforms.resolution.x)/uniforms.resolution;
 }
@@ -131,7 +129,14 @@ fn rays(uv: vec2f, depth: f32, grit: f32) -> vec3f {
     }
     var fade: f32 = 1.0-smoothstep(0.29,0.711,d);
     var visibility: f32 = 0.31+0.69*smoothstep(2.0,11.0,depth);
-    return vec3f(1.351,0.571,0.171)*uniforms.sunlight*fade*(integral*0.041*visibility+bell(d*43.0)*0.97);
+    var sensor: vec2f = delta*uniforms.resolution/min(uniforms.resolution.y,1.137*uniforms.resolution.x);
+    var spokes: vec2f = turn(sensor,0.357);
+    var spokes2: vec2f = turn(sensor,1.1424);
+    var star: f32 = bell(min(abs(spokes.x),abs(spokes.y))*497.1);
+    star += bell(min(abs(spokes2.x),abs(spokes2.y))*391.17);
+    var diffraction: f32 = (star*0.741*bell(d*14.37)+2.71*bell(d*69.0));
+    var light: f32 = integral*0.018*visibility+diffraction*(0.31+0.69*sat(integral*0.31));
+    return vec3f(1.813,0.891,0.237)*uniforms.sunlight*light*fade;
 }
 fn draw(uv: vec2f) -> vec4f {
     var scene: vec4f = textureLoad(worldTex,vec2i(uv*vec2f(textureDimensions(worldTex,0))),0);

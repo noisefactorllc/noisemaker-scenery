@@ -28,8 +28,6 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 float sat(float a) { return clamp(a,0.0,1.0); }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
@@ -38,24 +36,25 @@ vec2 turn(vec2 p, float a) {
 float season() { return 6.28318530718*fract(time); }
 float bell(float x) { return exp(-x*x); }
 float street(float z) {
-    float a = 6.28318530718*fract(z/40.0);
-    return 0.91*sin(a-0.17)+0.481*cos(a*2.0+1.271);
+    float a = 6.28318530718 * fract(z / 40.0);
+    return 0.78 * sin(a - 0.17) + 0.14 * cos(a * 2.0 + 1.271);
 }
+
 vec3 camera() {
     float z = 40.0*fract(travel);
-    return vec3(street(z)+1.351*(approach-0.5),1.091+1.071*altitude+0.039*sin(4.0*season()),z);
+    return vec3(street(z)-0.711+1.291*(approach-0.5),0.974+0.966*altitude+0.039*sin(4.0*season()),z);
 }
 vec3 viewRay(vec2 uv) {
     float t = season();
     float tall = 1.0-smoothstep(0.67,1.51,resolution.x/resolution.y);
     vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,1.137*resolution.x);
     p = turn(p,0.017*sin(2.0*t+0.411));
-    float angle = 0.051*cos(2.0*t)+(street(40.0*fract(travel)+15.0)-camera().x)/15.0;
-    vec2 yz = turn(vec2(p.y,1.061-0.291*tall),-0.077-0.041*cos(t)-0.071*tall);
+    float angle = 0.005*cos(2.0*t)+(street(40.0*fract(travel)+18.0)-camera().x)/18.0;
+    vec2 yz = turn(vec2(p.y,1.061-0.291*tall),-0.062-0.012*cos(t)-0.071*tall);
     vec2 xz = turn(vec2(p.x,yz.y),-angle);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
-vec3 sun() { return normalize(vec3(-0.34,0.391,1.0)); }
+vec3 sun() { return normalize(vec3(-0.319,0.424,1.0)); }
 
 vec3 expose(vec3 c) {
     vec3 light = max(c,vec3(0.0));
@@ -106,14 +105,13 @@ vec3 sprinkle(vec3 ray, float depth, vec3 bg) {
     return light;
 }
 
-
 // Invert the current eye basis and gather the actual gaps between branches.
 vec2 sunPosition() {
     float t = season();
     float tall = 1.0-smoothstep(0.67,1.51,resolution.x/resolution.y);
-    float angle = 0.051*cos(2.0*t)+(street(40.0*fract(travel)+15.0)-camera().x)/15.0;
+    float angle = 0.005*cos(2.0*t)+(street(40.0*fract(travel)+18.0)-camera().x)/18.0;
     vec2 xz = turn(sun().xz,angle);
-    vec2 yz = turn(vec2(sun().y,xz.y),0.077+0.041*cos(t)+0.071*tall);
+    vec2 yz = turn(vec2(sun().y,xz.y),0.062+0.012*cos(t)+0.071*tall);
     vec2 p = vec2(xz.x,yz.x)*(1.061-0.291*tall)/yz.y;
     return vec2(0.5)+turn(p,-0.017*sin(2.0*t+0.411))*min(resolution.y,1.137*resolution.x)/resolution;
 }
@@ -133,7 +131,14 @@ vec3 rays(vec2 uv, float depth, float grit) {
     }
     float fade = 1.0-smoothstep(0.29,0.711,d);
     float visibility = 0.31+0.69*smoothstep(2.0,11.0,depth);
-    return vec3(1.351,0.571,0.171)*sunlight*fade*(integral*0.041*visibility+bell(d*43.0)*0.97);
+    vec2 sensor = delta*resolution/min(resolution.y,1.137*resolution.x);
+    vec2 spokes = turn(sensor,0.357);
+    vec2 spokes2 = turn(sensor,1.1424);
+    float star = bell(min(abs(spokes.x),abs(spokes.y))*497.1);
+    star += bell(min(abs(spokes2.x),abs(spokes2.y))*391.17);
+    float diffraction = (star*0.741*bell(d*14.37)+2.71*bell(d*69.0));
+    float light = integral*0.018*visibility+diffraction*(0.31+0.69*sat(integral*0.31));
+    return vec3(1.813,0.891,0.237)*sunlight*light*fade;
 }
 vec4 draw(vec2 uv) {
     vec4 scene = texelFetch(worldTex,ivec2(uv*vec2(textureSize(worldTex,0))),0);

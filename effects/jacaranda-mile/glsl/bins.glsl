@@ -20,14 +20,14 @@ out vec4 fragColor;
 
 float season() { return 6.28318530718*fract(time); }
 float street(float z) {
-    float a = 6.28318530718*fract(z/40.0);
-    return 0.91*sin(a-0.17)+0.481*cos(a*2.0+1.271);
-}
-vec3 camera() {
-    float z = 40.0*fract(travel);
-    return vec3(street(z)+1.351*(approach-0.5),1.091+1.071*altitude+0.039*sin(4.0*season()),z);
+    float a = 6.28318530718 * fract(z / 40.0);
+    return 0.78 * sin(a - 0.17) + 0.14 * cos(a * 2.0 + 1.271);
 }
 
+vec3 camera() {
+    float z = 40.0*fract(travel);
+    return vec3(street(z)-0.711+1.291*(approach-0.5),0.974+0.966*altitude+0.039*sin(4.0*season()),z);
+}
 vec4 draw(vec2 pixel) {
     int tree = int(pixel.x)/56;
     vec2 intervals = vec2(28.0,23.0);
@@ -43,14 +43,14 @@ vec4 draw(vec2 pixel) {
     vec4 words = vec4(0.0);
     for (int lane = 0; lane < 4; lane++) {
         uint mask = 0u;
-        for (int j = 0; j < 20; j++) {
-            int k = 20*lane+j;
+        for (int j = 0; j < 24; j++) {
+            int k = 24*lane+j;
             vec4 a = texelFetch(woodTex,ivec2(k,2*tree),0);
             vec4 b = texelFetch(woodTex,ivec2(k,2*tree+1),0);
             a.y += dy;
             b.y += dy;
-            if (k>=24) { b.w *= 0.73+0.391*flowers; }
-            if (max(a.z+a.w,b.z+b.w)<0.0 || min(a.z-a.w,b.z-b.w)>58.0) { continue; }
+            if (k>=44 && k<90) { b.w *= 0.73+0.391*flowers; }
+            if (max(a.z+a.w,b.z+b.w)<0.0 || min(a.z-a.w,b.z-b.w)>64.0) { continue; }
             vec2 nearL = max(a.xy*low-a.z*lo+l*a.w,b.xy*low-b.z*lo+l*b.w);
             vec2 nearR = max(a.z*hi-a.xy*high+h*a.w,b.z*hi-b.xy*high+h*b.w);
             if (min(min(nearL.x,nearL.y),min(nearR.x,nearR.y))> -0.021) {

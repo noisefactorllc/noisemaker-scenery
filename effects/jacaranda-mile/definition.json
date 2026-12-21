@@ -130,8 +130,8 @@
   },
   "textures": {
     "_wood": {
-      "width": 80,
-      "height": 32,
+      "width": 96,
+      "height": 49,
       "format": "rgba32f"
     },
     "_bins": {

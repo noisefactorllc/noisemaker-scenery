@@ -53,64 +53,135 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 
 fn season() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn center(z: f32, size: f32) -> f32 { return size*(fract(z/size+0.5)-0.5); }
 fn street(z: f32) -> f32 {
-    var a: f32 = 6.28318530718*fract(z/40.0);
-    return 0.91*sin(a-0.17)+0.481*cos(a*2.0+1.271);
+    var a: f32 = 6.28318530718 * fract(z / 40.0);
+    return 0.78 * sin(a - 0.17) + 0.14 * cos(a * 2.0 + 1.271);
 }
+
 fn camera() -> vec3f {
     var z: f32 = 40.0*fract(uniforms.travel);
-    return vec3f(street(z)+1.351*(uniforms.approach-0.5),1.091+1.071*uniforms.altitude+0.039*sin(4.0*season()),z);
+    return vec3f(street(z)-0.711+1.291*(uniforms.approach-0.5),0.974+0.966*uniforms.altitude+0.039*sin(4.0*season()),z);
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = season();
     var tall: f32 = 1.0-smoothstep(0.67,1.51,uniforms.resolution.x/uniforms.resolution.y);
     var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,1.137*uniforms.resolution.x);
     p = turn(p,0.017*sin(2.0*t+0.411));
-    var angle: f32 = 0.051*cos(2.0*t)+(street(40.0*fract(uniforms.travel)+15.0)-camera().x)/15.0;
-    var yz: vec2f = turn(vec2f(p.y,1.061-0.291*tall),-0.077-0.041*cos(t)-0.071*tall);
+    var angle: f32 = 0.005*cos(2.0*t)+(street(40.0*fract(uniforms.travel)+18.0)-camera().x)/18.0;
+    var yz: vec2f = turn(vec2f(p.y,1.061-0.291*tall),-0.062-0.012*cos(t)-0.071*tall);
     var xz: vec2f = turn(vec2f(p.x,yz.y),-angle);
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
-fn sun() -> vec3f { return normalize(vec3f(-0.34,0.391,1.0)); }
+fn sun() -> vec3f { return normalize(vec3f(-0.319,0.424,1.0)); }
 
 fn shadeTrunk(p: vec3f, n: vec3f, axis: vec3f, ray: vec3f) -> vec3f {
     var t: vec3f = normalize(cross(axis,vec3f(0.271,0.211,0.837)));
     var b: vec3f = cross(t,axis);
     var s: f32 = dot(p,axis);
     var a: f32 = dot(t,p)+0.39*dot(b,p)+0.073*dot(b,n);
-    a += 0.087*noise2(vec2f(a*7.0,s*3.0));
+    a += 0.106*noise2(vec2f(a*5.0,s*1.63))+0.039*sin(s*5.31+7.1*a);
     var st: vec2f = vec2f(a,s);
     var groove: f32 = fbm(st*vec2f(41.11,6.93));
     var hair: f32 = noise2(st*vec2f(211.17,21.71));
     var ridges: f32 = sat(0.61*groove+0.41*hair+0.11*noise2(p.xz*127.1));
-    var l: f32 = sat(dot(n,sun())+0.79*(hair-0.461)+0.141);
+    var cleft: f32 = smoothstep(0.31,0.65,0.81*groove+0.19*hair);
+    var fibre: f32 = noise2(vec2f(97.0*a,s*7.531));
+    var gnarl: vec3f = normalize(n+t*0.41*(cleft-0.481)+b*0.47*(fibre-0.41));
+    var l: f32 = sat(dot(gnarl,sun())+0.61*(hair-0.461)+0.093);
     var rim: f32 = pow(1.0-sat(dot(-ray,n)),3.0);
-    var bark: vec3f = mix(vec3f(0.017,0.011,0.019),vec3f(0.33,0.189,0.091),smoothstep(0.29,0.747,ridges));
-    var shade: vec3f = vec3f(0.491,0.521,0.811)*(0.757+0.37*n.y);
-    var highlight: vec3f = vec3f(4.13,2.711,1.31)*l*(0.19+0.81*smoothstep(0.27,0.61,groove));
-    return bark*(shade+highlight)+vec3f(0.371,0.171,0.071)*rim*l;
+    var bark: vec3f = mix(vec3f(0.017,0.011,0.019),vec3f(0.266,0.157,0.087),smoothstep(0.29,0.747,ridges));
+    var shade: vec3f = vec3f(0.703,0.719,0.901)*(0.791+0.31*n.y);
+    var highlight: vec3f = vec3f(3.719,2.313,1.317)*l*(0.19+0.81*smoothstep(0.27,0.61,groove));
+    return bark*(shade+highlight)*(0.281+0.976*cleft)+vec3f(0.371,0.171,0.071)*rim*l;
 }
-fn clusters(p: vec3f, n: vec3f, ray: vec3f, id: f32) -> vec3f {
-    var uv: vec2f = p.xy+p.z*vec2f(-0.311,-0.71);
-    var layer: vec2f = p.zy+p.x*vec2f(0.391,0.781);
-    var spray: f32 = 0.57*fbm(uv*7.171)+0.43*fbm(layer*5.911);
-    var petal: f32 = 0.46*noise2(uv*77.71)+0.54*noise2(layer*51.77);
-    var moss: f32 = noise2(uv*2.71);
-    var key: f32 = sat(dot(sun(),n)+0.27+0.711*(petal-0.47));
-    var hot: f32 = bell(3.491*length(ray-sun()));
-    var cool: vec3f = vec3f(0.049,0.009,0.141);
-    var warm: vec3f = vec3f(0.711,0.237,1.191);
-    var k: f32 = smoothstep(0.377,0.777,0.511*spray+0.311*petal+0.31*moss);
-    var c: vec3f = mix(cool,warm,k);
-    var green: f32 = smoothstep(0.641,0.74,0.731*hashCell(vec2f(id,11.0))+0.47*moss);
-    c = mix(c,mix(vec3f(0.019,0.051,0.009),vec3f(1.371,1.311,0.09),k),green);
-    var hole: f32 = smoothstep(0.37,0.591,spray);
-    var f: f32 = 0.331+0.131*n.y+0.291*petal;
-    var sunlit: vec3f = vec3f(2.911,1.671,1.31)*key*(0.14+0.71*hole);
-    var haze: vec3f = vec3f(0.319,0.19,0.711)*hole*petal*(1.0-0.77*green);
-    var glint: vec3f = vec3f(2.271,0.671,0.31)*hot*sq(petal)*hole;
-    return c*(vec3f(0.571,0.791,1.31)*f+sunlit)+haze+glint;
+fn clusters(p: vec3f, n: vec3f, ray: vec3f, id: f32, depth: f32) -> vec3f {
+    var uv: vec2f = p.xy + p.z * vec2f(-0.311, -0.71);
+    var layer: vec2f = p.zy + p.x * vec2f(0.391, 0.781);
+    var spray: f32 = 0.56 * fbm(uv * 7.2) + 0.44 * fbm(layer * 6.0);
+    var petal: f32 = 0.46 * noise2(uv * 82.0) + 0.54 * noise2(layer * 58.0);
+    var floret: f32 = noise2(uv * 165.0 + vec2f(3.1 * spray));
+    var moss: f32 = noise2(uv * 2.55);
+    var sunAlign: f32 = sat(dot(ray, sun()));
+    var key: f32 = sat(dot(sun(), n) + 0.30 + 0.68 * (petal - 0.46));
+    var hot: f32 = bell(3.3 * length(ray - sun()));
+    var deepPlum: vec3f = vec3f(0.071, 0.023, 0.179);
+    var richViolet: vec3f = vec3f(0.47, 0.159, 0.891);
+    var brightLilac: vec3f = vec3f(0.86, 0.54, 1.24);
+    var k: f32 = smoothstep(0.32, 0.78, 0.48 * spray + 0.32 * petal + 0.20 * floret);
+    var c: vec3f = mix(deepPlum, richViolet, smoothstep(0.0, 0.58, k));
+    c = mix(c, brightLilac, smoothstep(0.45, 1.0, k));
+    var sunLeafZone: f32 = smoothstep(0.867, 0.981, sunAlign) * smoothstep(0.441, 0.63, moss + 0.29 * hashCell(vec2f(id, 11.0)));
+    var sparseTwig: f32 = smoothstep(0.84, 0.94, 0.62 * hashCell(vec2f(id, 11.0)) + 0.45 * moss);
+    var green: f32 = sat(sunLeafZone*1.17+sparseTwig*0.41)*(1.0-smoothstep(6.391,14.71,depth));
+    green *= 1.0-smoothstep(-0.19,0.11,ray.x);
+    var leafCol: vec3f = mix(vec3f(0.032, 0.072, 0.014), vec3f(0.431, 0.529, 0.037), k);
+    c = mix(c, leafCol, green);
+    var hole: f32 = smoothstep(0.34, 0.60, spray);
+    var f: f32 = 0.357+0.131*n.y+0.28*petal+0.27*sq(1.0-sat(dot(-ray,n)));
+    var sunlit: vec3f = vec3f(2.85, 1.74, 1.48) * key * (0.16 + 0.74 * hole);
+    var scatter: vec3f = vec3f(0.44, 0.24, 0.86) * hole * petal * (1.0 - 0.78 * green);
+    var glint: vec3f = vec3f(2.65, 1.18, 0.54) * hot * sq(petal) * hole;
+    glint += leafCol*(vec3f(1.761,1.517,0.41)*green*bell(3.13*length(ray-sun())));
+    return c * (vec3f(0.71, 0.73, 1.231) * f + sunlit) + scatter + glint;
 }
+
+// Ray entry into the envelope of the linearly varying radius.
+// Use the closest station on the ray as the origin for the quadratic
+// to preserve the silhouette of fine limbs in the distance.
+fn limb(ray: vec3f, a: vec3f, axis: vec3f, base: f32, tip: f32, limit: f32) -> vec2f {
+    var t: f32 = dot(ray,a);
+    var k: f32 = dot(ray,axis);
+    var p: vec3f = a-ray*t;
+    var q: vec3f = axis-ray*k;
+    var h: f32 = base*base-dot(p,p);
+    var endH: f32 = tip*tip-dot(p+q,p+q);
+    var best: vec2f = vec2f(limit,0.0);
+    if (h>0.0 && t>0.0) { best.x = min(best.x,t-sqrt(h)); }
+    if (endH>0.0 && t+k>0.0 && t+k-sqrt(endH)<best.x) { best = vec2f(t+k-sqrt(endH),1.0); }
+    var dr: f32 = tip-base;
+    var b: f32 = base*dr-dot(p,q);
+    var c: f32 = dot(q,q)-dr*dr;
+    if (h<=0.0 && endH<=0.0) {
+        if (b<=0.0 || b>=c) { return best; }
+        var middle: f32 = b/c;
+        var nearestAxis: vec3f = p+middle*q;
+        var r: f32 = base+middle*dr;
+        if (dot(nearestAxis,nearestAxis)>r*r) { return best; }
+    }
+    var denom: f32 = dot(axis,axis)-dr*dr;
+    var disc: f32 = (b*b+h*c)*denom;
+    if (denom>0.000001 && disc>0.0 && (k*b>=0.0 || c!=0.0)) {
+        var root: f32 = sqrt(disc);
+        var u: f32 = 0.0;
+        if (k*b<0.0) { u = (b*k-root)/c; }
+        else { u = -(denom*h+b*b)/max(root+k*b,0.0000001); }
+        var s: f32 = (b+u*k)/denom;
+        if (s>0.0 && s<1.0 && t+u>0.0 && t+u<best.x) { best = vec2f(t+u,s); }
+    }
+    return best;
+}
+
+// Enter a lobe of a blossom spray. The silhouette cuts are evaluated
+// on the surface in branch space so they track both the breeze and parallax.
+fn panicle(dir: vec3f, origin: vec3f, size: f32, seed: vec2f, hit: vec4f) -> vec4f {
+    var invLen: f32 = 1.0/dot(dir,dir);
+    var along: f32 = dot(origin,dir)*invLen;
+    if (along<0.0 || along-size*sqrt(invLen)>=hit.w) { return hit; }
+    var side: vec3f = (dir*along-origin)/size;
+    var h: f32 = 1.0-dot(side,side);
+    if (h<0.0) { return hit; }
+    var delta: f32 = sqrt(h*invLen);
+    var depth: f32 = along-size*delta;
+    if (depth>=hit.w) { return hit; }
+    var n: vec3f = side-dir*delta;
+    var plane: vec2f = n.xy+n.z*vec2f(0.687,-0.41);
+    var spikes: f32 = noise2(plane*5.33+seed);
+    var buds: f32 = noise2((n.zy+0.41*n.xy)*21.37+seed);
+    if (h+spikes*0.51+buds*0.611<0.611 || spikes+buds<0.36) { return hit; }
+    return vec4f(n,depth);
+}
+
 fn canopy(ray: vec3f, bg: vec4f, mirrorEye: i32) -> vec4f {
     if (ray.z <= 0.0) { return bg; }
     var q: vec2f = ray.xy/(abs(ray.xy)+vec2f(ray.z));
@@ -127,56 +198,67 @@ fn canopy(ray: vec3f, bg: vec4f, mirrorEye: i32) -> vec4f {
         if (dot(vec4f(1.0),words)<0.5) { continue; }
         for (var lane: i32 = 0; lane < 4; lane++) {
             var bits: u32 = u32(words[lane]);
-            for (var j: i32 = 0; j < 20; j++) {
+            for (var j: i32 = 0; j < 24; j++) {
                 if (bits == 0u) { break; }
-                var k: i32 = 20*lane+i32(bitcast<u32>(f32(bits & (~bits+1u)))>>23u)-127;
+                var k: i32 = 24*lane+i32(bitcast<u32>(f32(bits & (~bits+1u)))>>23u)-127;
                 bits = bits & (bits-1u);
                 var a: vec4f = textureLoad(woodTex,vec2i(k,2*i),0);
                 var b: vec4f = textureLoad(woodTex,vec2i(k,2*i+1),0);
                 a.y += dy;
                 b.y += dy;
                 var tip: f32 = b.w;
-                if (k >= 24) { tip = 0.019; }
-                var axis: vec3f = b.xyz-a.xyz;
-                var proj: vec3f = axis-ray*dot(ray,axis);
-                var s: f32 = sat(-dot(proj,a.xyz)/max(0.000001,dot(proj,proj)));
-                var c: vec3f = a.xyz+s*axis;
-                var d: f32 = dot(ray,c);
-                var w: f32 = mix(a.w,tip,s);
-                var delta: vec3f = ray*d-c;
-                var h: f32 = w*w-dot(delta,delta);
-                if (h>0.0 && d-w < nearest && d > 0.1) {
-                    var hit: f32 = d-sqrt(h);
-                    if (hit < nearest) {
-                        nearest = hit;
-                        normal = normalize(ray*hit-c);
-                        point = ray*hit-a.xyz;
-                        tangent = normalize(axis);
-                        leaf = -1.0;
+                if (k >= 44 && k<90) { tip = min(0.013,a.w*0.371); }
+                var leafAxis: vec3f = b.xyz-a.xyz;
+                var axis: vec3f = leafAxis;
+                var contact: vec2f = vec2f(nearest,0.0);
+                if (k>=44 && k<84) {
+                    // The bent joint fits inside the hull of the base and
+                    // bloom spheres, so the existing tile mask covers it.
+                    var mid: vec4f = textureLoad(woodTex,vec2i(k,33+i),0);
+                    mid.y += dy;
+                    axis = mid.xyz-a.xyz;
+                    contact = limb(ray,a.xyz,axis,a.w,mid.w,nearest);
+                    var outer: vec2f = limb(ray,mid.xyz,b.xyz-mid.xyz,mid.w,tip,contact.x);
+                    if (outer.x < contact.x) {
+                        a = mid;
+                        axis = b.xyz-mid.xyz;
+                        contact = outer;
                     }
+                } else { contact = limb(ray,a.xyz,axis,a.w,tip,nearest); }
+                if (contact.x<nearest && contact.x>0.0) {
+                    nearest = contact.x;
+                    normal = normalize(ray*nearest-(a.xyz+axis*contact.y));
+                    point = ray*nearest-a.xyz;
+                    if (k<4 || k>=90) {
+                        point = ray*nearest-textureLoad(woodTex,vec2i(0,2*i),0).xyz-vec3f(0.0,dy,0.0);
+                    }
+                    tangent = normalize(axis);
+                    if (k<4 || k>=90) { tangent = vec3f(0.0,1.0,0.0); }
+                    leaf = -1.0;
                 }
-                if (k < 24 || b.z-b.w*1.13 > nearest*ray.z) { continue; }
+                if (k < 44 || k>=90 || b.z-b.w*1.13 > nearest*ray.z) { continue; }
                 var radius: f32 = b.w*(0.73+0.391*uniforms.flowers);
-                var scale: vec3f = vec3f(1.0,1.411,1.0);
+                var scale: vec3f = vec3f(1.0,1.171,1.0);
                 var v: vec3f = b.xyz*scale;
                 var dir: vec3f = ray*scale;
                 var u: f32 = dot(v,dir)/dot(dir,dir);
-                if (u < 0.0 || u-radius > nearest) { continue; }
-                var off: vec3f = (u*dir-v)/radius;
-                var r2: f32 = dot(off,off);
-                if (r2>1.0) { continue; }
-                var uv: vec2f = off.xy+vec2f(-0.311,-0.791)*off.z+vec2f(f32(k),f32(i%8));
-                var cut: vec2f = off.zy+vec2f(0.391,0.781)*off.x+vec2f(f32(k)*0.39,0.0);
-                var leafage: f32 = noise2(uv*6.917);
-                var pod: f32 = noise2(cut*19.31);
-                var high: f32 = 0.017+0.337*leafage+0.437*pod+0.197*noise2(uv*39.73);
-                if (r2 >= high || pod+leafage<0.391) { continue; }
-                var entry: f32 = u-radius*sqrt((high-r2)/dot(dir,dir));
-                if (entry>=nearest) { continue; }
-                nearest = entry;
-                point = ray*entry-b.xyz;
-                normal = normalize(point*scale*scale);
-                leaf = f32(k+80*(i%8));
+                if (u<0.0 || u-radius>=nearest) { continue; }
+                var off: vec3f = u*dir-v;
+                if (dot(off,off)>radius*radius) { continue; }
+                var seed: vec2f = vec2f(f32(k),f32(i%8));
+                var along: vec3f = vec3f(leafAxis.x,0.0,leafAxis.z);
+                var axisU: vec3f = along*inverseSqrt(max(0.001,dot(along,along)))*radius;
+                var axisV: vec3f = vec3f(axisU.z,0.0,-axisU.x);
+                var axisW: vec3f = vec3f(0.0,radius,0.0);
+                var hit: vec4f = panicle(dir,v-0.071*axisW,0.611*radius,seed,vec4f(0.0,0.0,0.0,nearest));
+                hit = panicle(dir,v+0.511*axisU-0.053*axisW,0.461*radius,seed+vec2f(5.71),hit);
+                hit = panicle(dir,v+0.429*axisV+0.21*axisW,0.479*radius,seed+vec2f(13.13),hit);
+                hit = panicle(dir,v-0.51*axisV+0.109*axisU,0.417*radius,seed+vec2f(11.39),hit);
+                if (hit.w>=nearest) { continue; }
+                nearest = hit.w;
+                point = ray*nearest-b.xyz;
+                normal = normalize(hit.xyz*scale);
+                leaf = f32(k+96*(i%8));
             }
         }
     }
@@ -187,21 +269,76 @@ fn canopy(ray: vec3f, bg: vec4f, mirrorEye: i32) -> vec4f {
         var h: f32 = camera().y*(1.0-2.0*f32(mirrorEye))+nearest*ray.y;
         c *= 0.33+0.67*smoothstep(0.091,0.719,h);
     }
-    else { c = clusters(point,normal,ray,leaf); }
-    var amount: f32 = 1.0-smoothstep(39.0,54.0,nearest);
+    else { c = clusters(point,normal,ray,leaf,nearest); }
+    var amount: f32 = 1.0-smoothstep(49.0,62.0,nearest);
     return vec4f(mix(bg.rgb,c,amount),mix(bg.a,nearest,amount));
 }
-fn bands(d: f32, r: f32, aa: f32) -> f32 { return 1.0-smoothstep(max(0.0,r-aa),r+aa,abs(d)); }
 
 fn sky(ray: vec3f) -> vec3f {
     var d: f32 = length(ray-sun());
     var light: vec3f = vec3f(19.71,8.11,2.471)*bell(d*31.31)+vec3f(3.17,1.17,0.31)*bell(d*6.9);
-    var cloud: f32 = fbm(ray.xy*6.137);
-    var c: vec3f = mix(vec3f(0.171,0.331,0.791),vec3f(1.711,1.351,1.511),cloud);
+    var cloud: f32 = smoothstep(0.337,0.617,fbm(ray.xy*17.137));
+    var c: vec3f = mix(vec3f(0.241,0.471,0.713),vec3f(1.419,1.39,1.371),cloud);
     c += light*uniforms.sunlight;
     return c;
 }
 
+fn bands(d: f32, r: f32, aa: f32) -> f32 {
+    return 1.0-smoothstep(max(0.0,r-aa),r+aa,abs(d));
+}
+fn pedestal(x: f32, h: f32, slope: f32, span: f32, d: f32, bg: vec4f) -> vec4f {
+    var u: f32 = 1.0;
+    var bevel: f32 = 0.0;
+    var radius: f32 = 0.0;
+    var a: vec2f = textureLoad(woodTex,vec2i(0,32),0).xy;
+    for (var i: i32 = 1; i<16; i++) {
+        var b: vec2f = textureLoad(woodTex,vec2i(i,32),0).xy;
+        var gradient: f32 = (b.y-a.y)/(b.x-a.x);
+        var r: f32 = a.y+gradient*(h-a.x);
+        var v: f32 = slope*gradient;
+        var den: f32 = 1.0-v*v;
+        var disc: f32 = r*r-den*x*x;
+        if (disc>=0.0 && (r*v>0.0 || den!=0.0)) {
+            var root: f32 = sqrt(disc);
+            var t: f32 = 0.0;
+            if (r*v>0.0) { t = (x*x-r*r)/(r*v+root); }
+            else { t = (r*v-root)/den; }
+            var y: f32 = h+slope*t;
+            if (y>=a.x-0.0000002 && y<=b.x+0.0000002 && t<u && abs(t)<0.29) {
+                u = t;
+                bevel = gradient;
+                radius = max(0.001,r+v*t);
+            }
+        }
+        a = b;
+    }
+    // Close both ends, including the view from below the reflected eye.
+    if (abs(slope)>0.000001) {
+        for (var end: i32 = 0; end<2; end++) {
+            var cap: vec2f = textureLoad(woodTex,vec2i(end*15,32),0).xy;
+            var t: f32 = (cap.x-h)/slope;
+            if (t<u && t*t+x*x<=cap.y*cap.y) {
+                u = t;
+                bevel = (1.0-2.0*f32(end))*100.0;
+                radius = cap.y;
+            }
+        }
+    }
+    var depth: f32 = d+u/span;
+    if (u>0.29 || depth>=bg.a) { return bg; }
+    var h2: f32 = h+u*slope;
+    var r: f32 = x/radius;
+    var facing: f32 = -u/radius;
+    var edge: f32 = clamp(-bevel/sqrt(1.0+bevel*bevel),-1.0,1.0);
+    var knobs: f32 = 0.5+0.5*sin(16.0*atan2(r,facing+0.000001));
+    var flutes: f32 = smoothstep(0.417,0.466,h2)*(1.0-smoothstep(0.849,0.897,h2));
+    var ribs: f32 = 0.39+0.47*flutes*knobs;
+    var gloss: f32 = bell((r+0.447+0.17*knobs*flutes)*17.1)+0.453*bell((r-0.767)*31.0);
+    var iron: vec3f = vec3f(0.057,0.063,0.089)*(ribs+0.43*abs(r))+vec3f(0.59,0.371,0.149)*gloss;
+    iron += max(0.0,edge)*(0.41+0.59*facing)*vec3f(0.391,0.233,0.147);
+    iron *= (1.0+min(0.0,edge)*0.81)*(0.211+0.789*smoothstep(0.151,0.271,h2));
+    return vec4f(iron,depth);
+}
 
 fn lanternProfile(y: f32) -> f32 {
     var body: f32 = 0.067+0.039*bell((y-0.39)*0.97);
@@ -220,7 +357,7 @@ fn lanterns(eye: vec3f, ray: vec3f, bg: vec4f) -> vec4f {
     var rd: vec2f = ray.xz/max(0.001,cosY);
     for (var j: i32 = 0; j<8; j++) {
         var side: f32 = 2.0*f32(j%2)-1.0;
-        var z: f32 = 1.83+10.0*f32(j/2)+0.39*side;
+        var z: f32 = 4.88+10.0*f32(j/2)+1.761*side;
         var pos: vec2f = vec2f(street(z)+4.27*side-eye.x,40.0*fract((z-eye.z+1.0)/40.0)-1.0);
         var along: f32 = dot(rd,pos);
         var crossX: f32 = pos.x*rd.y-pos.y*rd.x;
@@ -228,10 +365,15 @@ fn lanterns(eye: vec3f, ray: vec3f, bg: vec4f) -> vec4f {
         var d: f32 = along/cosY;
         if (d-0.53 > front.a) { continue; }
         var h: f32 = eye.y+ray.y*d;
-        if (h<0.0 || h>4.77) { continue; }
+        if (h>4.77) { continue; }
+        if (h<1.59 && abs(crossX)<0.28) {
+            var plinth: vec4f = pedestal(crossX,h,ray.y/cosY,cosY,d,front);
+            front = mix(front,plinth,1.0-smoothstep(31.0,37.71,d));
+        }
+        if (h<1.33) { continue; }
         var beam: f32 = uniforms.lamps*bell(3.0*length(vec2f(crossX,h-3.51)));
         var fire: vec3f = vec3f(3.17,1.319,0.271);
-        front = vec4f(front.rgb+fire*0.19*beam,front.a);
+        front = vec4f(front.rgb+fire*0.19*beam*(1.0-smoothstep(32.0,37.71,d)),front.a);
         var w: f32 = lanternProfile(h);
         var r: f32 = crossX/max(0.001,w);
         var aa: f32 = 0.79*d/uniforms.resolution.y;
@@ -246,11 +388,13 @@ fn lanterns(eye: vec3f, ray: vec3f, bg: vec4f) -> vec4f {
             var core: f32 = bell(11.1*(h-3.471))*bell(2.67*r);
             c += glass*(vec3f(0.271,0.161,0.091)*facing+fire*uniforms.lamps*(0.29+core*3.111));
         }
+        if (d-w*facing/cosY >= front.a) { continue; }
         var a: f32 = occ*(1.0-smoothstep(31.0,37.71,d));
         front = mix(front,vec4f(c,d-w*facing/cosY),a);
     }
     return front;
 }
+
 fn draw(uv: vec2f) -> vec4f {
     var ray: vec3f = viewRay(uv)*vec3f(1.0,-1.0,1.0);
     if (ray.y < 0.0) { return vec4f(0.0); }

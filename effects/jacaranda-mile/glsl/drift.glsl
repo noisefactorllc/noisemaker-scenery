@@ -24,19 +24,17 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
-
 float season() { return 6.28318530718*fract(time); }
+float bell(float x) { return exp(-x*x); }
 float street(float z) {
-    float a = 6.28318530718*fract(z/40.0);
-    return 0.91*sin(a-0.17)+0.481*cos(a*2.0+1.271);
+    float a = 6.28318530718 * fract(z / 40.0);
+    return 0.78 * sin(a - 0.17) + 0.14 * cos(a * 2.0 + 1.271);
 }
+
 vec3 camera() {
     float z = 40.0*fract(travel);
-    return vec3(street(z)+1.351*(approach-0.5),1.091+1.071*altitude+0.039*sin(4.0*season()),z);
+    return vec3(street(z)-0.711+1.291*(approach-0.5),0.974+0.966*altitude+0.039*sin(4.0*season()),z);
 }
-
 vec4 draw(vec2 pixel) {
     float id = floor(pixel.x);
     float seed = hashCell(vec2(id,3.0));
