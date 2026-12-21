@@ -18,12 +18,12 @@ uniform highp sampler2D poseTex;
 uniform highp sampler2D boundsTex;
 out vec4 fragColor;
 
-vec3 sun() { return normalize(vec3(-0.39,0.236,1.0)); }
+vec3 sun() { return normalize(vec3(0.945,0.145,1.0)); }
 
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
     vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 19; g++) {
+    for (int g = 0; g < 35; g++) {
         vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
         vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
         vec3 t0g = (lo.xyz-eye)*inv;
@@ -48,6 +48,25 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
             float nearT = max(a.x,max(a.y,a.z));
             float farT = min(b.x,min(b.y,b.z));
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
+                if (g >= 26 && g < 32) {
+                    int part = (i-312)%24;
+                    if (part <= 7) {
+                        // Clip the four corners of the hull and passenger decks.
+                        // The same planes cut primary, reflected and solar rays.
+                        float run = 0.22;
+                        float rake = 0.56;
+                        if (part < 2) { run = 1.22; rake = 0.69; }
+                        for (int j = 0; j < 4; j++) {
+                            vec2 signs = vec2(1.0-2.0*float(j%2),1.0-2.0*float(j/2));
+                            vec2 wall = signs*vec2(rake,1.0);
+                            float depth = dot(wall,d.xz);
+                            float gap = dot(vec2(rake,1.0),extent.xz)-rake*run-dot(wall,o.xz);
+                            if (depth < 0.0) { nearT = max(nearT,gap/min(-0.00000001,depth)); }
+                            else { farT = min(farT,gap/max(0.00000001,depth)); }
+                        }
+                        if (nearT >= min(farT,best.x)) { continue; }
+                    }
+                }
                 best = vec3(nearT,float(i),farT-nearT);
             }
         }

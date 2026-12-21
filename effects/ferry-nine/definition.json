@@ -119,12 +119,12 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 228,
+      "height": 420,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 19,
+      "height": 35,
       "format": "rgba32f"
     },
     "_solar": {
@@ -133,9 +133,9 @@
       "format": "rgba32f"
     },
     "_land": {
-      "width": 640,
-      "height": 512,
-      "format": "rgba32f"
+      "width": 896,
+      "height": 768,
+      "format": "rgba16f"
     },
     "_world": {
       "width": {

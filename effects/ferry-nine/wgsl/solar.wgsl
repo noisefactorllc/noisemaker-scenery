@@ -17,12 +17,12 @@ struct Uniforms {
 @group(0) @binding(1) var poseTex: texture_2d<f32>;
 @group(0) @binding(2) var boundsTex: texture_2d<f32>;
 
-fn sun() -> vec3f { return normalize(vec3f(-0.39,0.236,1.0)); }
+fn sun() -> vec3f { return normalize(vec3f(0.945,0.145,1.0)); }
 
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
     var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
-    for (var g: i32 = 0; g < 19; g++) {
+    for (var g: i32 = 0; g < 35; g++) {
         var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
         var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
         var t0g: vec3f = (lo.xyz-eye)*inv;
@@ -47,6 +47,25 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
             var nearT: f32 = max(a.x,max(a.y,a.z));
             var farT: f32 = min(b.x,min(b.y,b.z));
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
+                if (g >= 26 && g < 32) {
+                    var part: i32 = (i-312)%24;
+                    if (part <= 7) {
+                        // Clip the four corners of the hull and passenger decks.
+                        // The same planes cut primary, reflected and solar rays.
+                        var run: f32 = 0.22;
+                        var rake: f32 = 0.56;
+                        if (part < 2) { run = 1.22; rake = 0.69; }
+                        for (var j: i32 = 0; j < 4; j++) {
+                            var signs: vec2f = vec2f(1.0-2.0*f32(j%2),1.0-2.0*f32(j/2));
+                            var wall: vec2f = signs*vec2f(rake,1.0);
+                            var depth: f32 = dot(wall,d.xz);
+                            var gap: f32 = dot(vec2f(rake,1.0),extent.xz)-rake*run-dot(wall,o.xz);
+                            if (depth < 0.0) { nearT = max(nearT,gap/min(-0.00000001,depth)); }
+                            else { farT = min(farT,gap/max(0.00000001,depth)); }
+                        }
+                        if (nearT >= min(farT,best.x)) { continue; }
+                    }
+                }
                 best = vec3f(nearT,f32(i),farT-nearT);
             }
         }
