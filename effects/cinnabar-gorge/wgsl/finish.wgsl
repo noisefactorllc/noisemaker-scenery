@@ -12,36 +12,53 @@ struct Uniforms {
     strata: f32,
     dust: f32,
     shadows: f32,
-    _pad0: f32,
-};
-
+}
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var worldSampler: sampler;
-@group(0) @binding(2) var worldTex: texture_2d<f32>;
-@group(0) @binding(3) var glowSampler: sampler;
-@group(0) @binding(4) var glowTex: texture_2d<f32>;
+@group(0) @binding(1) var worldTex: texture_2d<f32>;
+@group(0) @binding(2) var glowTex: texture_2d<f32>;
 
+fn worldAt(uv: vec2f) -> vec4f {
+    var size: vec2f = vec2f(textureDimensions(worldTex,0));
+    var p: vec2f = clamp(uv*size-vec2f(0.5),vec2f(0.0),size-vec2f(1.001));
+    var i: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var a: vec4f = mix(textureLoad(worldTex,i,0),textureLoad(worldTex,i+vec2i(1,0),0),f.x);
+    var b: vec4f = mix(textureLoad(worldTex,i+vec2i(0,1),0),textureLoad(worldTex,i+vec2i(1,1),0),f.x);
+    return mix(a,b,f.y);
+}
+fn glowAt(uv: vec2f) -> vec4f {
+    var size: vec2f = vec2f(textureDimensions(glowTex,0));
+    var p: vec2f = clamp(uv*size-vec2f(0.5),vec2f(0.0),size-vec2f(1.001));
+    var i: vec2i = vec2i(floor(p));
+    var f: vec2f = fract(p);
+    var a: vec4f = mix(textureLoad(glowTex,i,0),textureLoad(glowTex,i+vec2i(1,0),0),f.x);
+    var b: vec4f = mix(textureLoad(glowTex,i+vec2i(0,1),0),textureLoad(glowTex,i+vec2i(1,1),0),f.x);
+    return mix(a,b,f.y);
+}
 fn acesFilm(x: vec3f) -> vec3f {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+    return clamp((x * (2.51 * x + vec3f(0.03))) / (x * (2.43 * x + vec3f(0.59)) + vec3f(0.14)), vec3f(0.0), vec3f(1.0));
 }
 
-@fragment
-fn main(@location(0) uvIn: vec2f) -> @location(0) vec4f {
-    let uv = vec2f(uvIn.x, 1.0 - uvIn.y);
-    let px = 1.0 / max(uniforms.resolution * 0.5, vec2f(1.0));
-    var col = textureSample(worldTex, worldSampler, uv).rgb;
-    let g0 = textureSample(glowTex, glowSampler, uv).rgb;
-    let g1 = 0.25 * (
-        textureSample(glowTex, glowSampler, clamp(uv + vec2f(px.x * 2.4, 0.0), vec2f(0.001), vec2f(0.999))).rgb +
-        textureSample(glowTex, glowSampler, clamp(uv - vec2f(px.x * 2.4, 0.0), vec2f(0.001), vec2f(0.999))).rgb +
-        textureSample(glowTex, glowSampler, clamp(uv + vec2f(0.0, px.y * 2.4), vec2f(0.001), vec2f(0.999))).rgb +
-        textureSample(glowTex, glowSampler, clamp(uv - vec2f(0.0, px.y * 2.4), vec2f(0.001), vec2f(0.999))).rgb
+fn draw(uv: vec2f) -> vec4f {
+    var px: vec2f = vec2f(1.0) / max(uniforms.resolution * 0.5, vec2f(1.0));
+    var col: vec3f = worldAt(uv).rgb;
+    var g0: vec3f = glowAt(uv).rgb;
+    var g1: vec3f = 0.25 * (
+        glowAt(clamp(uv + vec2f(px.x * 2.4, 0.0), vec2f(0.001), vec2f(0.999))).rgb +
+        glowAt(clamp(uv - vec2f(px.x * 2.4, 0.0), vec2f(0.001), vec2f(0.999))).rgb +
+        glowAt(clamp(uv + vec2f(0.0, px.y * 2.4), vec2f(0.001), vec2f(0.999))).rgb +
+        glowAt(clamp(uv - vec2f(0.0, px.y * 2.4), vec2f(0.001), vec2f(0.999))).rgb
     );
     col += (0.55 * g0 + 0.45 * g1) * mix(0.22, 0.42, clamp(uniforms.sunbeam, 0.0, 1.0));
     col = acesFilm(col * 1.06);
     col = pow(max(col, vec3f(0.0)), vec3f(1.0 / 2.2));
-    let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
-    let tint = mix(vec3f(0.96, 0.94, 1.06), vec3f(1.06, 0.99, 0.91), smoothstep(0.16, 0.78, luma));
+    var luma: f32 = dot(col, vec3f(0.2126, 0.7152, 0.0722));
+    var tint: vec3f = mix(vec3f(0.96, 0.94, 1.06), vec3f(1.06, 0.99, 0.91), smoothstep(0.16, 0.78, luma));
     col = clamp(col * mix(vec3f(1.0), tint, 0.35 + 0.35 * clamp(uniforms.shadows, 0.0, 1.0)), vec3f(0.0), vec3f(1.0));
     return vec4f(col, 1.0);
+}
+
+@fragment
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }
