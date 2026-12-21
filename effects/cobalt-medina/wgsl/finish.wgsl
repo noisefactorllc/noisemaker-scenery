@@ -25,11 +25,36 @@ fn acesFilm(x: vec3f) -> vec3f {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
 }
 
+
+// Opposing depth slopes cancel on a flat facade and accumulate in
+// reveals, under tiled eaves and where pottery meets stone.
+fn obscurance(uv: vec2f, depth: f32) -> f32 {
+    var sum: f32 = 0.0;
+    var r: f32 = clamp(0.079*min(uniforms.resolution.x*1.32,uniforms.resolution.y)/max(0.21,depth),2.0,22.0);
+    var spoke: vec2f = vec2f(0.942,0.335);
+    for (var j: i32 = 0; j<8; j++) {
+        var pixels: f32 = 1.0+r*(0.089+0.11*f32(j));
+        var span: vec2f = floor(spoke*pixels+vec2f(0.5));
+        var shift: vec2f = span/uniforms.resolution;
+        var a: f32 = textureSampleLevel(worldTex,worldSampler,uv-shift,0.0).a;
+        var b: f32 = textureSampleLevel(worldTex,worldSampler,uv+shift,0.0).a;
+        var delta: vec2f = vec2f(depth)-vec2f(a,b);
+        var len: f32 = depth*length(span)/min(uniforms.resolution.x*1.32,uniforms.resolution.y);
+        var slope: vec2f = delta*inverseSqrt(delta*delta+vec2f(1.31*len*len+0.000003));
+        var weight: vec2f = vec2f(1.0)-smoothstep(vec2f(0.097),vec2f(0.49),abs(delta));
+        var factor: f32 = slope.x*weight.x+slope.y*weight.y;
+        sum += clamp(factor-0.11,0.0,1.71);
+        spoke = vec2f(0.36236*spoke.x-0.93204*spoke.y,0.93204*spoke.x+0.36236*spoke.y);
+    }
+    return exp(-sum*0.094);
+}
+
 @fragment
 fn main(@location(0) uvIn: vec2f) -> @location(0) vec4f {
     let uv = vec2f(uvIn.x, 1.0 - uvIn.y);
     let px = 1.0 / max(uniforms.resolution * 0.5, vec2f(1.0));
-    var col = textureSample(worldTex, worldSampler, uv).rgb;
+    let surface = textureSample(worldTex, worldSampler, uv);
+    var col = surface.rgb*obscurance(uv,surface.a);
     let g0 = textureSample(glowTex, glowSampler, uv).rgb;
     let g1 = 0.25 * (
         textureSample(glowTex, glowSampler, clamp(uv + vec2f(px.x * 2.4, 0.0), vec2f(0.001), vec2f(0.999))).rgb +

@@ -77,47 +77,114 @@
   },
   "defaultProgram": "search user, filter, render\n\nlet alleyWalk = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet laneSway = osc(type: oscKind.sine, min: 0.32, max: 0.68, speed: 1, offset: 0.0)\nlet stepLift = osc(type: oscKind.sine, min: 0.40, max: 0.60, speed: 2, offset: 0.25)\nlet brassGlow = osc(type: oscKind.sine, min: 0.68, max: 0.88, speed: 2, offset: 0.14)\nlet duskSky = osc(type: oscKind.sine, min: 0.54, max: 0.72, speed: 1, offset: 0.32)\n\ncobaltMedina(\n  travel: alleyWalk,\n  stroll: laneSway,\n  altitude: stepLift,\n  lanterns: brassGlow,\n  cobalt: 0.72,\n  wetness: 0.64,\n  twilight: duskSky,\n  foliage: 0.66\n)\n  .subchain(name: \"optics\", id: \"med\") {\n    .fxaa(strength: 0.54, sharpness: 1.04)\n    .bloom(threshold: 0.72, softKnee: 0.18, radius: 18, intensity: 0.22, taps: 15)\n    .grade(vibrance: 0.10, vignetteAmount: 0.22, vigHiProtect: 0.84)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
-    "resolution": { "slot": 0, "components": "xy" },
-    "time":       { "slot": 0, "components": "z" },
-    "travel":     { "slot": 0, "components": "w" },
-    "stroll":     { "slot": 1, "components": "x" },
-    "altitude":   { "slot": 1, "components": "y" },
-    "lanterns":   { "slot": 1, "components": "z" },
-    "cobalt":     { "slot": 1, "components": "w" },
-    "wetness":    { "slot": 2, "components": "x" },
-    "twilight":   { "slot": 2, "components": "y" },
-    "foliage":    { "slot": 2, "components": "z" }
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "stroll": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "lanterns": {
+      "slot": 1,
+      "components": "z"
+    },
+    "cobalt": {
+      "slot": 1,
+      "components": "w"
+    },
+    "wetness": {
+      "slot": 2,
+      "components": "x"
+    },
+    "twilight": {
+      "slot": 2,
+      "components": "y"
+    },
+    "foliage": {
+      "slot": 2,
+      "components": "z"
+    }
   },
   "textures": {
     "_world": {
-      "width": { "scale": 1.0 },
-      "height": { "scale": 1.0 },
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
       "format": "rgba16f"
     },
     "_glow": {
-      "width": { "scale": 0.5 },
-      "height": { "scale": 0.5 },
+      "width": {
+        "scale": 0.5
+      },
+      "height": {
+        "scale": 0.5
+      },
+      "format": "rgba16f"
+    },
+    "_lime": {
+      "width": 768,
+      "height": 768,
       "format": "rgba16f"
     }
   },
   "passes": [
     {
+      "name": "lime",
+      "program": "lime",
+      "inputs": {},
+      "outputs": {
+        "color": "_lime"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
-      "outputs": { "color": "_world" }
+      "inputs": {
+        "limeTex": "_lime"
+      },
+      "outputs": {
+        "color": "_world"
+      },
+      "samplerTypes": {
+        "limeSampler": "repeat"
+      }
     },
     {
       "name": "glow",
       "program": "glow",
-      "inputs": { "worldTex": "_world" },
-      "outputs": { "color": "_glow" }
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
     },
     {
       "name": "finish",
       "program": "finish",
-      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
-      "outputs": { "color": "outputTex" }
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
     }
   ]
 }
