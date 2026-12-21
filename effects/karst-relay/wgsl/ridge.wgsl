@@ -48,10 +48,14 @@ fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
-
-fn cycle() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn wrap(v: f32, per: f32) -> f32 { return per*fract(v/per+0.5)-0.5*per; }
 fn bell(v: f32) -> f32 { return exp(-v*v); }
+fn taper(y: f32) -> f32 { return 0.0171*(y+13.0); }
+fn bedJoint(layer: f32) -> f32 {
+    return max(0.0,0.107-0.671*abs(fract(layer)-0.5));
+}
+fn bedding(p: vec3f) -> f32 { return 0.431*p.y+0.079*p.x; }
+fn cycle() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn lineHeight(z: f32) -> f32 {
     var x: f32 = wrap(z-10.0,48.0)/24.0;
     return (x*x-1.0)*(1.171+0.511*uniforms.sag);
@@ -59,25 +63,29 @@ fn lineHeight(z: f32) -> f32 {
 fn camera() -> vec3f {
     var z: f32 = 48.0*fract(uniforms.travel);
     var t: f32 = cycle();
-    return vec3f(-2.031+0.17*sin(3.0*t)+0.191*(uniforms.approach-0.5),lineHeight(z)-3.041+(uniforms.altitude-0.5)*1.1,z);
+    return vec3f(-2.137+0.111*sin(3.0*t)+0.191*(uniforms.approach-0.5),lineHeight(z)-3.041+(uniforms.altitude-0.5)*1.1,z);
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = cycle();
     var tall: f32 = 1.0-smoothstep(0.69,1.59,uniforms.resolution.x/uniforms.resolution.y);
     var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,1.157*uniforms.resolution.x);
     p = turn(p,0.023*sin(3.0*t+0.431)+0.009*cos(t));
-    var yz: vec2f = turn(vec2f(p.y,1.11-0.32*tall),0.117+0.037*sin(2.0*t+0.171)+0.031*tall);
-    var xz: vec2f = turn(vec2f(p.x,yz.y),-0.067-0.17*(uniforms.approach-0.5)-0.071*tall);
+    var yz: vec2f = turn(vec2f(p.y,1.073-0.307*tall),0.103+0.031*sin(2.0*t+0.171)+0.031*tall);
+    var xz: vec2f = turn(vec2f(p.x,yz.y),-0.057-0.121*(uniforms.approach-0.5)-0.071*tall);
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
-fn sun() -> vec3f { return normalize(vec3f(-0.277,0.042+0.073*uniforms.sunrise,1.0)); }
-
+fn sun() -> vec3f { return normalize(vec3f(-0.311,0.049+0.043*uniforms.sunrise,1.0)); }
 fn draw(pixel: vec2f) -> vec4f {
     var x: f32 = (pixel.x-1024.0)/291.0;
     var id: f32 = floor(pixel.y);
-    var r: f32 = fbm(vec2f(x*4.711,id*14.371));
-    var height: f32 = 0.029+0.24*abs(x+0.243)-0.047*id+0.17*(r-0.491);
-    return vec4f(height+0.03*(uniforms.sunrise-0.5),0.0,0.0,1.0);
+    var r: f32 = fbm(vec2f(x*3.517,id*14.371));
+    var ribs: f32 = fbm(vec2f(x*33.71,id+43.11));
+    var mist: f32 = fbm(vec2f(x*7.17,21.73-id));
+    var scar: f32 = abs(fbm(vec2f(x*5.13,9.17-id))-0.53);
+    var height: f32 = 0.007+0.113*abs(x+0.231)-0.039*id+0.173*(r-0.491)+0.023*(ribs-0.5);
+    height += 0.067*(scar-0.13)+0.0031*hashCell(floor(pixel));
+    var light: f32 = fbm(vec2f(x*13.71,id+1.17))-0.31*scar;
+    return vec4f(height+0.03*(uniforms.sunrise-0.5),light,ribs,mist);
 }
 
 @fragment

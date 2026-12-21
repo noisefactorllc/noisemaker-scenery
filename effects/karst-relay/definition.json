@@ -135,7 +135,7 @@
       "format": "rgba32f"
     },
     "_grove": {
-      "width": 90,
+      "width": 192,
       "height": 2,
       "format": "rgba32f"
     },
@@ -151,11 +151,45 @@
     },
     "_world": {
       "width": {
-        "scale": 0.774
+        "scale": 1.0
       },
       "height": {
-        "scale": 0.774
+        "scale": 1.0
       },
+      "format": "rgba16f"
+    },
+    "_sides": {
+      "width": 1024,
+      "height": 512,
+      "format": "rgba32f"
+    },
+    "_cap": {
+      "width": 128,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_peak": {
+      "width": 32,
+      "height": 16,
+      "format": "rgba32f"
+    },
+    "_portal": {
+      "width": 224,
+      "height": 160,
+      "format": "rgba32f"
+    },
+    "_contact": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
+    },
+    "_cloud": {
+      "width": 769,
+      "height": 385,
       "format": "rgba16f"
     }
   },
@@ -166,6 +200,70 @@
       "inputs": {},
       "outputs": {
         "color": "_karst"
+      }
+    },
+    {
+      "name": "sides",
+      "program": "sides",
+      "inputs": {
+        "karstTex": "_karst"
+      },
+      "outputs": {
+        "color": "_sides"
+      }
+    },
+    {
+      "name": "cap",
+      "program": "cap",
+      "inputs": {
+        "sideTex": "_sides"
+      },
+      "outputs": {
+        "color": "_cap"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "capTex": "_cap"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
+      "name": "portal",
+      "program": "portal",
+      "inputs": {
+        "peakTex": "_peak"
+      },
+      "outputs": {
+        "color": "_portal"
+      }
+    },
+    {
+      "name": "contact",
+      "program": "contact",
+      "inputs": {
+        "karstTex": "_karst",
+        "sideTex": "_sides",
+        "capTex": "_cap",
+        "peakTex": "_peak",
+        "portalTex": "_portal"
+      },
+      "outputs": {
+        "color": "_contact"
+      }
+    },
+    {
+      "name": "cloud",
+      "program": "cloud",
+      "inputs": {
+        "karstTex": "_karst"
+      },
+      "outputs": {
+        "color": "_cloud"
       }
     },
     {
@@ -203,10 +301,15 @@
         "karstTex": "_karst",
         "groveTex": "_grove",
         "maskTex": "_mask",
-        "ridgeTex": "_ridge"
+        "ridgeTex": "_ridge",
+        "contactTex": "_contact",
+        "cloudTex": "_cloud"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "cloudSampler": "default"
       }
     },
     {

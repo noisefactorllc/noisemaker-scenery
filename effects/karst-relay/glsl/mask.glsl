@@ -50,10 +50,14 @@ float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
-
-float cycle() { return 6.28318530718*fract(time); }
 float wrap(float v, float per) { return per*fract(v/per+0.5)-0.5*per; }
 float bell(float v) { return exp(-v*v); }
+float taper(float y) { return 0.0171*(y+13.0); }
+float bedJoint(float layer) {
+    return max(0.0,0.107-0.671*abs(fract(layer)-0.5));
+}
+float bedding(vec3 p) { return 0.431*p.y+0.079*p.x; }
+float cycle() { return 6.28318530718*fract(time); }
 float lineHeight(float z) {
     float x = wrap(z-10.0,48.0)/24.0;
     return (x*x-1.0)*(1.171+0.511*sag);
@@ -61,21 +65,18 @@ float lineHeight(float z) {
 vec3 camera() {
     float z = 48.0*fract(travel);
     float t = cycle();
-    return vec3(-2.031+0.17*sin(3.0*t)+0.191*(approach-0.5),lineHeight(z)-3.041+(altitude-0.5)*1.1,z);
+    return vec3(-2.137+0.111*sin(3.0*t)+0.191*(approach-0.5),lineHeight(z)-3.041+(altitude-0.5)*1.1,z);
 }
 vec3 viewRay(vec2 uv) {
     float t = cycle();
     float tall = 1.0-smoothstep(0.69,1.59,resolution.x/resolution.y);
     vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,1.157*resolution.x);
     p = turn(p,0.023*sin(3.0*t+0.431)+0.009*cos(t));
-    vec2 yz = turn(vec2(p.y,1.11-0.32*tall),0.117+0.037*sin(2.0*t+0.171)+0.031*tall);
-    vec2 xz = turn(vec2(p.x,yz.y),-0.067-0.17*(approach-0.5)-0.071*tall);
+    vec2 yz = turn(vec2(p.y,1.073-0.307*tall),0.103+0.031*sin(2.0*t+0.171)+0.031*tall);
+    vec2 xz = turn(vec2(p.x,yz.y),-0.057-0.121*(approach-0.5)-0.071*tall);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
-vec3 sun() { return normalize(vec3(-0.277,0.042+0.073*sunrise,1.0)); }
-
-// A screen tile subtends a cone in ray-slope space. Retain trees
-// intersecting all its sides, even when the stem lies in the next tile.
+vec3 sun() { return normalize(vec3(-0.311,0.049+0.043*sunrise,1.0)); }
 vec4 draw(vec2 pixel) {
     float plane = floor(pixel.x/64.0);
     vec2 intervals = vec2(32.0,24.0);
@@ -88,15 +89,15 @@ vec4 draw(vec2 pixel) {
     vec2 normH = sqrt(high*high+hi*hi);
     vec2 eye = camera().xy;
     vec4 bits = vec4(0.0);
-    for (int lane = 0; lane < 3; lane++) {
+    for (int lane = 0; lane < 4; lane++) {
         uint mask = 0u;
-        for (int i = 0; i < 15; i++) {
-            int id = int(plane)*45+lane*15+i;
-            vec4 a = texelFetch(groveTex,ivec2(id%90,id/90),0);
-            if (a.z < -1.931 || a.z > 76.0) { continue; }
-            vec2 delta = a.xy+vec2(0.0,0.56*a.w)-eye;
-            vec2 left = delta*low-a.z*lo+normL*(1.037*a.w);
-            vec2 right = a.z*hi-delta*high+normH*(1.037*a.w);
+        for (int i = 0; i < 24; i++) {
+            int id = int(plane)*96+lane*24+i;
+            vec4 a = texelFetch(groveTex,ivec2(id%192,id/192),0);
+            if (a.z < -3.9 || a.z > 78.0) { continue; }
+            vec2 delta = a.xy+vec2(0.0,0.57*a.w)-eye;
+            vec2 left = delta*low-a.z*lo+normL*(1.231*a.w);
+            vec2 right = a.z*hi-delta*high+normH*(1.231*a.w);
             if (min(left.x,left.y)>=0.0 && min(right.x,right.y)>=0.0) { mask = mask | (1u << uint(i)); }
         }
         bits[lane] = float(mask);

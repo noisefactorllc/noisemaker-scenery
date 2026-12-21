@@ -50,10 +50,14 @@ float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
-
-float cycle() { return 6.28318530718*fract(time); }
 float wrap(float v, float per) { return per*fract(v/per+0.5)-0.5*per; }
 float bell(float v) { return exp(-v*v); }
+float taper(float y) { return 0.0171*(y+13.0); }
+float bedJoint(float layer) {
+    return max(0.0,0.107-0.671*abs(fract(layer)-0.5));
+}
+float bedding(vec3 p) { return 0.431*p.y+0.079*p.x; }
+float cycle() { return 6.28318530718*fract(time); }
 float lineHeight(float z) {
     float x = wrap(z-10.0,48.0)/24.0;
     return (x*x-1.0)*(1.171+0.511*sag);
@@ -61,67 +65,101 @@ float lineHeight(float z) {
 vec3 camera() {
     float z = 48.0*fract(travel);
     float t = cycle();
-    return vec3(-2.031+0.17*sin(3.0*t)+0.191*(approach-0.5),lineHeight(z)-3.041+(altitude-0.5)*1.1,z);
+    return vec3(-2.137+0.111*sin(3.0*t)+0.191*(approach-0.5),lineHeight(z)-3.041+(altitude-0.5)*1.1,z);
 }
 vec3 viewRay(vec2 uv) {
     float t = cycle();
     float tall = 1.0-smoothstep(0.69,1.59,resolution.x/resolution.y);
     vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,1.157*resolution.x);
     p = turn(p,0.023*sin(3.0*t+0.431)+0.009*cos(t));
-    vec2 yz = turn(vec2(p.y,1.11-0.32*tall),0.117+0.037*sin(2.0*t+0.171)+0.031*tall);
-    vec2 xz = turn(vec2(p.x,yz.y),-0.067-0.17*(approach-0.5)-0.071*tall);
+    vec2 yz = turn(vec2(p.y,1.073-0.307*tall),0.103+0.031*sin(2.0*t+0.171)+0.031*tall);
+    vec2 xz = turn(vec2(p.x,yz.y),-0.057-0.121*(approach-0.5)-0.071*tall);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
-vec3 sun() { return normalize(vec3(-0.277,0.042+0.073*sunrise,1.0)); }
-
+vec3 sun() { return normalize(vec3(-0.311,0.049+0.043*sunrise,1.0)); }
+// The summits, cliff gardens and way stations share these coordinates.
+vec4 summit(int k) {
+    if (k==0) { return vec4(-11.113,10.671,4.017,-1.937); }
+    if (k==1) { return vec4(-11.31,18.79,2.317,-12.791); }
+    if (k==2) { return vec4(-14.63,26.5,2.17,-13.7); }
+    if (k==3) { return vec4(-17.8,39.2,3.35,-16.2); }
+    if (k==4) { return vec4(12.731,17.2,2.57,-16.8); }
+    if (k==5) { return vec4(10.91,39.97,3.171,-7.291); }
+    if (k==6) { return vec4(9.8,43.2,2.55,-11.4); }
+    if (k==7) { return vec4(3.41,6.8,1.93,-22.9); }
+    if (k==8) { return vec4(-3.8,28.8,1.85,-18.2); }
+    return vec4(0.0,34.0,3.85,-13.631);
+}
 vec4 field(vec2 p) {
     vec2 q = vec2(clamp(p.x*10.66666667+511.5,0.0,1022.99),p.y*10.66666667-0.5);
     vec2 f = fract(q);
     int k = int(q.x);
-    int m = (int(floor(q.y))+512)%512;
-    int n = (m+1)%512;
+    int m = int(floor(q.y)) & 511;
+    int n = (m+1) & 511;
     vec4 a = mix(texelFetch(karstTex,ivec2(k,m),0),texelFetch(karstTex,ivec2(k+1,m),0),f.x);
     vec4 b = mix(texelFetch(karstTex,ivec2(k,n),0),texelFetch(karstTex,ivec2(k+1,n),0),f.x);
     return mix(a,b,f.y);
 }
-
-// Root pines on the same sampled summits used by the rock tracer.
-// Adjacent depth periods coexist while the far stand dissolves in cloud.
+float rock(vec3 p) {
+    vec2 h = field(p.xz).xy;
+    return max(h.x+taper(p.y)+bedJoint(bedding(p)),p.y-h.y);
+}
+// Root each trunk in the sampled relief. The last stands are tucked
+// into the foreground cliff along its exposed wall.
 vec4 draw(vec2 pixel) {
-    float tree = floor(pixel.x);
+    int k = int(pixel.x);
+    float id = float(k);
     float row = floor(pixel.y);
-    float k = floor(tree/9.0);
-    vec2 a = vec2(tree,317.0);
-    float theta = tree*2.39996;
-    float scale = hashCell(a+vec2(17.0));
-    vec3 center = vec3(-12.71,9.71,4.831);
-    if (k == 1.0) { center = vec3(-11.47,16.13,2.491); }
-    if (k == 2.0) { center = vec3(-14.51,24.19,3.117); }
-    if (k == 3.0) { center = vec3(-15.71,38.11,4.91); }
-    if (k == 4.0) { center = vec3(12.117,17.11,3.71); }
-    if (k == 5.0) { center = vec3(15.1,38.0,4.39); }
-    if (k == 6.0) { center = vec3(10.39,43.0,2.91); }
-    if (k == 7.0) { center = vec3(1.71,6.51,2.37); }
-    if (k == 8.0) { center = vec3(-3.11,29.11,2.17); }
-    if (k == 9.0) { center = vec3(0.0,34.0,4.173); }
-    float u = 0.161+0.681*hashCell(a);
-    if (k == 9.0) { u = 0.83; }
-    vec2 root = center.xy+center.z*u*vec2(sin(theta),cos(theta));
-    vec4 top = field(root);
-    float z = 48.0*fract((root.y-camera().z+4.0)/48.0)-4.0+48.0*row;
-    float size = 0.791+2.311*sq(scale);
-    if (tree < 7.0) {
-        float y = -2.93-tree*0.731;
-        float pos = 10.831+1.79*sin(tree*2.37);
-        float x = -11.61;
-        for (int i = 0; i < 51; i++) {
-            if (field(vec2(x,pos)).x > -0.471) { break; }
-            x += 0.111;
+    vec4 spire = summit(k/18);
+    float theta = 2.39996*id;
+    float f = hashCell(vec2(id,17.0));
+    float r = 0.241+0.617*hashCell(vec2(id,97.0));
+    if (k>=162 && k<180) { r = 0.84+0.071*f; }
+    float size = 0.671+1.911*f*f;
+    vec2 root = spire.xy+spire.z*r*vec2(sin(theta),cos(theta));
+    vec4 bed = field(root);
+    float height = bed.y-0.21;
+    if (k>=180) {
+        spire = summit(0);
+        height = min(field(vec2(spire.x,spire.y)).y-0.13,-1.531-0.79*float(k-180));
+        float z = spire.y+0.61*spire.z*sin(id*7.31);
+        float lo = spire.x;
+        height = min(height,field(vec2(lo,z)).y-0.37);
+        float hi = lo+spire.z+1.9;
+        for (int i = 0; i<10; i++) {
+            float x = 0.5*(lo+hi);
+            if (rock(vec3(x,height,z))<0.0) { lo = x; } else { hi = x; }
         }
-        z = 48.0*fract((pos-camera().z+4.0)/48.0)-4.0+48.0*row;
-        return vec4(x-0.241,y,z,1.37+1.161*scale);
+        root = vec2(lo-0.091,z);
+        size = 1.417+0.931*f;
     }
-    return vec4(root.x,top.y-0.331,z,size);
+    for (int i = 0; i<18; i++) {
+        if (rock(vec3(root.x,height,root.y))< -0.01) { break; }
+        root = mix(root,spire.xy,0.13);
+        if (k<180) { height = field(root).y-0.21; }
+    }
+    // Leave a clear view of the truss deck and eastern relay.
+    if ((k>=162 && k<180) || (k>=90 && k<108)) {
+        float a = 0.34906585*float(k%18)+0.071;
+        vec2 heading = vec2(sin(a),cos(a));
+        if (k>=162) {
+            size = 1.271+1.597*f;
+            height = -14.117-0.77*f;
+        } else {
+            size *= 0.97;
+            height = -8.37-0.17*f;
+        }
+        float lo = 0.7;
+        float hi = spire.z+1.41;
+        for (int j = 0; j<10; j++) {
+            float r0 = 0.5*(lo+hi);
+            vec2 test = spire.xy+heading*r0;
+            if (rock(vec3(test.x,height,test.y))<0.0) { lo = r0; } else { hi = r0; }
+        }
+        root = spire.xy+heading*lo;
+    }
+    float dz = 48.0*fract((root.y-camera().z+4.0)/48.0)-4.0+48.0*row;
+    return vec4(root.x,height,dz,size);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

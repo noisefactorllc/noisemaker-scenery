@@ -49,10 +49,14 @@ fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
-
-fn cycle() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn wrap(v: f32, per: f32) -> f32 { return per*fract(v/per+0.5)-0.5*per; }
 fn bell(v: f32) -> f32 { return exp(-v*v); }
+fn taper(y: f32) -> f32 { return 0.0171*(y+13.0); }
+fn bedJoint(layer: f32) -> f32 {
+    return max(0.0,0.107-0.671*abs(fract(layer)-0.5));
+}
+fn bedding(p: vec3f) -> f32 { return 0.431*p.y+0.079*p.x; }
+fn cycle() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn lineHeight(z: f32) -> f32 {
     var x: f32 = wrap(z-10.0,48.0)/24.0;
     return (x*x-1.0)*(1.171+0.511*uniforms.sag);
@@ -60,21 +64,18 @@ fn lineHeight(z: f32) -> f32 {
 fn camera() -> vec3f {
     var z: f32 = 48.0*fract(uniforms.travel);
     var t: f32 = cycle();
-    return vec3f(-2.031+0.17*sin(3.0*t)+0.191*(uniforms.approach-0.5),lineHeight(z)-3.041+(uniforms.altitude-0.5)*1.1,z);
+    return vec3f(-2.137+0.111*sin(3.0*t)+0.191*(uniforms.approach-0.5),lineHeight(z)-3.041+(uniforms.altitude-0.5)*1.1,z);
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = cycle();
     var tall: f32 = 1.0-smoothstep(0.69,1.59,uniforms.resolution.x/uniforms.resolution.y);
     var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,1.157*uniforms.resolution.x);
     p = turn(p,0.023*sin(3.0*t+0.431)+0.009*cos(t));
-    var yz: vec2f = turn(vec2f(p.y,1.11-0.32*tall),0.117+0.037*sin(2.0*t+0.171)+0.031*tall);
-    var xz: vec2f = turn(vec2f(p.x,yz.y),-0.067-0.17*(uniforms.approach-0.5)-0.071*tall);
+    var yz: vec2f = turn(vec2f(p.y,1.073-0.307*tall),0.103+0.031*sin(2.0*t+0.171)+0.031*tall);
+    var xz: vec2f = turn(vec2f(p.x,yz.y),-0.057-0.121*(uniforms.approach-0.5)-0.071*tall);
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
-fn sun() -> vec3f { return normalize(vec3f(-0.277,0.042+0.073*uniforms.sunrise,1.0)); }
-
-// A screen tile subtends a cone in ray-slope space. Retain trees
-// intersecting all its sides, even when the stem lies in the next tile.
+fn sun() -> vec3f { return normalize(vec3f(-0.311,0.049+0.043*uniforms.sunrise,1.0)); }
 fn draw(pixel: vec2f) -> vec4f {
     var plane: f32 = floor(pixel.x/64.0);
     var intervals: vec2f = vec2f(32.0,24.0);
@@ -87,15 +88,15 @@ fn draw(pixel: vec2f) -> vec4f {
     var normH: vec2f = sqrt(high*high+hi*hi);
     var eye: vec2f = camera().xy;
     var bits: vec4f = vec4f(0.0);
-    for (var lane: i32 = 0; lane < 3; lane++) {
+    for (var lane: i32 = 0; lane < 4; lane++) {
         var mask: u32 = 0u;
-        for (var i: i32 = 0; i < 15; i++) {
-            var id: i32 = i32(plane)*45+lane*15+i;
-            var a: vec4f = textureLoad(groveTex,vec2i(id%90,id/90),0);
-            if (a.z < -1.931 || a.z > 76.0) { continue; }
-            var delta: vec2f = a.xy+vec2f(0.0,0.56*a.w)-eye;
-            var left: vec2f = delta*low-a.z*lo+normL*(1.037*a.w);
-            var right: vec2f = a.z*hi-delta*high+normH*(1.037*a.w);
+        for (var i: i32 = 0; i < 24; i++) {
+            var id: i32 = i32(plane)*96+lane*24+i;
+            var a: vec4f = textureLoad(groveTex,vec2i(id%192,id/192),0);
+            if (a.z < -3.9 || a.z > 78.0) { continue; }
+            var delta: vec2f = a.xy+vec2f(0.0,0.57*a.w)-eye;
+            var left: vec2f = delta*low-a.z*lo+normL*(1.231*a.w);
+            var right: vec2f = a.z*hi-delta*high+normH*(1.231*a.w);
             if (min(left.x,left.y)>=0.0 && min(right.x,right.y)>=0.0) { mask = mask | (1u << u32(i)); }
         }
         bits[lane] = f32(mask);
