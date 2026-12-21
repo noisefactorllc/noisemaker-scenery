@@ -121,10 +121,10 @@
   "textures": {
     "_world": {
       "width": {
-        "scale": 0.84
+        "scale": 1.0
       },
       "height": {
-        "scale": 0.84
+        "scale": 1.0
       },
       "format": "rgba16f"
     },
@@ -148,13 +148,13 @@
       "format": "rgba16f"
     },
     "_pose": {
-      "width": 40,
-      "height": 3,
+      "width": 96,
+      "height": 2,
       "format": "rgba32f"
     },
     "_tile": {
-      "width": 120,
-      "height": 64,
+      "width": 96,
+      "height": 144,
       "format": "rgba32f"
     },
     "_wave": {
@@ -181,6 +181,59 @@
       "width": 1024,
       "height": 20,
       "format": "rgba16f"
+    },
+    "_cone": {
+      "width": 48,
+      "height": 72,
+      "format": "rgba32f"
+    },
+    "_water": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
+    },
+    "_roots": {
+      "width": 96,
+      "height": 4,
+      "format": "rgba32f"
+    },
+    "_node": {
+      "width": 2304,
+      "height": 4,
+      "format": "rgba32f"
+    },
+    "_branch": {
+      "width": 2304,
+      "height": 5,
+      "format": "rgba32f"
+    },
+    "_mask": {
+      "width": 2304,
+      "height": 144,
+      "format": "rgba32f"
+    },
+    "_selectBins": {
+      "width": 96,
+      "height": 144,
+      "format": "rgba32f"
+    },
+    "_shadow": {
+      "width": 288,
+      "height": 386,
+      "format": "rgba32f"
+    },
+    "_weave": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -208,16 +261,6 @@
       "inputs": {},
       "outputs": {
         "color": "_pose"
-      }
-    },
-    {
-      "name": "tile",
-      "program": "tile",
-      "inputs": {
-        "poseTex": "_pose"
-      },
-      "outputs": {
-        "color": "_tile"
       }
     },
     {
@@ -269,6 +312,115 @@
       }
     },
     {
+      "name": "cone",
+      "program": "cone",
+      "inputs": {
+        "cellTex": "_cell",
+        "crestTex": "_crest"
+      },
+      "outputs": {
+        "color": "_cone"
+      }
+    },
+    {
+      "name": "water",
+      "program": "water",
+      "inputs": {
+        "crestTex": "_crest",
+        "cellTex": "_cell",
+        "coneTex": "_cone"
+      },
+      "outputs": {
+        "color": "_water"
+      }
+    },
+    {
+      "name": "roots",
+      "program": "roots",
+      "inputs": {
+        "cellTex": "_cell"
+      },
+      "outputs": {
+        "color": "_roots"
+      }
+    },
+    {
+      "name": "tile",
+      "program": "tile",
+      "inputs": {
+        "poseTex": "_pose",
+        "rootsTex": "_roots"
+      },
+      "outputs": {
+        "color": "_tile"
+      }
+    },
+    {
+      "name": "node",
+      "program": "node",
+      "inputs": {
+        "rootsTex": "_roots"
+      },
+      "outputs": {
+        "color": "_node"
+      }
+    },
+    {
+      "name": "branch",
+      "program": "branch",
+      "inputs": {
+        "nodeTex": "_node"
+      },
+      "outputs": {
+        "color": "_branch"
+      }
+    },
+    {
+      "name": "mask",
+      "program": "mask",
+      "inputs": {
+        "branchTex": "_branch"
+      },
+      "outputs": {
+        "color": "_mask"
+      }
+    },
+    {
+      "name": "selectBins",
+      "program": "selectBins",
+      "inputs": {
+        "maskTex": "_mask"
+      },
+      "outputs": {
+        "color": "_selectBins"
+      }
+    },
+    {
+      "name": "shadow",
+      "program": "shadow",
+      "inputs": {
+        "selectTex": "_selectBins",
+        "maskTex": "_mask",
+        "branchTex": "_branch"
+      },
+      "outputs": {
+        "color": "_shadow"
+      }
+    },
+    {
+      "name": "weave",
+      "program": "weave",
+      "inputs": {
+        "nodeTex": "_node",
+        "maskTex": "_mask",
+        "selectTex": "_selectBins",
+        "waterTex": "_water"
+      },
+      "outputs": {
+        "color": "_weave"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
@@ -279,7 +431,11 @@
         "cellTex": "_cell",
         "poseTex": "_pose",
         "tileTex": "_tile",
-        "crestTex": "_crest"
+        "rootsTex": "_roots",
+        "nodeTex": "_node",
+        "waterTex": "_water",
+        "weaveTex": "_weave",
+        "shadowTex": "_shadow"
       },
       "outputs": {
         "color": "_world"

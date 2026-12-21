@@ -20,7 +20,7 @@ out vec4 fragColor;
 // Save the height corners of each interpolation cell together.
 vec4 draw(vec2 pixel) {
     ivec2 a = ivec2(pixel);
-    ivec2 b = min(a+ivec2(1),ivec2(335,505));
+    ivec2 b = ivec2((a.x+1)%336,min(505,a.y+1));
     return vec4(texelFetch(reefTex,a,0).x,texelFetch(reefTex,ivec2(b.x,a.y),0).x,texelFetch(reefTex,ivec2(a.x,b.y),0).x,texelFetch(reefTex,b,0).x);
 }
 
