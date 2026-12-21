@@ -137,13 +137,88 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_chalk": {
+      "width": 2048,
+      "height": 129,
+      "format": "rgba32f"
+    },
+    "_rim": {
+      "width": 2048,
+      "height": 4,
+      "format": "rgba32f"
+    },
+    "_profile": {
+      "width": 32,
+      "height": 2,
+      "format": "rgba32f"
+    },
+    "_fan": {
+      "width": 2048,
+      "height": 1,
+      "format": "rgba32f"
+    },
+    "_salt": {
+      "width": 576,
+      "height": 576,
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
+      "name": "profile",
+      "program": "profile",
+      "inputs": {},
+      "outputs": {
+        "color": "_profile"
+      }
+    },
+    {
+      "name": "fan",
+      "program": "fan",
+      "inputs": {
+        "profileTex": "_profile"
+      },
+      "outputs": {
+        "color": "_fan"
+      }
+    },
+    {
+      "name": "chalk",
+      "program": "chalk",
+      "inputs": {},
+      "outputs": {
+        "color": "_chalk"
+      }
+    },
+    {
+      "name": "rim",
+      "program": "rim",
+      "inputs": {
+        "chalkTex": "_chalk"
+      },
+      "outputs": {
+        "color": "_rim"
+      }
+    },
+    {
+      "name": "salt",
+      "program": "salt",
+      "inputs": {},
+      "outputs": {
+        "color": "_salt"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
+      "inputs": {
+        "chalkTex": "_chalk",
+        "rimTex": "_rim",
+        "profileTex": "_profile",
+        "fanTex": "_fan",
+        "saltTex": "_salt"
+      },
       "outputs": {
         "color": "_world"
       }
