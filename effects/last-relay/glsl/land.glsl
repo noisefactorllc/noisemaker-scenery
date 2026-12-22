@@ -14,85 +14,109 @@ uniform float motes;
 uniform float focus;
 uniform float scan;
 uniform float ion;
+uniform highp sampler2D atlasTex;
 out vec4 fragColor;
 
 float hashCell(vec2 p) {
-    uint h = (uint(int(p.x)) * 1597334677u) ^ (uint(int(p.y)) * 3812015801u);
-    h = (h ^ (h >> 16u)) * 2246822519u;
-    h = (h ^ (h >> 13u)) * 3266489917u;
+    uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
 float noise2(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    f = f * f * (vec2(3.0) - 2.0 * f);
-    return mix(mix(hashCell(i), hashCell(i + vec2(1.0, 0.0)), f.x),
-               mix(hashCell(i + vec2(0.0, 1.0)), hashCell(i + vec2(1.0)), f.x), f.y);
+    f = f*f*(vec2(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
 }
 
-float fbm(vec2 q) {
+float fbm4(vec2 q) {
     vec2 p = q;
-    float a = 0.5;
+    float a = 0.51;
     float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a * noise2(p);
-        p = vec2(1.63 * p.x - 1.25 * p.y, 1.25 * p.x + 1.63 * p.y) + vec2(8.31, 3.17);
+    for (int i = 0; i < 4; i++) {
+        v += a*noise2(p);
+        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
         a *= 0.5;
     }
     return v;
 }
 
-float sat(float x) { return clamp(x, 0.0, 1.0); }
-float sq(float x) { return x * x; }
+float sat(float a) { return clamp(a,0.0,1.0); }
+float sq(float a) { return a*a; }
+vec2 turn(vec2 p, float a) {
+    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+}
+float ridge(float d, float w) { return exp(-sq(d/w)); }
+float flank(float x) { return mix(-1.0,1.0,step(0.0,x)); }
+vec3 safeUnit(vec3 p) { return p*inversesqrt(max(1.0e-12,dot(p,p))); }
 
-// Highland moor elevation, fractured basalt crags, moss hummocks and wide bog mirror pools.
-// World domain: x in [-32, 32], z in [-6, 58] at 0.125 m/texel.
+vec4 fieldAt(vec2 p) {
+    vec2 q = abs(fract(p/9.0)*2.0-vec2(1.0))*766.999;
+    ivec2 i = ivec2(q);
+    vec2 f = fract(q);
+    return mix(mix(texelFetch(atlasTex,i,0),texelFetch(atlasTex,i+ivec2(1,0),0),f.x),
+               mix(texelFetch(atlasTex,i+ivec2(0,1),0),texelFetch(atlasTex,i+ivec2(1,1),0),f.x),f.y);
+}
+// Pack a warped heightfield so a fissure at the edge of the bog gets
+// more samples than an entire boulder on the horizon.
 vec4 draw(vec2 pixel) {
-    vec2 p = (pixel - vec2(256.0, 48.0)) * 0.125;
-
-    float broad = fbm(p * 0.072 + vec2(4.2, -1.9));
-    float mid = fbm(p * 0.24 + vec2(-3.1, 7.4));
-    float tussock = fbm(p * 0.92 + vec2(11.3, 2.7));
-    float ridgeN = 1.0 - abs(fbm(p * 0.48 + vec2(2.6, -5.8)) - 0.5) * 2.0;
-    float crag = sq(sat(ridgeN));
-
-    // Rolling highland valley rising into mossy hills toward the distant dishes.
-    float distRise = smoothstep(12.0, 48.0, p.y) * (2.15 + 1.65 * broad);
-    float flankRise = smoothstep(5.5, 22.0, abs(p.x + 0.6 * sin(p.y * 0.12))) * (1.25 + 0.85 * broad);
-
-    // Wide organic foreground bog pool (water level y = 0.0) reflecting hero dish, beacons & lightning.
-    float poolCenter = 0.35 + 1.35 * sin(p.y * 0.26 - 0.5) + 0.45 * cos(p.y * 0.57);
-    float poolDist = length(vec2((p.x - poolCenter) * 0.27, (p.y - 8.2) * 0.125));
-    float basin = 1.0 - smoothstep(0.62, 1.38, poolDist + 0.38 * (mid - 0.5));
-
-    // Dramatic rocky basalt-and-moss banks framing bottom-left and bottom-right corners.
-    float leftBank = exp(-sq(length((p - vec2(-4.4, 5.4)) * vec2(0.34, 0.25)))) * 0.82;
-    float rightBank = exp(-sq(length((p - vec2(5.4, 6.2)) * vec2(0.28, 0.22)))) * 1.08;
-    float heroMound = exp(-sq(length((p - vec2(-5.4, 13.0)) * vec2(0.22, 0.22)))) * 0.68;
-    float rightDishKnoll = exp(-sq(length((p - vec2(6.6, 19.6)) * vec2(0.18, 0.18)))) * 0.85;
-
-    float h = 0.14 + distRise + flankRise + leftBank + rightBank + heroMound + rightDishKnoll;
-    h += (mid - 0.48) * 0.58 + (tussock - 0.5) * 0.24;
-
-    // Carve broad bog basin below y = 0.0, keeping organic mossy islands and shore peninsulas.
-    float islet = smoothstep(0.64, 0.84, tussock) * 0.26;
-    h -= basin * (0.56 - islet);
-
-    // Keep the immediate camera corridor safely graded near low bog shore.
-    float camClear = exp(-sq(length((p - vec2(-0.2, -0.4)) * vec2(0.26, 0.24))));
-    h = mix(h, 0.10 + 0.09 * tussock, camClear * 0.58);
-
-    // Fractured wet basalt rock ledges along foreground corners and steeper ridges.
-    float rockZone = smoothstep(0.30, 0.72, crag * 0.72 + rightBank * 0.85 + leftBank * 0.65 + smoothstep(0.65, 2.4, h) * 0.30);
-    float rockLift = rockZone * smoothstep(0.42, 0.84, crag * 0.6 + tussock * 0.4) * 0.38;
-    h += rockLift;
-
-    float rockMask = sat(rockZone * smoothstep(0.32, 0.68, crag * 0.55 + tussock * 0.55));
-    float mossMask = sat(smoothstep(-0.02, 0.26, h) * (0.62 + 0.62 * mid - 0.76 * rockMask));
-    float wetMask = sat(1.0 - smoothstep(-0.04, 0.36, h));
-
-    return vec4(h, rockMask, mossMask, wetMask);
+    vec2 uv = pixel/vec2(1024.0,704.0);
+    float z = 4.0*(exp(2.917*uv.y)-1.0);
+    vec2 p = vec2((uv.x-0.5)*2.619*(z+4.0),z);
+    vec4 large = fieldAt(p*0.071+vec2(3.47,1.103));
+    vec4 meso = fieldAt(p*0.273+vec2(0.517,3.103)+large.xy*0.151);
+    vec4 tuft = fieldAt(p*1.29+vec2(0.417,1.47));
+    float x = p.x;
+    float slope = smoothstep(12.0,54.0,z)*(2.87+2.75*large.y);
+    slope += smoothstep(4.0,32.0,abs(x))*(0.271+1.31*large.x);
+    slope += smoothstep(9.0,42.0,z)*1.134*sin(x*0.24+0.611*large.z);
+    float nearLeft = ridge(x+4.51,2.67)*ridge(z-4.81,3.21);
+    float nearRight = ridge(x-5.61,2.91)*ridge(z-6.391,2.491);
+    float mound = ridge(x+5.601,5.11)*ridge(z-12.81,4.751);
+    float next = ridge(x-7.041,4.914)*ridge(z-23.63,5.314);
+    float hill = 0.373*nearLeft+0.381*nearRight+0.277*mound+0.458*next;
+    float center = 0.311+0.591*sin(z*0.473)+0.396*sin(0.975*z);
+    float water = length(vec2((x-center)*0.261,(z-6.13)*0.177));
+    water += 0.73*(meso.x-0.51)+0.381*(meso.z-0.51)+0.13*(tuft.x-0.49);
+    float basin = 1.0-smoothstep(0.371,1.241,water);
+    float h = 0.131+slope+hill+(meso.y-0.54)*(0.34+0.081*min(9.0,0.36*z));
+    h += (tuft.y-0.5)*0.144+0.033*tuft.w;
+    h -= basin*0.391;
+    // Jointed blocks with a planar weathered cap, fractured shoulders
+    // and rounded intersections where the peat fills the gaps.
+    vec2 q = turn(p,0.34)*vec2(0.637,0.981);
+    vec2 u = floor(q);
+    float outcrop = 0.0;
+    for (int j = -1; j<=1; j++) {
+        for (int i = -1; i<=1; i++) {
+            vec2 c = u+vec2(float(i),float(j));
+            float key = hashCell(c);
+            float r = hashCell(c+vec2(71.0,6.0));
+            vec2 d = q-c-vec2(0.21+0.619*r,0.21+0.61*fract(43.146*key));
+            if (dot(d,d)>0.95 || key<0.31) { continue; }
+            vec2 v = turn(d,0.49*(r-0.413));
+            float size = 0.157+0.43*sq(key);
+            vec2 sides = abs(v)-vec2(size,size*(0.61+0.373*r));
+            float cut = max(max(sides.x,sides.y),max(abs(v.x+0.51*v.y)-1.111*size,abs(v.x-v.y*0.961)-size*1.273));
+            float top = 0.841*size+v.x*(0.397*r-0.17)-0.161*v.y;
+            float edge = -cut*(1.031+2.761*r);
+            float face = min(top,edge)-0.049*ridge(top-edge,0.139);
+            outcrop = max(outcrop,face);
+        }
+    }
+    float broken = 1.0-smoothstep(0.021,0.11,abs(meso.y+0.273*tuft.x-0.617));
+    float crag = outcrop*(0.581+0.853*meso.x)+0.061*(tuft.z-0.5)+0.047*(tuft.y-0.5);
+    crag -= 0.035*broken+0.397*basin;
+    float rock = smoothstep(0.064,0.176,crag);
+    float turf = (0.021+0.112*smoothstep(0.28,0.81,tuft.x))*smoothstep(-0.07,0.051,h);
+    h += max(crag,turf)*(1.0-0.81*smoothstep(10.0,28.0,z));
+    h = mix(h,slope+hill+0.13+(meso.x-0.51)*0.391,smoothstep(13.0,29.0,z));
+    float moss = sat(0.521*meso.z+0.741*tuft.x-0.41*rock+0.17*broken);
+    h = mix(0.071,h,smoothstep(0.118,1.17,z));
+    return vec4(h,rock,moss,tuft.w);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

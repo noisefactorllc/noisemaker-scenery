@@ -14,53 +14,71 @@ struct Uniforms {
     ion: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var landTex: texture_2d<f32>;
-@group(0) @binding(2) var poseTex: texture_2d<f32>;
-@group(0) @binding(3) var skyTex: texture_2d<f32>;
+@group(0) @binding(1) var fieldSampler: sampler;
+@group(0) @binding(2) var landTex: texture_2d<f32>;
+@group(0) @binding(3) var poseTex: texture_2d<f32>;
+@group(0) @binding(4) var skyTex: texture_2d<f32>;
+@group(0) @binding(5) var atlasTex: texture_2d<f32>;
+@group(0) @binding(6) var partTex: texture_2d<f32>;
+@group(0) @binding(7) var binTex: texture_2d<f32>;
+@group(0) @binding(8) var stormTex: texture_2d<f32>;
+@group(0) @binding(9) var grassTex: texture_2d<f32>;
+@group(0) @binding(10) var depthTex: texture_2d<f32>;
+@group(0) @binding(11) var coverTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
-    var h: u32 = (u32(i32(p.x)) * 1597334677u) ^ (u32(i32(p.y)) * 3812015801u);
-    h = (h ^ (h >> 16u)) * 2246822519u;
-    h = (h ^ (h >> 13u)) * 3266489917u;
+    var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
 fn noise2(p: vec2f) -> f32 {
     var i: vec2f = floor(p);
     var f: vec2f = fract(p);
-    f = f * f * (vec2f(3.0) - 2.0 * f);
-    return mix(mix(hashCell(i), hashCell(i + vec2f(1.0, 0.0)), f.x),
-               mix(hashCell(i + vec2f(0.0, 1.0)), hashCell(i + vec2f(1.0)), f.x), f.y);
+    f = f*f*(vec2f(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
 }
 
 fn fbm4(q: vec2f) -> f32 {
     var p: vec2f = q;
-    var a: f32 = 0.5;
+    var a: f32 = 0.51;
     var v: f32 = 0.0;
     for (var i: i32 = 0; i < 4; i++) {
-        v += a * noise2(p);
-        p = vec2f(1.63 * p.x - 1.25 * p.y, 1.25 * p.x + 1.63 * p.y) + vec2f(8.31, 3.17);
+        v += a*noise2(p);
+        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
         a *= 0.5;
     }
     return v;
 }
 
-fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
-fn sq(x: f32) -> f32 { return x * x; }
-fn turn(p: vec2f, a: f32) -> vec2f { return p * cos(a) + vec2f(-p.y, p.x) * sin(a); }
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
+fn sq(a: f32) -> f32 { return a*a; }
+fn turn(p: vec2f, a: f32) -> vec2f {
+    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+}
+fn ridge(d: f32, w: f32) -> f32 { return exp(-sq(d/w)); }
+fn flank(x: f32) -> f32 { return mix(-1.0,1.0,step(0.0,x)); }
+fn safeUnit(p: vec3f) -> vec3f { return p*inverseSqrt(max(1.0e-12,dot(p,p))); }
+
+fn loopTime() -> f32 { return 6.28318530718*fract(uniforms.time); }
 
 fn camera() -> vec3f {
-    return vec3f(-0.35 + 2.4 * (uniforms.travel - 0.5), 1.05 + 0.48 * (uniforms.altitude - 0.5), -2.05 + 2.2 * (uniforms.approach - 0.5));
+    var t: f32 = loopTime();
+    return vec3f(-0.27+1.713*(uniforms.travel-0.5),1.113+0.484*(uniforms.altitude-0.5)+0.051*sin(t),-2.01+1.71*(uniforms.approach-0.5));
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
-    var film: vec2f = (uv - vec2f(0.5)) * uniforms.resolution / min(uniforms.resolution.y, uniforms.resolution.x * 1.24);
-    var yz: vec2f = turn(vec2f(film.y, 1.01), -(0.202 - 0.035 * (uniforms.altitude - 0.5)));
-    var xz: vec2f = turn(vec2f(film.x, yz.y), 0.14 * (uniforms.travel - 0.5));
-    return normalize(vec3f(xz.x, yz.x, xz.y));
+    var portrait: f32 = 1.0-smoothstep(0.711,1.493,uniforms.resolution.x/uniforms.resolution.y);
+    var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.211);
+    film = turn(film,0.0063*sin(2.0*loopTime()+0.13));
+    var yz: vec2f = turn(vec2f(film.y,1.011-0.061*portrait),-0.191+0.027*(uniforms.altitude-0.5)-0.039*portrait);
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.072*(uniforms.travel-0.5)+0.317*portrait);
+    return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
-fn stormDir() -> vec3f { return normalize(vec3f(0.42, 0.38, 0.82)); }
+fn stormDir() -> vec3f { return normalize(vec3f(0.47, 0.42, 0.82)); }
 
 fn stormSurges(t: f32) -> vec2f {
     var s1: f32 = pow(sat(0.46 + 0.54 * sin(t - 0.45) + 0.24 * sin(3.0 * t + 0.55)), 2.8);
@@ -68,686 +86,534 @@ fn stormSurges(t: f32) -> vec2f {
     return vec2f(s1, s2);
 }
 
+fn fieldAt(p: vec2f) -> vec4f {
+    let q = abs(fract(p/9.0)*2.0-vec2f(1.0))*766.999;
+    return textureSampleLevel(atlasTex,fieldSampler,(q+vec2f(0.5))/768.0,0.0);
+}
 fn landAt(p: vec2f) -> vec4f {
-    var px: vec2f = clamp(p / 0.125 + vec2f(255.5, 47.5), vec2f(0.0), vec2f(510.999, 510.999));
-    var i: vec2i = vec2i(floor(px));
-    var f: vec2f = fract(px);
-    return mix(mix(textureLoad(landTex, i, 0), textureLoad(landTex, i + vec2i(1, 0), 0), f.x),
-               mix(textureLoad(landTex, i + vec2i(0, 1), 0), textureLoad(landTex, i + vec2i(1, 1), 0), f.x), f.y);
+    let uv = vec2f(p.x/(2.619*(p.y+4.0))+0.5,log(max(0.0001,1.0+p.y/4.0))/2.917);
+    return textureSampleLevel(landTex,fieldSampler,clamp(uv,vec2f(0.5)/vec2f(1024.0,704.0),vec2f(1.0)-vec2f(0.501)/vec2f(1024.0,704.0)),0.0);
 }
-
-fn sampleSkyDome(ray: vec3f) -> vec4f {
-    var az: f32 = atan2(ray.x, max(0.01, ray.z));
-    var el: f32 = asin(clamp(ray.y, -0.99, 0.99));
-    var uv: vec2f = vec2f(az / 3.14159265 + 0.5, (el + 0.06) / 1.18);
-    var px: vec2f = clamp(uv * vec2f(512.0, 256.0) - vec2f(0.5), vec2f(0.0), vec2f(510.999, 254.999));
-    var i: vec2i = vec2i(floor(px));
-    var f: vec2f = fract(px);
-    return mix(mix(textureLoad(skyTex, i, 0), textureLoad(skyTex, i + vec2i(1, 0), 0), f.x),
-               mix(textureLoad(skyTex, i + vec2i(0, 1), 0), textureLoad(skyTex, i + vec2i(1, 1), 0), f.x), f.y);
+// Compress the zenith into the upper strip for tall viewports.
+fn cloudWindow(dir: vec2f) -> vec2f {
+    var dy: f32 = max(0.0,dir.y-0.713);
+    return vec2f(dir.x,min(dir.y,0.713)+dy/(1.0+dy*2.983));
 }
-
-fn boltProfile(s: f32, seed: f32, t: f32) -> f32 {
-    var p1: f32 = noise2(vec2f(s * 7.5 + seed, 1.3 + 0.22 * sin(t))) - 0.5;
-    var p2: f32 = noise2(vec2f(s * 21.0 + seed * 2.1, 4.7 + 0.35 * cos(t))) - 0.5;
-    var p3: f32 = noise2(vec2f(s * 54.0 + seed * 3.7, 9.2 + 0.25 * sin(2.0 * t))) - 0.5;
-    return p1 * 0.14 + p2 * 0.048 + p3 * 0.015;
-}
-
-fn boltSegment(slope: vec2f, a: vec2f, b: vec2f, seed: f32, width: f32, t: f32) -> f32 {
-    var ab: vec2f = b - a;
-    var len2: f32 = max(0.0001, dot(ab, ab));
-    var u: f32 = dot(slope - a, ab) / len2;
-    if (u < -0.04 || u > 1.04) { return 0.0; }
-    var uc: f32 = sat(u);
-    var perp: vec2f = normalize(vec2f(-ab.y, ab.x));
-    var jag: f32 = boltProfile(uc, seed, t) * smoothstep(0.0, 0.08, uc) * (1.0 - 0.32 * uc);
-    var pt: vec2f = mix(a, b, uc) + perp * jag;
-    var dist: f32 = length(slope - pt);
-    var endFade: f32 = smoothstep(-0.04, 0.03, u) * (1.0 - smoothstep(0.94, 1.04, u));
-    var core: f32 = exp(-dist / max(0.0007, width));
-    var halo: f32 = 0.28 * exp(-dist / max(0.004, width * 8.0));
-    return (core + halo) * endFade;
-}
-
-fn evalLightning(ray: vec3f, t: f32) -> vec3f {
-    if (ray.z <= 0.15 || ray.y < -0.02) { return vec3f(0.0); }
-    var slope: vec2f = ray.xy / max(0.24, ray.z + 0.14);
+fn lightning(dir: vec2f, t: f32) -> vec3f {
+    if (dir.y< -0.061 || dir.y>0.71 || dir.x< -0.37 || dir.x>1.117) { return vec3f(0.0); }
     var surges: vec2f = stormSurges(t);
-    var amp1: f32 = (0.20 + 0.80 * uniforms.ion) * (0.34 + 1.75 * surges.x);
-    var amp2: f32 = (0.16 + 0.84 * uniforms.ion) * (0.20 + 1.25 * surges.y);
-
-    var mainBolt: f32 = boltSegment(slope, vec2f(0.45, 0.59), vec2f(0.56, 0.04), 3.1, 0.0028, t);
-    var forkL: f32 = boltSegment(slope, vec2f(0.43, 0.44), vec2f(0.04, 0.26), 11.4, 0.0018, t) * 0.78;
-    var forkL2: f32 = boltSegment(slope, vec2f(0.24, 0.35), vec2f(0.12, 0.17), 53.1, 0.0013, t) * 0.48;
-    var forkR: f32 = boltSegment(slope, vec2f(0.49, 0.49), vec2f(0.86, 0.29), 19.7, 0.0016, t) * 0.65;
-    var forkLow: f32 = boltSegment(slope, vec2f(0.51, 0.30), vec2f(0.34, 0.13), 27.3, 0.0014, t) * 0.56;
-    var b1: f32 = (mainBolt + forkL + forkL2 + forkR + forkLow) * amp1;
-
-    var distBolt: f32 = boltSegment(slope, vec2f(-0.08, 0.21), vec2f(-0.12, 0.02), 41.2, 0.0017, t);
-    var b2: f32 = distBolt * amp2 * 0.78;
-
-    var coreCol: vec3f = vec3f(2.8, 4.0, 2.9);
-    var plasmaCol: vec3f = vec3f(0.50, 1.32, 0.62);
-    var total: f32 = b1 + b2;
-    return plasmaCol * total + coreCol * pow(sat(total * 0.65), 2.2) * 1.65;
-}
-
-fn evalSkyAndRidges(eye: vec3f, ray: vec3f, t: f32, includeLightning: bool) -> vec3f {
-    var dome: vec4f = sampleSkyDome(ray);
-    var col: vec3f = dome.rgb;
-    if (includeLightning) {
-        col += evalLightning(ray, t);
+    var amp1: f32 = (0.24+0.82*uniforms.ion)*(0.751+1.617*surges.x);
+    var amp2: f32 = (0.18+0.84*uniforms.ion)*(0.41+1.37*surges.y);
+    var total: f32 = 0.0;
+    var corona: f32 = 0.0;
+    for (var j: i32 = 0; j<12; j++) {
+        if ((dir.x< -0.071 && j<10) || (dir.x>0.084 && j>=10)) { continue; }
+        var span: vec4f = textureLoad(stormTex,vec2i(768,j),0);
+        var axis: vec2f = span.zw-span.xy;
+        var q: f32 = dot(dir-span.xy,axis)/max(0.000001,dot(axis,axis));
+        if (q< -0.23 || q>1.23) { continue; }
+        var coarse: vec2f = dir-span.xy-axis*q;
+        if (dot(coarse,coarse)>0.026) { continue; }
+        var x: f32 = sat(q)*766.999;
+        var uv: vec2i = vec2i(i32(x),j);
+        var wave: vec4f = mix(textureLoad(stormTex,uv,0),textureLoad(stormTex,uv+vec2i(1,0),0),fract(x));
+        var dist: f32 = length(wave.xy-dir);
+        var w: f32 = wave.z;
+        var pulse: f32 = amp1;
+        if (j>=10) { pulse = amp2*0.831; }
+        var taper: f32 = 1.0-smoothstep(0.73,1.013,q);
+        if (j==0 || j==10) { taper = 1.0; }
+        var power: f32 = w*(0.731+0.54*wave.w)*pulse*taper;
+        total += power*exp(-dist/(0.000513+0.000721*w));
+        var soft: f32 = 1.0-smoothstep(0.009,0.026,dot(coarse,coarse));
+        soft *= smoothstep(-0.23,0.0,q)*(1.0-smoothstep(1.0,1.23,q));
+        corona += power*soft*(0.151*exp(-dist/0.004)+0.039*exp(-dist/0.018));
     }
-    var slope: vec2f = ray.xy / max(0.18, ray.z);
-    var surges: vec2f = stormSurges(t);
-    var flash: f32 = (0.30 + 0.70 * uniforms.ion) * (0.42 + 1.35 * surges.x + 0.48 * surges.y);
-    var hazeCol: vec3f = vec3f(0.165, 0.210, 0.165) * (0.72 + 0.42 * flash);
-
-    for (var i: i32 = 0; i < 3; i++) {
-        var fi: f32 = f32(i);
-        var zLayer: f32 = 150.0 - fi * 38.0;
-        var wx: f32 = eye.x + slope.x * (zLayer - eye.z);
-        var ridge: f32 = (0.042 + 0.112 * fbm4(vec2f(wx * 0.032, 13.7 + fi * 19.3)) - 0.017 * fi);
-        var top: f32 = ridge - slope.y;
-        if (top > -0.002) {
-            var mask: f32 = smoothstep(-0.0015, 0.002, top);
-            var crest: f32 = exp(-max(0.0, top) * 38.0);
-            var hillDark: vec3f = vec3f(0.015, 0.030, 0.021) * (1.0 - 0.12 * fi);
-            var hill: vec3f = mix(hillDark, hazeCol, 0.66 - 0.18 * fi);
-            hill += vec3f(0.32, 0.56, 0.30) * crest * (0.20 + 0.42 * flash);
-            col = mix(col, hill, mask);
-        }
+    var core: vec3f = vec3f(3.41,4.61,3.61);
+    var arc: vec3f = vec3f(0.941,1.493,0.863);
+    return arc*(total+corona)+core*sq(sat(total*0.781))*1.877;
+}
+fn background(eye: vec3f, ray: vec3f, t: f32) -> vec3f {
+    var dir: vec2f = ray.xy/max(0.163,ray.z);
+    var px: vec2f = clamp((cloudWindow(dir)/vec2f(2.847,1.261)+vec2f(0.5,0.137))*vec2f(576.0,288.0)-vec2f(0.5),vec2f(0.0),vec2f(574.99,286.99));
+    var i: vec2i = vec2i(px);
+    var f: vec2f = fract(px);
+    var storm: vec4f = mix(mix(textureLoad(skyTex,i,0),textureLoad(skyTex,i+vec2i(1,0),0),f.x),
+                     mix(textureLoad(skyTex,i+vec2i(0,1),0),textureLoad(skyTex,i+vec2i(1,1),0),f.x),f.y);
+    var col: vec3f = storm.rgb+lightning(dir,t)*(1.291+0.387*storm.a);
+    if (dir.y>0.211) { return col; }
+    for (var h: i32 = 0; h<4; h++) {
+        var k: f32 = f32(h);
+        var z: f32 = 246.1/(1.0+0.23*k*k);
+        var p: vec2f = eye.xy+dir*(z-eye.z);
+        var crest: vec4f = fieldAt(vec2f(p.x*0.00673+1.27*k,0.971*k));
+        var low: vec4f = fieldAt(p*0.081);
+        var saddle: f32 = smoothstep(0.041,0.731,abs(p.x/z+0.141-0.093*k));
+        var rel: f32 = 0.081+0.041*crest.x+0.046*saddle+0.019*sin(p.x*0.081+3.1*k)-0.014*k;
+        var fade: f32 = p.y/z-rel-0.008*(low.y-0.5);
+        var weight: f32 = 1.0-smoothstep(-0.003,0.003,fade);
+        var slope: vec3f = vec3f(0.181,0.237,0.193)*(0.139+0.489*low.x+0.139*low.z);
+        var mist: vec3f = vec3f(0.417,0.544,0.429)*(0.611+0.49*crest.x);
+        col = mix(col,mix(mist,slope,(0.13+0.191*k)*smoothstep(-0.077,0.01,fade)),weight);
     }
     return col;
 }
-
 struct Hit {
     t: f32,
     n: vec3f,
     kind: i32,
     tag: vec3f,
     lp: vec3f,
+    cover: f32,
+}
+fn emptyHit(limit: f32) -> Hit {
+    return Hit(limit,vec3f(0.0,1.0,0.0),0,vec3f(0.0),vec3f(0.0),1.0);
 }
 
-struct BoxRes {
-    nearT: f32,
-    farT: f32,
-    n: vec3f,
+fn slab(eye: vec3f, ray: vec3f, halfSize: vec3f) -> vec4f {
+    var inv: vec3f = vec3f(flank(ray.x),flank(ray.y),flank(ray.z))/max(abs(ray),vec3f(0.0000001));
+    var a: vec3f = -eye*inv;
+    var b: vec3f = halfSize*abs(inv);
+    var front: vec3f = a-b;
+    var back: vec3f = a+b;
+    var dist: f32 = max(front.x,max(front.y,front.z));
+    var n: vec3f = vec3f(0.0,0.0,-flank(ray.z));
+    if (front.x==dist) { n = vec3f(-flank(ray.x),0.0,0.0); }
+    if (front.y==dist) { n = vec3f(0.0,-flank(ray.y),0.0); }
+    if (dist>min(back.x,min(back.y,back.z))) { return vec4f(0.0); }
+    return vec4f(n,dist);
 }
 
-fn intersectBox(ro: vec3f, rd: vec3f, halfExt: vec3f) -> BoxRes {
-    var inv: vec3f = vec3f(1.0) / (rd + vec3f(1e-8));
-    var t0: vec3f = (-halfExt - ro) * inv;
-    var t1: vec3f = (halfExt - ro) * inv;
-    var tMin: vec3f = min(t0, t1);
-    var tMax: vec3f = max(t0, t1);
-    var nearT: f32 = max(tMin.x, max(tMin.y, tMin.z));
-    var farT: f32 = min(tMax.x, min(tMax.y, tMax.z));
-    var outN: vec3f = vec3f(0.0, 1.0, 0.0);
-    if (nearT == tMin.x) { outN = vec3f(-sign(rd.x), 0.0, 0.0); }
-    else if (nearT == tMin.y) { outN = vec3f(0.0, -sign(rd.y), 0.0); }
-    else { outN = vec3f(0.0, 0.0, -sign(rd.z)); }
-    return BoxRes(nearT, farT, outN);
-}
-
-struct CapRes {
-    t: f32,
-    n: vec3f,
-}
-
-fn intersectCapsule(ro: vec3f, rd: vec3f, pa: vec3f, pb: vec3f, ra: f32) -> CapRes {
-    var ba: vec3f = pb - pa;
-    var oa: vec3f = ro - pa;
-    var baba: f32 = dot(ba, ba);
-    var bard: f32 = dot(ba, rd);
-    var baoa: f32 = dot(ba, oa);
-    var rdoa: f32 = dot(rd, oa);
-    var oaoa: f32 = dot(oa, oa);
-    var a: f32 = baba - bard * bard;
-    var b: f32 = baba * rdoa - baoa * bard;
-    var c: f32 = baba * oaoa - baoa * baoa - ra * ra * baba;
-    var h: f32 = b * b - a * c;
-    if (h >= 0.0) {
-        var t: f32 = (-b - sqrt(h)) / max(1e-6, a);
-        var y: f32 = baoa + t * bard;
-        if (y > 0.0 && y < baba && t > 0.05) {
-            var p: vec3f = ro + rd * t;
-            var n: vec3f = normalize((p - pa - ba * (y / baba)) / ra);
-            return CapRes(t, n);
-        }
+// Solve in the plane perpendicular to a tube. The closest point
+// avoids losing a narrow strut's radius in a distant discriminant.
+fn tube(eye: vec3f, ray: vec3f, a: vec3f, b: vec3f, r: f32) -> vec4f {
+    var axis: vec3f = b-a;
+    var rel: vec3f = eye-a;
+    var scaled: vec3f = axis/max(dot(axis,axis),0.0000001);
+    var p: vec3f = rel-scaled*dot(axis,rel);
+    var v: vec3f = ray-scaled*dot(axis,ray);
+    var inv: f32 = 1.0/max(0.0000001,dot(v,v));
+    var t: f32 = -dot(v,p)*inv;
+    var foot: vec3f = p+t*v;
+    var disc: f32 = r*r-dot(foot,foot);
+    if (disc>=0.0) {
+        var dist: f32 = t-sqrt(disc*inv);
+        var section: f32 = dot(scaled,rel+ray*dist);
+        if (section>=0.0 && section<=1.0) { return vec4f(safeUnit(p+dist*v),dist); }
     }
-    return CapRes(-1.0, vec3f(0.0, 1.0, 0.0));
-}
-
-fn evalBowlMask(lpXY: vec2f, R: f32, d: i32, shell: i32) -> i32 {
-    var r: f32 = length(lpXY);
-    var rn: f32 = r / R;
-    if (rn > 1.0) { return 0; }
-    if (rn < 0.17) { return 1; }
-
-    var ang: f32 = atan2(lpXY.y, lpXY.x);
-    var uAng: f32 = fract(ang / 6.28318530718);
-
-    var ribArc: f32 = abs(fract(uAng * 24.0) - 0.5) * 6.28318530718 * rn;
-    var mainArc: f32 = abs(fract(uAng * 4.0) - 0.5) * 6.28318530718 * rn;
-    var ribW: f32 = select(0.023 + 0.008 * rn, 0.019 + 0.007 * rn, shell == 0);
-    var isRib: bool = (ribArc < ribW) || (mainArc < 0.038 + 0.008 * rn);
-
-    var ringCell: f32 = abs(fract(rn * 6.0 + 0.08) - 0.5);
-    var isRing: bool = (ringCell < 0.050) || (rn > 0.962);
-
-    var isTruss: bool = false;
-    if (shell == 1 && rn > 0.20 && rn < 0.96) {
-        var d1: f32 = abs(fract(uAng * 24.0 + rn * 5.0) - 0.5) * rn;
-        var d2: f32 = abs(fract(uAng * 24.0 - rn * 5.0) - 0.5) * rn;
-        isTruss = (min(d1, d2) < 0.020);
+    var den: f32 = dot(scaled,ray);
+    if (abs(den)>0.000001) {
+        var cap: f32 = 0.0;
+        if (den<0.0) { cap = 1.0; }
+        var dist: f32 = (cap-dot(scaled,rel))/den;
+        var point: vec3f = p+dist*v;
+        if (dot(point,point)<r*r) { return vec4f(-flank(den)*safeUnit(axis),dist); }
     }
-
-    if (isRib || isRing || isTruss) { return 1; }
-
-    if (shell == 0) {
-        var sectorId: f32 = floor(uAng * 24.0);
-        var ringId: f32 = floor(rn * 6.0);
-        var pSeed: f32 = hashCell(vec2f(sectorId + f32(d) * 37.0, ringId + f32(d) * 19.0));
-        var tear: f32 = fbm4(lpXY * (2.4 / R) + vec2f(f32(d) * 7.3, 3.1));
-        var survive: f32 = pSeed + 0.44 * (tear - 0.5);
-        if (survive > 0.67 || (rn < 0.30 && survive > 0.50)) {
-            return 2;
-        }
-        if ((d == 0 || d == 3) && rn > 0.85 && lpXY.y < -0.22 * R && tear > 0.50) {
-            return 6;
-        }
-    }
-    return 0;
+    return vec4f(0.0);
 }
-
-fn intersectDish(eye: vec3f, ray: vec3f, d: i32, t: f32, isRefl: bool, bestIn: Hit) -> Hit {
-    var best: Hit = bestIn;
-    var row0: vec4f = textureLoad(poseTex, vec2i(0, d * 4 + 0), 0);
-    var row1: vec4f = textureLoad(poseTex, vec2i(0, d * 4 + 1), 0);
-    var row2: vec4f = textureLoad(poseTex, vec2i(0, d * 4 + 2), 0);
-    var row3: vec4f = textureLoad(poseTex, vec2i(0, d * 4 + 3), 0);
-
-    var boundC: vec3f = row3.xyz;
-    var boundR: f32 = row3.w;
-    var oc: vec3f = eye - boundC;
-    var bb: f32 = dot(oc, ray);
-    var cc: f32 = dot(oc, oc) - boundR * boundR;
-    if (bb > 0.0 && cc > 0.0) { return best; }
-    var disc: f32 = bb * bb - cc;
-    if (disc < 0.0) { return best; }
-    var tNearSphere: f32 = -bb - sqrt(disc);
-    if (tNearSphere > best.t) { return best; }
-
-    var hub: vec3f = row0.xyz;
-    var R: f32 = row0.w;
-    var axis: vec3f = row1.xyz;
-    var focal: f32 = row1.w;
-    var right: vec3f = row2.xyz;
-    var groundY: f32 = row2.w;
-    var dishUp: vec3f = cross(axis, right);
-    var pivot: vec3f = hub - axis * (0.14 * R);
-
-    var rel: vec3f = eye - hub;
-    var lo: vec3f = vec3f(dot(rel, right), dot(rel, dishUp), dot(rel, axis));
-    var ld: vec3f = vec3f(dot(ray, right), dot(ray, dishUp), dot(ray, axis));
-    var k: f32 = 1.0 / (4.0 * focal);
-
-    var maxShell: i32 = select(2, 1, isRefl);
-    for (var shell: i32 = 0; shell < 2; shell++) {
-        if (shell >= maxShell) { break; }
-        var zOff: f32 = select(-0.088 * R, 0.0, shell == 0);
-        var A: f32 = k * (ld.x * ld.x + ld.y * ld.y);
-        var B: f32 = 2.0 * k * (lo.x * ld.x + lo.y * ld.y) - ld.z;
-        var C: f32 = k * (lo.x * lo.x + lo.y * lo.y) - lo.z + zOff;
-
-        var r0: f32 = -1.0;
-        var r1: f32 = -1.0;
-        if (A < 1e-6) {
-            if (abs(B) > 1e-6) { r0 = -C / B; }
-        } else {
-            var det: f32 = B * B - 4.0 * A * C;
-            if (det >= 0.0) {
-                var sqDet: f32 = sqrt(det);
-                r0 = (-B - sqDet) / (2.0 * A);
-                r1 = (-B + sqDet) / (2.0 * A);
+// Slope bins are local to a station. Reflection uses a virtual
+// camera beneath the bog and an independently projected set of bins.
+fn stationWindow(eye: vec3f, d: i32) -> vec3f {
+    var base: vec4f = textureLoad(poseTex,vec2i(3,d),0);
+    var q: vec3f = base.xyz-eye;
+    var scale: f32 = base.w/0.316;
+    return vec3f((q.xy+vec2f(0.0,1.13*scale))/q.z,scale/q.z);
+}
+fn support(eye: vec3f, ray: vec3f, d: i32, r: f32, base: vec3f, panel: i32, earlier: Hit) -> Hit {
+    var best: Hit = earlier;
+    var origin: vec3f = (eye-base)/r;
+    var tr: vec2f = turn(origin.xz,-0.231);
+    var vr: vec2f = turn(ray.xz,-0.231);
+    var local: vec3f = vec3f(tr.x,origin.y,tr.y);
+    var v: vec3f = vec3f(vr.x,ray.y,vr.y);
+    var axisGap: vec3f = local-vec3f(0.0,0.376,0.0);
+    var edgeGap: vec3f = axisGap-v*dot(axisGap,v);
+    if (dot(edgeGap,edgeGap)<0.81) {
+        for (var i: i32 = 0; i<7; i++) {
+            var x: vec4f = vec4f(0.0);
+            var kind: i32 = 3;
+            if (i<2) {
+                var center: vec3f = vec3f(0.0,0.061,0.0);
+                var box: vec3f = vec3f(0.449,0.233,0.449);
+                if (i==1) { center.y = 0.299; box = vec3f(0.467,0.017,0.467); }
+                x = slab(local-center,v,box);
+            } else {
+                var low: f32 = 0.316;
+                var high: f32 = 0.769;
+                var radius: f32 = 0.177;
+                if (i==3) { low = 0.63; high = 0.786; radius = 0.237; }
+                if (i==4) { low = 0.782; high = 0.817; radius = 0.264; }
+                if (i==5) { low = 0.413; high = 0.437; radius = 0.201; }
+                if (i==6) { low = 0.729; high = 1.091; radius = 0.143; }
+                x = tube(local,v,vec3f(0.0,low,0.0),vec3f(0.0,high,0.0),radius);
+                kind = 7;
             }
-        }
-
-        for (var ri: i32 = 0; ri < 2; ri++) {
-            var rt: f32 = select(r1, r0, ri == 0);
-            if (rt <= 0.08 || rt >= best.t) { continue; }
-            var lp: vec3f = lo + ld * rt;
-            var hitKind: i32 = evalBowlMask(lp.xy, R, d, shell);
-            if (hitKind > 0) {
-                var ln: vec3f = normalize(vec3f(2.0 * k * lp.x, 2.0 * k * lp.y, -1.0));
-                if (dot(ln, ld) > 0.0) { ln = -ln; }
-                var wn: vec3f = normalize(right * ln.x + dishUp * ln.y + axis * ln.z);
-                best.t = rt;
-                best.n = wn;
-                best.kind = hitKind;
-                best.tag = vec3f(lp.x / R, lp.y / R, f32(d) + f32(shell) * 0.5);
-                best.lp = lp;
+            if (x.w>0.001 && x.w*r<best.t) {
+                var norm: vec2f = turn(x.xz,0.231);
+                var p: vec3f = local+v*x.w;
+                best = Hit(x.w*r,vec3f(norm.x,x.y,norm.y),kind,vec3f(p.x+p.z,p.y*r,f32(d)),p*r,1.0);
             }
         }
     }
-
-    var rimA: f32 = dot(ld.xy, ld.xy);
-    if (rimA > 1e-6) {
-        var rimB: f32 = 2.0 * dot(lo.xy, ld.xy);
-        var rimC: f32 = dot(lo.xy, lo.xy) - R * R;
-        var rimD: f32 = rimB * rimB - 4.0 * rimA * rimC;
-        if (rimD >= 0.0) {
-            var sqD: f32 = sqrt(rimD);
-            var zRimTop: f32 = k * R * R + 0.016 * R;
-            var zRimBot: f32 = k * R * R - 0.036 * R;
-            for (var ri: i32 = 0; ri < 2; ri++) {
-                var rt: f32 = select((-rimB + sqD) / (2.0 * rimA), (-rimB - sqD) / (2.0 * rimA), ri == 0);
-                if (rt > 0.08 && rt < best.t) {
-                    var lp: vec3f = lo + ld * rt;
-                    if (lp.z >= zRimBot && lp.z <= zRimTop) {
-                        var ln: vec3f = normalize(vec3f(lp.x, lp.y, 0.0));
-                        if (dot(ln, ld) > 0.0) { ln = -ln; }
-                        best.t = rt;
-                        best.n = normalize(right * ln.x + dishUp * ln.y + axis * ln.z);
-                        best.kind = 1;
-                        best.tag = vec3f(lp.x / R, lp.z / R, f32(d));
-                        best.lp = lp;
-                    }
+    var window: vec3f = stationWindow(eye,d);
+    var coord: vec2f = (ray.xy/max(0.001,ray.z)-window.xy)/(window.z*0.09167)+vec2f(24.0);
+    var cell: vec2i = vec2i(clamp(floor(coord),vec2f(0.0),vec2f(47.0)));
+    for (var layer: i32 = 0; layer<2; layer++) {
+        var words: vec4f = textureLoad(binTex,cell+vec2i(0,48*(layer+d*2+panel)),0);
+        for (var lane: i32 = 0; lane<4; lane++) {
+            var bits: u32 = u32(words[lane]);
+            for (var j: i32 = 0; j<20; j++) {
+                if (bits==0u) { break; }
+                var i: i32 = 160*d+80*layer+20*lane+i32(bitcast<u32>(f32(bits & (~bits+1u)))>>23u)-127;
+                bits = bits & (bits-1u);
+                var a: vec4f = textureLoad(partTex,vec2i(0,i),0);
+                var b: vec4f = textureLoad(partTex,vec2i(1,i),0);
+                var hit: vec4f = tube(eye,ray,a.xyz,b.xyz,a.w);
+                if (hit.w>0.0 && hit.w<best.t) {
+                    var p: vec3f = eye+ray*hit.w-base;
+                    best = Hit(hit.w,hit.xyz,i32(b.w),vec3f(f32(i),p.y,f32(d)),p,1.0);
                 }
             }
         }
     }
-
-    var feedTip: vec3f = vec3f(0.0, 0.0, focal);
-    if (!isRefl || d == 0 || d == 3) {
-        var strutR: f32 = 0.019 * R;
-        var anchorR: f32 = 0.68 * R;
-        var anchorZ: f32 = k * anchorR * anchorR;
-        for (var m: i32 = 0; m < 4; m++) {
-            var ma: f32 = 0.785398 + f32(m) * 1.5707963;
-            var pa: vec3f = vec3f(cos(ma) * anchorR, sin(ma) * anchorR, anchorZ);
-            var cap: CapRes = intersectCapsule(lo, ld, pa, feedTip, strutR);
-            if (cap.t > 0.08 && cap.t < best.t) {
-                best.t = cap.t;
-                best.n = normalize(right * cap.n.x + dishUp * cap.n.y + axis * cap.n.z);
-                best.kind = 1;
-                best.tag = vec3f(f32(m) * 0.25, cap.t * 0.1, f32(d));
-                best.lp = lo + ld * cap.t;
-            }
-        }
-    }
-
-    var canRes: CapRes = intersectCapsule(lo, ld, vec3f(0.0, 0.0, focal - 0.075 * R), vec3f(0.0, 0.0, focal + 0.065 * R), 0.052 * R);
-    if (canRes.t > 0.08 && canRes.t < best.t) {
-        best.t = canRes.t;
-        best.n = normalize(right * canRes.n.x + dishUp * canRes.n.y + axis * canRes.n.z);
-        best.kind = 1;
-        best.tag = vec3f(0.5, 0.5, f32(d));
-        best.lp = lo + ld * canRes.t;
-    }
-
-    var spireRes: CapRes = intersectCapsule(lo, ld, vec3f(0.0, 0.0, focal + 0.060 * R), vec3f(0.0, 0.0, focal + 0.135 * R), 0.013 * R);
-    if (spireRes.t > 0.08 && spireRes.t < best.t) {
-        best.t = spireRes.t;
-        best.n = normalize(right * spireRes.n.x + dishUp * spireRes.n.y + axis * spireRes.n.z);
-        best.kind = 1;
-        best.tag = vec3f(0.5, 0.8, f32(d));
-        best.lp = lo + ld * spireRes.t;
-    }
-
-    var bcLocal: vec3f = vec3f(0.0, 0.0, focal + 0.145 * R);
-    var bcRad: f32 = 0.028 * R;
-    var boc: vec3f = lo - bcLocal;
-    var bcb: f32 = dot(boc, ld);
-    var bcc: f32 = dot(boc, boc) - bcRad * bcRad;
-    var bcd: f32 = bcb * bcb - bcc;
-    if (bcd >= 0.0) {
-        var bt: f32 = -bcb - sqrt(bcd);
-        if (bt > 0.08 && bt < best.t) {
-            var bn: vec3f = normalize(lo + ld * bt - bcLocal);
-            best.t = bt;
-            best.n = normalize(right * bn.x + dishUp * bn.y + axis * bn.z);
-            best.kind = 4;
-            best.tag = vec3f(0.0, 0.0, f32(d));
-            best.lp = lo + ld * bt;
-        }
-    }
-
-    var plinthTopY: f32 = pivot.y - 0.42 * R;
-    var baseBoxH: f32 = max(1.15, (plinthTopY - groundY) * 0.54);
-    var plinthC: vec3f = vec3f(pivot.x, groundY + baseBoxH * 0.5 - 0.85, pivot.z);
-    var plinthExt: vec3f = vec3f(0.36 * R, baseBoxH * 0.5 + 0.85, 0.36 * R);
-    var boxHit: BoxRes = intersectBox(eye - plinthC, ray, plinthExt);
-    if (boxHit.nearT > 0.08 && boxHit.nearT < boxHit.farT && boxHit.nearT < best.t) {
-        var hp: vec3f = eye + ray * boxHit.nearT;
-        best.t = boxHit.nearT;
-        best.n = boxHit.n;
-        best.kind = 3;
-        best.tag = vec3f((hp.x - plinthC.x + hp.z - plinthC.z) / R, (hp.y - groundY) / max(0.5, baseBoxH), f32(d));
-        best.lp = hp - vec3f(pivot.x, groundY, pivot.z);
-    }
-
-    var capC: vec3f = vec3f(pivot.x, groundY + baseBoxH + 0.048 * R, pivot.z);
-    var capExt: vec3f = vec3f(0.40 * R, 0.048 * R, 0.40 * R);
-    var capHit: BoxRes = intersectBox(eye - capC, ray, capExt);
-    if (capHit.nearT > 0.08 && capHit.nearT < capHit.farT && capHit.nearT < best.t) {
-        var hp: vec3f = eye + ray * capHit.nearT;
-        best.t = capHit.nearT;
-        best.n = capHit.n;
-        best.kind = 3;
-        best.tag = vec3f((hp.x - capC.x) / R, 1.0, f32(d));
-        best.lp = hp - vec3f(pivot.x, groundY, pivot.z);
-    }
-
-    var turA: vec3f = vec3f(pivot.x, groundY + baseBoxH + 0.08 * R, pivot.z);
-    var turB: vec3f = vec3f(pivot.x, pivot.y - 0.14 * R, pivot.z);
-    var turRes: CapRes = intersectCapsule(eye, ray, turA, turB, 0.21 * R);
-    if (turRes.t > 0.08 && turRes.t < best.t) {
-        var hp: vec3f = eye + ray * turRes.t;
-        best.t = turRes.t;
-        best.n = turRes.n;
-        best.kind = 1;
-        best.tag = vec3f(turRes.n.x, (hp.y - groundY) / max(1.0, plinthTopY - groundY), f32(d));
-        best.lp = hp - vec3f(pivot.x, groundY, pivot.z);
-    }
-
-    var yokeC: vec3f = pivot - axis * (0.04 * R);
-    var yokeExt: vec3f = vec3f(0.14 * R, 0.15 * R, 0.15 * R);
-    var yokeHit: BoxRes = intersectBox(eye - yokeC, ray, yokeExt);
-    if (yokeHit.nearT > 0.08 && yokeHit.nearT < yokeHit.farT && yokeHit.nearT < best.t) {
-        best.t = yokeHit.nearT;
-        best.n = yokeHit.n;
-        best.kind = 1;
-        best.tag = vec3f(0.2, 0.7, f32(d));
-        best.lp = lo + ld * yokeHit.nearT;
-    }
-
-    if (!isRefl && (d == 0 || d == 3)) {
-        var railY: f32 = groundY + baseBoxH + 0.096 * R;
-        var railH: f32 = 0.22 * R;
-        var railExt: vec3f = vec3f(0.395 * R, railH * 0.5, 0.395 * R);
-        var rHit: BoxRes = intersectBox(eye - vec3f(pivot.x, railY + railH * 0.5, pivot.z), ray, railExt);
-        if (rHit.nearT > 0.08 && rHit.nearT < rHit.farT && rHit.nearT < best.t) {
-            var hp: vec3f = eye + ray * rHit.nearT;
-            var ry: f32 = (hp.y - railY) / railH;
-            var perim: f32 = select(hp.x - pivot.x, hp.z - pivot.z, abs(rHit.n.x) > 0.5);
-            var topBar: bool = (ry > 0.86) || (abs(ry - 0.46) < 0.075);
-            var post: bool = abs(fract(perim * 1.55) - 0.5) < 0.08;
-            if ((abs(rHit.n.y) < 0.5) && (topBar || post)) {
-                best.t = rHit.nearT;
-                best.n = rHit.n;
-                best.kind = 1;
-                best.tag = vec3f(perim, ry, f32(d));
-                best.lp = hp - vec3f(pivot.x, groundY, pivot.z);
-            }
-        }
-
-        if (d == 0) {
-            var ladC: vec3f = vec3f(pivot.x + 0.39 * R, groundY + baseBoxH * 0.55, pivot.z - 0.14 * R);
-            var ladExt: vec3f = vec3f(0.03 * R, baseBoxH * 0.58, 0.085 * R);
-            var lHit: BoxRes = intersectBox(eye - ladC, ray, ladExt);
-            if (lHit.nearT > 0.08 && lHit.nearT < lHit.farT && lHit.nearT < best.t) {
-                var hp: vec3f = eye + ray * lHit.nearT;
-                var lz: f32 = abs(hp.z - ladC.z) / ladExt.z;
-                var sideRail: bool = (lz > 0.72);
-                var rung: bool = abs(fract(hp.y * 3.2) - 0.5) < 0.14;
-                if (sideRail || rung) {
-                    best.t = lHit.nearT;
-                    best.n = lHit.n;
-                    best.kind = 1;
-                    best.tag = vec3f(lz, hp.y * 0.3, 0.0);
-                    best.lp = hp - vec3f(pivot.x, groundY, pivot.z);
-                }
-            }
-        }
-
-        var planeZ: f32 = pivot.z - 0.08 * R;
-        if (abs(ray.z) > 0.05) {
-            var ct: f32 = (planeZ - eye.z) / ray.z;
-            if (ct > 0.08 && ct < best.t) {
-                var cp: vec3f = eye + ray * ct;
-                var u: f32 = (cp.x - pivot.x) / R;
-                var v: f32 = (cp.y - pivot.y) / R;
-                if (u > -0.82 && u < 0.98 && v > -0.92 && v < 0.35) {
-                    var minDist: f32 = 10.0;
-                    var cableKind: i32 = 5;
-                    var rimLow: vec3f = hub + dishUp * (-0.92 * R) + axis * (k * 0.85 * R * R);
-                    var rimMidR: vec3f = hub + right * (0.68 * R) + dishUp * (-0.65 * R) + axis * (k * 0.88 * R * R);
-                    var rimMidL: vec3f = hub + right * (-0.62 * R) + dishUp * (-0.68 * R) + axis * (k * 0.85 * R * R);
-                    var pTur: vec2f = vec2f(0.0, -0.34);
-                    var pLow: vec2f = vec2f((rimLow.x - pivot.x) / R, (rimLow.y - pivot.y) / R);
-                    var pMidR: vec2f = vec2f((rimMidR.x - pivot.x) / R, (rimMidR.y - pivot.y) / R);
-                    var pMidL: vec2f = vec2f((rimMidL.x - pivot.x) / R, (rimMidL.y - pivot.y) / R);
-
-                    for (var cIdx: i32 = 0; cIdx < 3; cIdx++) {
-                        var aPt: vec2f = select(select(pTur, pLow, cIdx == 1), pMidL, cIdx == 0);
-                        var bPt: vec2f = select(pMidR, pTur, cIdx == 0);
-                        var xMin: f32 = min(aPt.x, bPt.x);
-                        var xMax: f32 = max(aPt.x, bPt.x);
-                        if (u >= xMin && u <= xMax && (xMax - xMin) > 0.06) {
-                            var s: f32 = (u - aPt.x) / (bPt.x - aPt.x);
-                            var fc: f32 = f32(cIdx);
-                            var sway: f32 = 0.038 * sin(t + fc * 1.9 + f32(d)) + 0.018 * cos(2.0 * t - fc * 2.1);
-                            var sag: f32 = (0.18 + 0.09 * fc + sway) * 4.0 * s * (1.0 - s);
-                            var cy: f32 = mix(aPt.y, bPt.y, s) - sag;
-                            var dCab: f32 = abs(v - cy);
-                            if (dCab < minDist) { minDist = dCab; cableKind = 5; }
-                        }
-                    }
-
-                    var xL: f32 = min(pMidL.x, pLow.x);
-                    var xR: f32 = max(pMidR.x, pLow.x);
-                    if (u > xL && u < xR) {
-                        var mCell: f32 = fract(u * 16.0 + f32(d) * 3.1);
-                        var mId: f32 = hashCell(vec2f(floor(u * 16.0), f32(d) * 17.0));
-                        if (mId > 0.46) {
-                            var fracU: f32 = sat((u - xL) / max(0.1, xR - xL));
-                            var rimY: f32 = mix(mix(pMidL.y, pLow.y, sat(fracU * 2.0)), pMidR.y, sat(fracU * 2.0 - 1.0));
-                            var mLen: f32 = 0.14 + 0.24 * sq(mId);
-                            var swayX: f32 = 0.09 * sin(t * 2.0 + mId * 19.0) * sat((rimY - v) / max(0.05, mLen));
-                            var dx: f32 = abs(mCell - 0.5 - swayX);
-                            if (v < rimY && v > rimY - mLen && dx < 0.11 * (1.0 - 0.65 * (rimY - v) / mLen)) {
-                                minDist = 0.0;
-                                cableKind = 6;
-                            }
-                        }
-                    }
-
-                    var thick: f32 = select(0.010, 0.008, d == 0);
-                    if (minDist < thick) {
-                        best.t = ct;
-                        best.n = normalize(vec3f(0.0, 0.25, -1.0));
-                        best.kind = cableKind;
-                        best.tag = vec3f(u, v, f32(d));
-                        best.lp = cp - pivot;
-                    }
-                }
-            }
-        }
-    }
-
     return best;
 }
-
-fn traceDishes(eye: vec3f, ray: vec3f, tMax: f32, t: f32, isRefl: bool) -> Hit {
-    var best: Hit = Hit(tMax, vec3f(0.0, 1.0, 0.0), 0, vec3f(0.0), vec3f(0.0));
-    for (var d: i32 = 0; d < 6; d++) {
-        best = intersectDish(eye, ray, d, t, isRefl, best);
+// Resolve both branches of the paraboloid on both sides of the truss.
+// The rolled edges of the purlins catch the light at grazing angles.
+fn bowl(eye: vec3f, ray: vec3f, d: i32, hub: vec4f, aim: vec4f, prior: Hit) -> Hit {
+    var right: vec3f = textureLoad(poseTex,vec2i(2,d),0).xyz;
+    var up: vec3f = cross(aim.xyz,right);
+    var rel: vec3f = (eye-hub.xyz)/hub.w;
+    var p: vec3f = vec3f(dot(rel,right),dot(rel,up),dot(rel,aim.xyz));
+    var v: vec3f = vec3f(dot(ray,right),dot(ray,up),dot(ray,aim.xyz));
+    var k: f32 = hub.w/(4.0*aim.w);
+    var a: f32 = k*dot(v.xy,v.xy);
+    var b: f32 = 2.0*k*dot(p.xy,v.xy)-v.z;
+    var best: Hit = prior;
+    // Folded lip between the skins. This closes the rim even where
+    // an almost tangential line of sight slips between the two shells.
+    var inv: f32 = 1.0/max(0.0000001,dot(v.xy,v.xy));
+    var center: f32 = -dot(p.xy,v.xy)*inv;
+    var rim: vec2f = p.xy+center*v.xy;
+    var peak: f32 = (1.0-dot(rim,rim))*inv;
+    if (peak>=0.0) {
+        var chord: f32 = sqrt(peak);
+        for (var j: i32 = 0; j<2; j++) {
+            var t: f32 = center+chord*(f32(j)*2.0-1.0);
+            var lp: vec3f = p+v*t;
+            if (t<=0.0 || t*hub.w>=best.t || min(abs(lp.z-k),abs(lp.z-k+0.087))>0.013) { continue; }
+            var n: vec3f = safeUnit(right*lp.x+up*lp.y);
+            if (dot(n,ray)>0.0) { n = -n; }
+            best = Hit(t*hub.w,n,1,vec3f(lp.xy,f32(d)),lp*hub.w,1.0);
+        }
+    }
+    for (var s: i32 = 0; s<2; s++) {
+        var c: f32 = k*dot(p.xy,p.xy)-p.z-0.087*f32(s);
+        var h: f32 = b*b-4.0*a*c;
+        if (h<0.0) { continue; }
+        var q: f32 = -0.5*(b+flank(b)*sqrt(h));
+        for (var j: i32 = 0; j<2; j++) {
+            var t: f32 = q/max(0.0000001,a);
+            if (j==1) { t = c*flank(q)/max(0.0000001,abs(q)); }
+            if (t<0.0 || t*hub.w>=best.t) { continue; }
+            var lp: vec3f = p+v*t;
+            var r: f32 = length(lp.xy);
+            if (r>1.0 || r<0.159) { continue; }
+            var angular: f32 = atan2(lp.y,lp.x)*3.819718634;
+            var angle: f32 = angular;
+            if (s==1) { angle += 0.5; }
+            var rings: f32 = r*6.037;
+            var rib: f32 = 0.2617994*r*(fract(angle+0.5)-0.5);
+            var ring: f32 = (fract(rings+0.5)-0.5)/6.037;
+            var screen: f32 = min(0.0237,t*0.601/min(uniforms.resolution.x*1.211,uniforms.resolution.y));
+            var ribW: f32 = 0.0093;
+            if (s==1) { ribW = 0.0059; }
+            if (abs(fract(angle/6.0+0.5)-0.5)<0.036) { ribW *= 1.49; }
+            var cover: f32 = 1.0;
+            var ringW: f32 = 0.0081+0.004*smoothstep(0.79,0.97,r);
+            var radial: vec2f = lp.xy/r;
+            var across: vec2f = vec2f(-radial.y,radial.x);
+            var bevel: vec2f = vec2f(0.0);
+            var kind: i32 = 0;
+            var side: f32 = abs(rib)-ribW;
+            var hoop: f32 = abs(ring)-ringW;
+            if (min(side,hoop)<screen*0.833) {
+                cover = 1.0-smoothstep(-screen,screen,min(side,hoop));
+                kind = 1;
+                bevel = across*clamp(rib/ribW,-1.0,1.0);
+                if (hoop<side) { bevel = radial*clamp(ring/ringW,-1.0,1.0); }
+            } else if (s==1) {
+                var diagonal: f32 = (fract(angle+rings*flank(sin(angle*0.7853982))+0.5)-0.5)*0.16;
+                if (abs(diagonal)<0.00383+0.641*screen) {
+                    kind = 1;
+                    bevel = (across+radial)*clamp(diagonal*134.0,-0.73,0.73);
+                    cover = 1.0-smoothstep(-screen,screen,abs(diagonal)-0.00383);
+                }
+            } else {
+                var tile: f32 = hashCell(vec2f(floor(angle)+f32(d)*31.0,floor(rings)));
+                var hole: f32 = fieldAt(lp.xy*2.71+vec2f(1.419,f32(d))).y;
+                if (tile+0.41*(hole-0.5)+0.13*lp.x>0.663 || r<0.233) { kind = 2; }
+            }
+            if (kind==0) { continue; }
+            var n: vec3f = vec3f(lp.xy*(2.0*k),-1.0);
+            if (dot(n,v)>0.0) { n = -n; }
+            n += vec3f(bevel,0.0)*1.21;
+            var normal: vec3f = safeUnit(right*n.x+up*n.y+aim.xyz*n.z);
+            best = Hit(t*hub.w,normal,kind,vec3f(lp.xy,f32(d)+0.25*f32(s)),lp*hub.w,cover);
+        }
     }
     return best;
 }
 
-fn traceTerrain(eye: vec3f, ray: vec3f, tMax: f32) -> f32 {
-    var limit: f32 = min(tMax, 68.0);
-    var d: f32 = 0.28;
-    var last: f32 = 0.0;
-    for (var k: i32 = 0; k < 56; k++) {
-        d = min(d, limit);
-        var p: vec3f = eye + ray * d;
-        var h: f32 = p.y - landAt(p.xz).r;
-        if (h < 0.0) {
-            for (var i: i32 = 0; i < 6; i++) {
-                var mid: f32 = 0.5 * (last + d);
-                var pm: vec3f = eye + ray * mid;
-                if (pm.y > landAt(pm.xz).r) { last = mid; } else { d = mid; }
-            }
-            return d;
-        }
-        if (d >= limit) { break; }
-        last = d;
-        d += max(0.08 + d * 0.052, h * 0.60);
-    }
-    return tMax;
+fn coverAt(eye: vec3f, ray: vec3f) -> vec3f {
+    var ix: vec2f = floor((ray.xy/max(ray.z,0.00001)+vec2f(1.2,0.4))*80.0);
+    if (ray.z<0.01 || ix.x<0.0 || ix.y<0.0 || ix.x>=192.0 || ix.y>=96.0) { return vec3f(65535.0); }
+    if (eye.y<0.0) { ix.y += 96.0; }
+    return textureLoad(coverTex,vec2i(ix),0).xyz;
 }
 
-fn shadeDishHit(p: vec3f, ray: vec3f, h: Hit, t: f32) -> vec3f {
+fn stations(eye: vec3f, ray: vec3f, limit: f32, panel: i32) -> Hit {
+    var best: Hit = emptyHit(limit);
+    var antennas: u32 = u32(coverAt(eye,ray).z) & 63u;
+    for (var it: i32 = 0; it<6; it++) {
+        if (antennas==0u) { break; }
+        var d: i32 = i32(bitcast<u32>(f32(antennas & (~antennas+1u)))>>23u)-127;
+        antennas = antennas & (antennas-1u);
+        var hub: vec4f = textureLoad(poseTex,vec2i(0,d),0);
+        var base: vec4f = textureLoad(poseTex,vec2i(3,d),0);
+        var q: vec3f = base.xyz+vec3f(0.0,hub.w,0.0)-eye;
+        var near: f32 = dot(q,ray);
+        var gap: vec3f = q-ray*near;
+        var radius: f32 = 1.471*hub.w;
+        if (near-radius>best.t || near<0.0 || dot(gap,gap)>radius*radius) { continue; }
+        var aim: vec4f = textureLoad(poseTex,vec2i(1,d),0);
+        var center: vec3f = hub.xyz-eye;
+        var limb: vec3f = center-ray*dot(ray,center);
+        if (dot(limb,limb)<1.132*hub.w*hub.w) {
+            best = bowl(eye,ray,d,hub,aim,best);
+        }
+        best = support(eye,ray,d,hub.w,base.xyz,panel,best);
+    }
+    return best;
+}
+fn shadeStructure(p: vec3f, ray: vec3f, h: Hit, t: f32) -> vec3f {
     var surges: vec2f = stormSurges(t);
-    var flash: f32 = (0.30 + 0.70 * uniforms.ion) * (0.42 + 1.35 * surges.x + 0.48 * surges.y);
+    var flash: f32 = (0.32 + 0.72 * uniforms.ion) * (0.45 + 1.42 * surges.x + 0.50 * surges.y);
     var lDir: vec3f = stormDir();
-    var stormLight: vec3f = vec3f(0.74, 1.00, 0.68) * (0.64 + 1.12 * flash);
-    var ambSky: vec3f = vec3f(0.24, 0.285, 0.24) * (0.86 + 0.38 * flash);
+    var stormLight: vec3f = vec3f(0.70, 1.04, 0.66) * (0.68 + 1.18 * flash);
+    var ambSky: vec3f = vec3f(0.317, 0.373, 0.359) * (0.86 + 0.40 * flash);
 
     if (h.kind == 4) {
         var pulse: f32 = 0.72 + 0.28 * sin(2.0 * t + h.tag.z * 1.9);
-        var centerGlow: f32 = 0.55 + 0.45 * sat(abs(dot(h.n, ray)));
-        return vec3f(18.0, 0.45, 0.16) * pulse * centerGlow;
+        var centerGlow: f32 = 0.58 + 0.42 * sat(abs(dot(h.n, ray)));
+        return vec3f(23.0, 0.27, 0.09) * pulse * centerGlow;
     }
 
     var nDotL: f32 = sat(dot(h.n, lDir));
-    var backRim: f32 = sat(dot(-h.n, lDir)) * 0.30;
+    var backRim: f32 = sat(dot(-h.n, lDir)) * 0.34;
     var fres: f32 = sq(sq(1.0 - sat(abs(dot(h.n, ray)))));
     var refl: vec3f = reflect(ray, h.n);
-    var spec: f32 = pow(sat(dot(refl, lDir)), 40.0);
+    var spec: f32 = pow(sat(dot(refl, lDir)), 44.0);
 
     var sp: vec3f = h.lp;
-    var micro: f32 = fbm4(sp.xy * 4.2 + sp.zy * 3.4);
-    var rust: f32 = smoothstep(0.36, 0.74, fbm4(sp.xz * 2.5 + vec2f(sp.y * 3.0, h.tag.z * 5.0)));
-    var wet: f32 = 0.35 + 0.65 * noise2(sp.xy * 20.0 + sp.z * 8.0);
+    var micro: f32 = fbm4(sp.xy * 4.4 + sp.zy * 3.6);
+    var rust: f32 = smoothstep(0.32, 0.72, fbm4(sp.xz * 2.6 + vec2f(sp.y * 3.2, h.tag.z * 5.0)));
+    var wet: f32 = 0.42 + 0.58 * noise2(sp.xy * 22.0 + vec2f(sp.z * 8.0));
 
     var col: vec3f = vec3f(0.0);
-    if (h.kind == 1 || h.kind == 5) {
-        var darkSteel: vec3f = vec3f(0.068, 0.078, 0.072);
-        var rustIron: vec3f = vec3f(0.245, 0.115, 0.048);
-        var base: vec3f = mix(darkSteel, rustIron, 0.56 * rust) * (0.48 + 0.78 * micro);
-        var skyHemi: f32 = 0.44 + 0.42 * sat(h.n.y) + 0.24 * sat(-h.n.z);
-        col = base * (ambSky * skyHemi + stormLight * (0.12 + 0.86 * nDotL + backRim));
-        col += stormLight * (0.28 * fres + 0.88 * spec * wet) * (0.35 + 0.65 * micro);
+    if (h.kind == 1 || h.kind == 5 || h.kind == 7) {
+        // Wet rain-slicked dark iron space-frame ribs streaked with burnt-umber rust.
+        var darkSteel: vec3f = vec3f(0.056, 0.068, 0.062);
+        var rustIron: vec3f = vec3f(0.28, 0.118, 0.042);
+        var base: vec3f = mix(darkSteel, rustIron, 0.37 * rust) * (0.48 + 0.78 * micro);
+        var skyHemi: f32 = 0.44 + 0.44 * sat(h.n.y) + 0.24 * sat(-h.n.z);
+        col = base * (ambSky * skyHemi + stormLight * (0.14 + 0.88 * nDotL + backRim));
+        col += stormLight * (0.059 * fres + 0.246 * spec * wet) * (0.38 + 0.62 * micro);
+        if (h.kind==7) {
+            var strip: vec2f = vec2f(atan2(h.n.x,h.n.z+0.000001)*4.77465,sp.y*2.17);
+            var rivet: f32 = length(fract(strip)-vec2f(0.5));
+            var band: f32 = ridge(fract(strip.y)-0.49,0.113);
+            col *= 0.81+0.44*band;
+            col += vec3f(0.089,0.071,0.047)*band*ridge(rivet,0.109)*wet;
+        }
     } else if (h.kind == 2) {
-        var galv: vec3f = vec3f(0.185, 0.205, 0.182);
-        var rustPatch: vec3f = vec3f(0.255, 0.118, 0.048);
-        var corrug: f32 = 0.80 + 0.20 * sin(h.tag.x * 115.0 + h.tag.y * 115.0);
-        var base: vec3f = mix(galv, rustPatch, 0.64 * rust) * corrug * (0.50 + 0.78 * micro);
-        var mossEdge: f32 = smoothstep(0.54, 0.82, fbm4(sp.xy * 4.5 + vec2f(3.2))) * sat(-h.tag.y + 0.32);
-        base = mix(base, vec3f(0.095, 0.128, 0.042), 0.58 * mossEdge);
-        var skyHemi: f32 = 0.46 + 0.42 * sat(h.n.y) + 0.24 * sat(-h.n.z);
-        col = base * (ambSky * skyHemi + stormLight * (0.14 + 0.88 * nDotL));
-        col += stormLight * (0.22 * fres + 0.56 * spec * wet);
+        var galv: vec3f = vec3f(0.279, 0.296, 0.273);
+        var rustPatch: vec3f = vec3f(0.285, 0.125, 0.046);
+        var corrug: f32 = 0.841+0.27*noise2(sp.xy*17.3)+0.11*noise2(sp.zy*31.7);
+        var base: vec3f = mix(galv, rustPatch, 0.66 * rust) * corrug * (0.50 + 0.78 * micro);
+        var mossEdge: f32 = smoothstep(0.50, 0.80, fbm4(sp.xy * 4.8 + vec2f(3.2))) * sat(-h.tag.y + 0.36);
+        base = mix(base, vec3f(0.11, 0.165, 0.042), 0.65 * mossEdge);
+        var skyHemi: f32 = 0.46 + 0.44 * sat(h.n.y) + 0.24 * sat(-h.n.z);
+        col = base * (ambSky * skyHemi + stormLight * (0.15 + 0.90 * nDotL));
+        col += stormLight * (0.16 * fres + 0.47 * spec * wet);
     } else if (h.kind == 3) {
-        var bands: f32 = 0.76 + 0.24 * smoothstep(0.04, 0.13, abs(fract(sp.y * 1.45) - 0.5));
-        var streak: f32 = smoothstep(0.40, 0.78, fbm4(vec2f(h.tag.x * 10.0, sp.y * 0.75)));
-        var concrete: vec3f = vec3f(0.325, 0.338, 0.308) * bands * (0.54 + 0.72 * micro);
-        concrete = mix(concrete, vec3f(0.245, 0.105, 0.042), 0.52 * streak * smoothstep(0.28, 1.0, h.tag.y));
-        var baseMoss: f32 = (1.0 - smoothstep(0.05, 0.62, h.tag.y)) * smoothstep(0.26, 0.72, micro);
-        var topMoss: f32 = smoothstep(0.55, 0.92, h.n.y) * smoothstep(0.22, 0.68, micro);
-        var mossCol: vec3f = vec3f(0.115, 0.148, 0.046) * (0.62 + 0.72 * micro);
-        var base: vec3f = mix(concrete, mossCol, sat(baseMoss * 0.84 + topMoss * 0.90));
-        var groundAO: f32 = 0.38 + 0.62 * smoothstep(0.0, 0.50, h.tag.y);
+        var bands: f32 = 0.74 + 0.26 * smoothstep(0.04, 0.13, abs(fract(sp.y * 1.45) - 0.5));
+        var streak: f32 = smoothstep(0.36, 0.76, fbm4(vec2f(h.tag.x * 10.0, sp.y * 0.75)));
+        var concrete: vec3f = vec3f(0.31, 0.325, 0.295) * bands * (0.54 + 0.72 * micro);
+        concrete = mix(concrete, vec3f(0.27, 0.11, 0.04), 0.391 * streak * smoothstep(0.25, 1.0, h.tag.y));
+        var baseMoss: f32 = (1.0 - smoothstep(0.04, 0.66, h.tag.y)) * smoothstep(0.24, 0.70, micro);
+        var topMoss: f32 = smoothstep(0.52, 0.90, h.n.y) * smoothstep(0.20, 0.66, micro);
+        var mossCol: vec3f = vec3f(0.125, 0.175, 0.045) * (0.62 + 0.74 * micro);
+        var base: vec3f = mix(concrete, mossCol, sat(baseMoss * 0.88 + topMoss * 0.92));
+        var groundAO: f32 = 0.36 + 0.64 * smoothstep(0.0, 0.52, h.tag.y);
         var frontFill: f32 = 0.56 * sat(-h.n.z) + 0.24 * sat(h.n.x);
-        col = base * groundAO * (ambSky * (0.68 + 0.44 * sat(h.n.y) + frontFill) + stormLight * (0.12 + 0.84 * nDotL));
-        col += stormLight * 0.11 * fres * wet;
+        col = base * groundAO * (ambSky * (0.68 + 0.44 * sat(h.n.y) + frontFill) + stormLight * (0.12 + 0.86 * nDotL));
+        col += stormLight * 0.14 * fres * wet;
+        var edge: f32 = smoothstep(0.21,0.24,abs(fract(sp.x*1.63+sp.z*1.041)*0.5-0.25));
+        var joint: f32 = ridge(fract(sp.y*2.37)-0.5,0.036);
+        var cement: f32 = noise2(sp.xy*31.0+sp.zy*19.0);
+        col *= (0.71+0.51*cement)*(1.0-0.391*edge)*(1.0-0.411*joint);
+        col += vec3f(0.031,0.056,0.014)*sq(micro)*baseMoss;
+        var patina: vec4f = fieldAt(vec2f(1.446*(sp.x+sp.z),sp.y*0.181));
+        var run: f32 = smoothstep(0.361,0.86,patina.x+0.381*patina.z);
+        col *= mix(vec3f(1.0),vec3f(0.539,0.381,0.271),run*sat(h.tag.y*1.117));
     } else {
-        var moss: vec3f = mix(vec3f(0.068, 0.095, 0.028), vec3f(0.195, 0.228, 0.068), micro);
-        col = moss * (ambSky * 0.95 + stormLight * (0.24 + 0.74 * nDotL + 0.32 * fres));
+        var moss: vec3f = mix(vec3f(0.021, 0.037, 0.011), vec3f(0.121, 0.139, 0.047), micro);
+        col = moss * (ambSky * 0.96 + stormLight * (0.26 + 0.78 * nDotL + 0.38 * fres));
     }
 
     var di: i32 = i32(floor(h.tag.z + 0.01));
-    var r0: vec4f = textureLoad(poseTex, vec2i(0, di * 4 + 0), 0);
-    var r1: vec4f = textureLoad(poseTex, vec2i(0, di * 4 + 1), 0);
+    var r0: vec4f = textureLoad(poseTex, vec2i(0, di), 0);
+    var r1: vec4f = textureLoad(poseTex, vec2i(1, di), 0);
     var beaconPos: vec3f = r0.xyz + r1.xyz * (r1.w + 0.145 * r0.w);
     var bDist: f32 = length(p - beaconPos);
     var pulse: f32 = 0.72 + 0.28 * sin(2.0 * t + f32(di) * 1.9);
-    col += vec3f(0.45, 0.022, 0.008) * pulse * exp(-2.4 * bDist) * (0.25 + 0.75 * sat(dot(h.n, normalize(beaconPos - p))));
-
-    return col;
-}
-
-fn shadeGround(p: vec3f, ray: vec3f, t: f32) -> vec3f {
-    var e: f32 = 0.13;
-    var c: vec4f = landAt(p.xz);
-    var hx: f32 = landAt(p.xz + vec2f(e, 0.0)).r - landAt(p.xz - vec2f(e, 0.0)).r;
-    var hz: f32 = landAt(p.xz + vec2f(0.0, e)).r - landAt(p.xz - vec2f(0.0, e)).r;
-    var n: vec3f = normalize(vec3f(-hx, 2.0 * e, -hz));
-
-    var broad: f32 = fbm4(p.xz * 0.65 + vec2f(5.1, -2.3));
-    var detail: f32 = fbm4(p.xz * 5.2 + vec2f(broad * 1.8));
-    var micro: f32 = noise2(p.xz * 29.0 + vec2f(detail * 2.2));
-    var crack: f32 = abs(noise2(p.xz * 12.5 + vec2f(detail * 1.6)) - 0.5) * 2.0;
-    var blade: f32 = noise2(vec2f(p.x * 46.0 + 0.28 * sin(t + p.z * 0.8), p.z * 18.0));
-
-    var bump: vec3f = normalize(vec3f((crack - 0.5) * 0.45 + (detail - 0.5) * 0.25, 1.0, (micro - 0.5) * 0.45));
-    n = normalize(mix(n, bump, 0.22 + 0.22 * c.g));
-
-    var surges: vec2f = stormSurges(t);
-    var flash: f32 = (0.30 + 0.70 * uniforms.ion) * (0.42 + 1.35 * surges.x + 0.48 * surges.y);
-    var lDir: vec3f = stormDir();
-    var stormLight: vec3f = vec3f(0.76, 0.96, 0.72) * (0.56 + 1.02 * flash);
-    var ambSky: vec3f = vec3f(0.32, 0.35, 0.29) * (0.88 + 0.34 * flash);
-
-    var darkBasalt: vec3f = vec3f(0.115, 0.125, 0.118) * (0.34 + 0.96 * crack) * (0.64 + 0.62 * micro);
-    var dampPeat: vec3f = vec3f(0.118, 0.105, 0.058) * (0.48 + 0.86 * detail);
-    var mossDeep: vec3f = vec3f(0.145, 0.160, 0.056);
-    var mossGold: vec3f = vec3f(0.335, 0.332, 0.118);
-    var heather: vec3f = vec3f(0.295, 0.228, 0.095);
-    var mossCol: vec3f = mix(mossDeep, mossGold, smoothstep(0.24, 0.76, detail * 0.65 + micro * 0.45));
-    mossCol = mix(mossCol, heather, smoothstep(0.56, 0.85, broad) * (0.45 + 0.55 * blade)) * (0.58 + 0.70 * blade);
-
-    var shoreWet: f32 = sat(1.0 - smoothstep(0.0, 0.26, p.y));
-    var rockAmt: f32 = sat(c.g * 0.82 + smoothstep(0.52, 0.86, 1.0 - n.y) * 0.72) * (1.0 - 0.42 * smoothstep(0.45, 0.78, detail));
-    var base: vec3f = mix(dampPeat, mossCol, sat(c.b * 1.28 + 0.28));
-    base = mix(base, darkBasalt, rockAmt);
-    base *= (1.0 - 0.28 * shoreWet);
-
-    var ao: f32 = 1.0;
-    for (var d: i32 = 0; d < 6; d++) {
-        var r0: vec4f = textureLoad(poseTex, vec2i(0, d * 4 + 0), 0);
-        var dd: f32 = length(p.xz - r0.xz) / max(1.0, r0.w);
-        ao *= mix(0.30, 1.0, smoothstep(0.28, 1.10, dd));
+    col += vec3f(0.62, 0.028, 0.010) * pulse * exp(-2.2 * bDist) * (0.25 + 0.75 * sat(dot(h.n, safeUnit(beaconPos - p))));
+    var lichen: f32 = ridge(length(h.tag.xy)-0.961,0.134)*smoothstep(0.37,0.83,micro);
+    if ((h.kind==1 || h.kind==2) && h.tag.y<0.0) {
+        col = mix(col,vec3f(0.053,0.089,0.019)*micro,lichen);
     }
-
-    var nDotL: f32 = sat(dot(n, lDir));
-    var frontOvercast: f32 = 0.28 * sat(-n.z);
-    var refl: vec3f = reflect(ray, n);
-    var spec: f32 = pow(sat(dot(refl, lDir)), 52.0 + 44.0 * rockAmt);
-    var fres: f32 = sq(sq(1.0 - sat(dot(n, -ray))));
-    var wetness: f32 = sat(0.10 + 0.48 * shoreWet + 0.28 * rockAmt * crack);
-
-    var col: vec3f = base * ao * (ambSky * (0.56 + 0.56 * sat(n.y) + frontOvercast) + stormLight * (0.14 + 0.82 * nDotL));
-    col += stormLight * spec * wetness * (0.25 + 0.55 * micro) * 0.48;
-    col += sampleSkyDome(refl).rgb * fres * wetness * 0.28;
+    if (h.cover<0.999) {
+        var uv: vec2f = cloudWindow(ray.xy/max(0.1,ray.z))/vec2f(2.847,1.261)+vec2f(0.5,0.137);
+        var pixel: vec2i = vec2i(clamp(uv*vec2f(576.0,288.0),vec2f(0.0),vec2f(575.0,287.0)));
+        var backlight: vec3f = textureLoad(skyTex,pixel,0).rgb;
+        col = mix(backlight*0.741,col,0.24+0.76*h.cover);
+    }
     return col;
 }
 
+fn peat(p: vec3f, ray: vec3f, dist: f32, t: f32) -> vec3f {
+    var material: vec4f = landAt(p.xz);
+    var dx: f32 = 0.011+0.0021*dist;
+    var stepX: vec2f = vec2f(dx,0.0);
+    var stepZ: vec2f = stepX.yx;
+    var slope: vec2f = vec2f(landAt(p.xz-stepX).x-landAt(p.xz+stepX).x,landAt(p.xz-stepZ).x-landAt(p.xz+stepZ).x);
+    var n: vec3f = normalize(vec3f(slope.x,dx*2.0,slope.y));
+    var uv: vec2f = p.xz+vec2f(0.537,0.839)*p.y;
+    var grit: vec4f = fieldAt(uv*1.713);
+    var moss: vec4f = fieldAt(uv*6.731+grit.xy*0.113);
+    var fade: f32 = smoothstep(4.0,16.0,dist);
+    moss.w = mix(moss.w,0.49,fade);
+    grit.w = mix(grit.w,0.47,smoothstep(7.0,26.0,dist));
+    var rock: f32 = sat(material.y+0.72*(0.371-n.y)+0.713*(grit.x-0.49));
+    var mat: f32 = smoothstep(0.31,0.81,material.z*0.711+0.31*grit.x+0.273*moss.z);
+    var nn: vec2f = (moss.yw-vec2f(0.517))*(0.491+0.571*mat);
+    n = safeUnit(n+vec3f(nn.x,0.01,nn.y));
+    var crack: f32 = ridge(grit.y+0.14*moss.y-0.649,0.047);
+    var bed: f32 = sat(0.377+0.247*grit.y+0.657*grit.w-0.223*crack);
+    var basalt: vec3f = mix(vec3f(0.009,0.014,0.017),vec3f(0.108,0.121,0.119),bed*bed);
+    var green: vec3f = mix(vec3f(0.089,0.063,0.034),vec3f(0.271,0.271,0.077),mat);
+    green *= (0.31+0.97*moss.x+0.473*moss.w)*(0.273+0.951*grit.z);
+    var surface: vec3f = mix(green,basalt,rock);
+    var diffuse: f32 = sat(dot(n,stormDir()));
+    var charge: f32 = (0.441+0.559*uniforms.ion)*(0.571+0.931*stormSurges(t).x);
+    var reflectDir: vec3f = reflect(ray,n);
+    var specular: f32 = pow(sat(dot(reflectDir,stormDir())),31.0);
+    var fresnel: f32 = sq(1.0-sat(dot(-ray,n)));
+    var wet: f32 = max(rock,1.0-smoothstep(0.0,0.149,p.y));
+    var valley: f32 = landAt(p.xz+vec2f(0.19,0.24)).r+landAt(p.xz-vec2f(0.19,0.24)).r-2.0*p.y;
+    var ao: f32 = 1.0-0.691*smoothstep(0.0,0.56,valley);
+    var sunlit: f32 = smoothstep(-0.19,0.149,p.y+0.371-landAt(p.xz+vec2f(0.464,0.676)).x);
+    var lightningTint: vec3f = vec3f(0.841,1.113,0.93);
+    var color: vec3f = surface*(vec3f(0.393,0.423,0.417)*(0.464+0.617*sat(n.y))+lightningTint*charge*diffuse*sunlit);
+    color += lightningTint*wet*(0.117*fresnel*sat(reflectDir.y)+0.927*specular*charge*sunlit)*(0.13+0.817*grit.w);
+    color += vec3f(0.087,0.094,0.037)*sq(mat)*sq(moss.w)*diffuse;
+    var reflected: vec3f = vec3f(0.141,0.189,0.171)*rock*sat(reflectDir.y)*wet;
+    color += reflected*(0.27+0.61*grit.y+0.26*moss.w);
+    var soil: vec4f = fieldAt(p.xz*0.627);
+    var moor: vec3f = mix(vec3f(0.031,0.039,0.019),vec3f(0.149,0.141,0.084),soil.x*soil.y);
+    color = mix(color*ao,moor*(0.53+0.61*soil.w),smoothstep(18.0,46.0,dist));
+    return color;
+}
+fn rushes(eye: vec3f, ray: vec3f, scene: vec4f, t: f32) -> vec4f {
+    var result: vec4f = scene;
+    if (ray.y>0.093 && eye.y>0.0) { return result; }
+    var inv: f32 = 1.0/max(0.01,ray.z);
+    var limit: f32 = min(14.8,eye.z+ray.z*scene.a+0.541);
+    var dx: f32 = ray.x*inv;
+    var cover: vec3f = coverAt(eye,ray);
+    var rows: u32 = u32(cover.x) | (u32(cover.y)<<16u);
+    for (var it: i32 = 0; it<32; it++) {
+        if (rows==0u) { break; }
+        var j: i32 = i32(bitcast<u32>(f32(rows & (~rows+1u)))>>23u)-127;
+        rows = rows & (rows-1u);
+        var z: f32 = 0.577+0.439*f32(j);
+        if (z>limit) { break; }
+        var y0: f32 = eye.y+(z-eye.z+0.771)*(ray.y*inv);
+        if (eye.y<0.0 && y0< -0.127) { continue; }
+        var mid: f32 = eye.x+(z+0.171-eye.z)*dx;
+        var ix: i32 = i32(floor(mid/0.719+24.0));
+        for (var s: i32 = -1; s<=1; s++) {
+            var i: i32 = ix+s;
+            if (i<0 || i>=48) { continue; }
+            var root: vec4f = textureLoad(grassTex,vec2i(i,j),0);
+            var h: f32 = root.w;
+            if (h<0.077) { continue; }
+            var d: f32 = (root.z-eye.z)*inv;
+            var u: f32 = eye.x+ray.x*d-root.x;
+            var yGap: f32 = eye.y+ray.y*d-root.y;
+            var margin: f32 = abs(ray.y)*h*1.441;
+            if (abs(u)>h*1.53 || yGap< -margin || yGap>h+margin) { continue; }
+            var key: f32 = hashCell(vec2f(f32(i),f32(j)));
+            var turnAmt: f32 = key*0.579-0.291;
+            d += turnAmt*u/max(0.31,ray.z-turnAmt*ray.x);
+            if (d>=result.a) { continue; }
+            var local: vec2f = (eye.xy+ray.xy*d-root.xy)/h;
+            var y: f32 = local.y;
+            if (y<0.0 || y>1.0) { continue; }
+            var wind: f32 = -0.291-0.291*key+0.211*cos(3.0*t+root.x*1.217+root.z);
+            var width: f32 = 0.291+0.521*y+0.469*sq(y);
+            var fan: f32 = (local.x-wind*sq(y)-0.141*y*key)/width;
+            fan -= 0.193*sq(y)*sin(fan*4.71);
+            if (abs(fan)>1.0) { continue; }
+            var bend: f32 = sin(fan*7.0+key*17.33)+0.71*sin(fan*19.481+key*5.31+y*3.71);
+            var blade: f32 = fan*(21.33+13.7*key)+key+1.417*bend*y+0.623*sin(13.771*fan+key*51.3)*sq(y);
+            var id: f32 = floor(blade);
+            var seed: f32 = hashCell(vec2f(117.0*key+id,f32(j)+f32(i)*193.0));
+            var len: f32 = (0.193+0.793*fract(31.43*seed))*(1.0-0.643*sq(fan));
+            if (y>len) { continue; }
+            var tip: f32 = y/len;
+            var span: f32 = abs(fract(blade)-0.181-0.591*fract(seed*19.91));
+            var r: f32 = (0.639-0.521*tip)*(0.747+0.27*seed);
+            var aa: f32 = min(0.411,7.3*d/(uniforms.resolution.y*h*width));
+            var cov: f32 = (1.0-smoothstep(r-aa,r+aa,span))*(1.0-smoothstep(0.91,1.0,tip));
+            if (cov<0.07) { continue; }
+            var gold: f32 = sat(0.093*key+0.437*fract(173.41*seed)+0.417*tip);
+            var straw: vec3f = mix(vec3f(0.064,0.097,0.037),vec3f(0.281,0.203,0.073),gold);
+            straw *= (0.233+0.831*y)*(0.44+0.691*sq(seed));
+            straw += vec3f(0.161,0.187,0.157)*sq(seed)*sq(tip)*sq(key);
+            result = vec4f(mix(result.rgb,straw,cov),d);
+        }
+    }
+    return result;
+}
 fn waterNormal(p: vec2f, t: f32) -> vec3f {
     var flow: vec2f = vec2f(0.45 * cos(2.0 * t), 0.35 * sin(2.0 * t));
     var w1: f32 = fbm4(p * vec2f(2.6, 3.8) + flow);
     var w2: f32 = noise2(p * vec2f(7.5, 11.2) - flow * 1.3 + vec2f(w1 * 1.4));
-    var rip: vec2f = vec2f(w1 - 0.5, w2 - 0.5) * vec2f(0.026, 0.038);
+    var rip: vec2f = vec2f(w1 - 0.5, w2 - 0.5) * vec2f(0.024, 0.036);
 
     var cell: vec2f = floor(p * 1.35);
     var loc: vec2f = fract(p * 1.35) - vec2f(0.5);
     var id: f32 = hashCell(cell);
     var dropC: vec2f = (vec2f(id, hashCell(cell + vec2f(17.0, 43.0))) - vec2f(0.5)) * 0.55;
-    var age: f32 = fract(uniforms.time * 2.0 + id);
+    var age: f32 = fract(fract(uniforms.time) * 2.0 + id);
     var dv: vec2f = loc - dropC;
     var dist: f32 = length(dv);
-    var ring: f32 = sin((dist - age * 0.48) * 52.0) * exp(-abs(dist - age * 0.48) * 28.0) * (1.0 - age) * smoothstep(0.0, 0.08, age);
-    rip += normalize(dv + vec2f(1e-4)) * ring * 0.025 * uniforms.motes;
-
+    var ring: f32 = sin((dist - age * 0.211) * 117.0) * exp(-abs(dist - age * 0.211) * 28.0) * (1.0 - age) * smoothstep(0.0, 0.08, age);
+    rip += dv/max(0.0001,dist) * (1.0-smoothstep(0.187,0.223,dist)) * ring * 0.026 * uniforms.motes;
     return normalize(vec3f(rip.x, 1.0, rip.y));
 }
-
 fn shadeWater(p: vec3f, ray: vec3f, t: f32) -> vec3f {
     var lData: vec4f = landAt(p.xz);
     var waterDepth: f32 = max(0.0, -lData.r);
@@ -756,27 +622,31 @@ fn shadeWater(p: vec3f, ray: vec3f, t: f32) -> vec3f {
     bounce.y = max(0.008, bounce.y);
     bounce = normalize(bounce);
 
-    var rh: Hit = traceDishes(p + vec3f(0.0, 0.015, 0.0), bounce, 68.0, t, true);
-    var skyRefl: vec3f = evalSkyAndRidges(p, bounce, t, true);
+    var eye: vec3f = camera();
+    var mirror: vec3f = vec3f(eye.x,-eye.y,eye.z);
+    var rh: Hit = stations(mirror,bounce,68.0,12);
+    var skyRefl: vec3f = background(mirror,bounce,t);
     var reflCol: vec3f = skyRefl;
     if (rh.kind > 0) {
-        var rp: vec3f = p + bounce * rh.t;
-        var dCol: vec3f = shadeDishHit(rp, bounce, rh, t);
+        var rp: vec3f = mirror + bounce * rh.t;
+        var dCol: vec3f = shadeStructure(rp, bounce, rh, t);
         var rFog: f32 = 1.0 - exp(-max(0.0, rh.t - 6.0) * (0.012 + 0.020 * uniforms.veil));
         reflCol = mix(dCol, skyRefl, rFog);
     }
 
     for (var d: i32 = 0; d < 6; d++) {
-        var r0: vec4f = textureLoad(poseTex, vec2i(0, d * 4 + 0), 0);
-        var r1: vec4f = textureLoad(poseTex, vec2i(0, d * 4 + 1), 0);
+        var r0: vec4f = textureLoad(poseTex, vec2i(0, d), 0);
+        var r1: vec4f = textureLoad(poseTex, vec2i(1, d), 0);
         var bPos: vec3f = r0.xyz + r1.xyz * (r1.w + 0.145 * r0.w);
-        var toB: vec3f = normalize(bPos - p);
-        var diff: vec2f = vec2f((bounce.x - toB.x) * 6.5, (bounce.y - toB.y) * 1.55);
+        var toB: vec3f = normalize(bPos - mirror);
+        var diff: vec2f = vec2f((bounce.x - toB.x) * 19.16, (bounce.y - toB.y) * 1.53);
         var pulse: f32 = 0.72 + 0.28 * sin(2.0 * t + f32(d) * 1.9);
         var atten: f32 = 1.0 / (1.0 + 0.005 * dot(bPos - p, bPos - p));
-        reflCol += vec3f(3.6, 0.12, 0.04) * pulse * atten * exp(-dot(diff, diff) * 44.0);
+        reflCol += vec3f(1.711, 0.034, 0.013) * pulse * atten * exp(-dot(diff, diff) * 44.0);
     }
 
+    var sedge: vec4f = rushes(mirror,bounce,vec4f(reflCol,rh.t),t);
+    reflCol = sedge.rgb;
     var nDotV: f32 = sat(dot(wn, -ray));
     var fres: f32 = mix(0.12, 0.95, pow(1.0 - nDotV, 3.2));
     var bogBottom: vec3f = vec3f(0.010, 0.018, 0.010) * (0.65 + 0.35 * exp(-waterDepth * 6.0));
@@ -790,28 +660,32 @@ fn shadeWater(p: vec3f, ray: vec3f, t: f32) -> vec3f {
 fn applyAtmosphere(eye: vec3f, ray: vec3f, col: vec3f, depth: f32, t: f32) -> vec3f {
     var surges: vec2f = stormSurges(t);
     var flash: f32 = (0.30 + 0.70 * uniforms.ion) * (0.42 + 1.35 * surges.x + 0.48 * surges.y);
-    var d: f32 = max(0.0, min(depth, 76.0) - 6.5);
+    var d: f32 = max(0.0, min(depth, 70.0) - 12.1);
 
     var lowMist: f32 = exp(-max(0.0, ray.y) * 7.8) * fbm4(vec2f(ray.x * 5.2 + 0.22 * cos(t), ray.y * 8.5 + 0.18 * sin(t)));
-    var tau: f32 = d * (0.0075 + 0.022 * uniforms.veil) * (0.72 + 0.68 * lowMist);
-    var fogCol: vec3f = mix(vec3f(0.115, 0.148, 0.120), vec3f(0.26, 0.38, 0.26), 0.35 + 0.45 * sat(flash * 0.55));
-    var align: f32 = exp(-2.8 * length(ray - stormDir()));
-    fogCol += vec3f(0.32, 0.62, 0.30) * align * (0.20 + 0.52 * flash);
+    var tau: f32 = d*(0.013+0.031*uniforms.veil)*(0.63+0.84*lowMist)*(1.0-smoothstep(0.0,0.381,ray.y));
+    var fogCol: vec3f = mix(vec3f(0.174, 0.213, 0.197), vec3f(0.406, 0.549, 0.433), 0.35 + 0.45 * sat(flash * 0.55));
+    var wall: f32 = 0.34+0.66*smoothstep(8.0,26.0,d);
+    tau *= (1.0-smoothstep(70.0,141.0,depth))*wall;
+    var arcGlow: f32 = exp(-2.8 * length(ray - stormDir()));
+    fogCol += vec3f(0.29, 0.37, 0.31) * arcGlow * (0.20 + 0.52 * flash);
     var outCol: vec3f = mix(col, fogCol, 1.0 - exp(-tau));
 
+    // Crisp compact ruby obstruction beacon halos (scale-witness detail).
     for (var i: i32 = 0; i < 6; i++) {
-        var r0: vec4f = textureLoad(poseTex, vec2i(0, i * 4 + 0), 0);
-        var r1: vec4f = textureLoad(poseTex, vec2i(0, i * 4 + 1), 0);
+        var r0: vec4f = textureLoad(poseTex, vec2i(0, i), 0);
+        var r1: vec4f = textureLoad(poseTex, vec2i(1, i), 0);
         var bPos: vec3f = r0.xyz + r1.xyz * (r1.w + 0.145 * r0.w);
         var toB: vec3f = bPos - eye;
         var bDist: f32 = length(toB);
         var bDir: vec3f = toB / max(0.001, bDist);
         var angDist: f32 = length(ray - bDir) * bDist;
         var vis: f32 = smoothstep(bDist - 0.55, bDist - 0.02, depth);
+        if (angDist>r0.w*1.16) { continue; }
         var pulse: f32 = 0.72 + 0.28 * sin(2.0 * t + f32(i) * 1.9);
-        var radScale: f32 = 0.078 * r0.w;
+        var radScale: f32 = 0.047 * r0.w;
         var halo: f32 = exp(-angDist / max(0.045, radScale * 0.35)) * 1.65 + 0.18 * exp(-angDist / max(0.14, radScale * 1.6));
-        outCol += vec3f(3.1, 0.08, 0.025) * pulse * halo * vis * (0.65 + 0.55 * uniforms.veil);
+        outCol += vec3f(2.441, 0.037, 0.018) * pulse * halo * vis * (0.65 + 0.55 * uniforms.veil);
     }
 
     return outCol;
@@ -822,43 +696,34 @@ fn draw(uv: vec2f) -> vec4f {
     var eye: vec3f = camera();
     var ray: vec3f = viewRay(uv);
 
-    var waterT: f32 = 180.0;
-    if (ray.y < -0.0005 && eye.y > 0.0) {
-        waterT = min(64.0, eye.y / (-ray.y));
-    }
-
-    var dishHit: Hit = traceDishes(eye, ray, 140.0, t, false);
-    var landT: f32 = traceTerrain(eye, ray, dishHit.t);
-
-    var hitWater: bool = false;
-    if (waterT < landT && waterT < dishHit.t && waterT < 62.0) {
-        var wp: vec3f = eye + ray * waterT;
-        if (landAt(wp.xz).r < 0.002) {
-            hitWater = true;
-        }
-    }
-
+    var pixel: vec2i = vec2i(uv*vec2f(textureDimensions(depthTex,0)));
+    var surface: vec4f = textureLoad(depthTex,pixel,0);
+    var landT: f32 = surface.x;
+    var dishHit: Hit = stations(eye,ray,landT,0);
+    var hitWater: bool = surface.y>0.5 && dishHit.kind==0;
     var depth: f32 = 160.0;
     var col: vec3f = vec3f(0.0);
     if (hitWater) {
-        depth = waterT;
-        col = shadeWater(eye + ray * waterT, ray, t);
-    } else if (landT < dishHit.t && landT < 67.8) {
         depth = landT;
-        col = shadeGround(eye + ray * landT, ray, t);
+        col = shadeWater(eye + ray * landT, ray, t);
+    } else if (dishHit.kind==0 && landT < 67.8) {
+        depth = landT;
+        col = peat(eye+ray*landT,ray,landT,t);
     } else if (dishHit.kind > 0) {
         depth = dishHit.t;
-        col = shadeDishHit(eye + ray * dishHit.t, ray, dishHit, t);
+        col = shadeStructure(eye + ray * dishHit.t, ray, dishHit, t);
     } else {
         depth = 160.0;
-        col = evalSkyAndRidges(eye, ray, t, true);
+        col = background(eye,ray,t);
     }
 
-    col = applyAtmosphere(eye, ray, col, depth, t);
+    var sedge: vec4f = rushes(eye,ray,vec4f(col,depth),t);
+    depth = sedge.a;
+    col = applyAtmosphere(eye, ray, sedge.rgb, depth, t);
     return vec4f(max(col, vec3f(0.0)), depth);
 }
 
 @fragment
 fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
-    return draw(vec2f(uv.x, 1.0 - uv.y));
+    return draw(vec2f(uv.x,1.0-uv.y));
 }

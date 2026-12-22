@@ -118,18 +118,18 @@
   },
   "textures": {
     "_land": {
-      "width": 512,
-      "height": 512,
-      "format": "rgba32f"
+      "width": 1024,
+      "height": 704,
+      "format": "rgba16f"
     },
     "_pose": {
       "width": 4,
-      "height": 24,
+      "height": 6,
       "format": "rgba32f"
     },
     "_sky": {
-      "width": 512,
-      "height": 256,
+      "width": 576,
+      "height": 288,
       "format": "rgba16f"
     },
     "_world": {
@@ -149,15 +149,72 @@
         "scale": 0.25
       },
       "format": "rgba16f"
+    },
+    "_atlas": {
+      "width": 768,
+      "height": 768,
+      "format": "rgba16f"
+    },
+    "_steel": {
+      "width": 2,
+      "height": 960,
+      "format": "rgba32f"
+    },
+    "_bins": {
+      "width": 48,
+      "height": 1152,
+      "format": "rgba32f"
+    },
+    "_leader": {
+      "width": 769,
+      "height": 12,
+      "format": "rgba32f"
+    },
+    "_range": {
+      "width": 1024,
+      "height": 22,
+      "format": "rgba32f"
+    },
+    "_grass": {
+      "width": 48,
+      "height": 32,
+      "format": "rgba32f"
+    },
+    "_shore": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
+    },
+    "_cover": {
+      "width": 192,
+      "height": 192,
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
-      "name": "land",
-      "program": "land",
+      "name": "atlas",
+      "program": "atlas",
       "inputs": {},
       "outputs": {
+        "color": "_atlas"
+      }
+    },
+    {
+      "name": "land",
+      "program": "land",
+      "inputs": {
+        "atlasTex": "_atlas"
+      },
+      "outputs": {
         "color": "_land"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {
@@ -168,14 +225,99 @@
       },
       "outputs": {
         "color": "_pose"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {
       "name": "sky",
       "program": "sky",
-      "inputs": {},
+      "inputs": {
+        "atlasTex": "_atlas"
+      },
       "outputs": {
         "color": "_sky"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "steel",
+      "program": "steel",
+      "inputs": {
+        "poseTex": "_pose"
+      },
+      "outputs": {
+        "color": "_steel"
+      }
+    },
+    {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "poseTex": "_pose",
+        "partTex": "_steel"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
+      "name": "leader",
+      "program": "leader",
+      "inputs": {},
+      "outputs": {
+        "color": "_leader"
+      }
+    },
+    {
+      "program": "sedge",
+      "name": "sedge",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_grass"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "program": "horizon",
+      "name": "horizon",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_range"
+      }
+    },
+    {
+      "program": "shore",
+      "name": "shore",
+      "inputs": {
+        "landTex": "_land",
+        "rangeTex": "_range"
+      },
+      "outputs": {
+        "color": "_shore"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "program": "cover",
+      "name": "cover",
+      "inputs": {
+        "grassTex": "_grass",
+        "poseTex": "_pose"
+      },
+      "outputs": {
+        "color": "_cover"
       }
     },
     {
@@ -184,10 +326,20 @@
       "inputs": {
         "landTex": "_land",
         "poseTex": "_pose",
-        "skyTex": "_sky"
+        "skyTex": "_sky",
+        "atlasTex": "_atlas",
+        "partTex": "_steel",
+        "binTex": "_bins",
+        "stormTex": "_leader",
+        "grassTex": "_grass",
+        "depthTex": "_shore",
+        "coverTex": "_cover"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {
