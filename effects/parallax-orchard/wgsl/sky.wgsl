@@ -16,6 +16,9 @@ struct Uniforms {
     buoyancy: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var fieldSampler: sampler;
+@group(0) @binding(2) var vaporTex: texture_2d<f32>;
+@group(0) @binding(3) var rangeTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -52,20 +55,63 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 
 fn sweep() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn bell(d: f32) -> f32 { return exp(-d*d); }
+
 fn west() -> vec3f { return normalize(vec3f(0.279,0.039,1.0)); }
 
-fn summit(dir: vec2f, layer: f32) -> f32 {
-    var p: vec2f = dir*(6.711+layer*3.71)+vec2f(13.117*layer);
-    var h: f32 = fbm(p);
-    var rough: f32 = fbm(p*5.71+vec2f(3.71))*0.49;
-    var ridge: f32 = 1.0-abs(2.0*h-1.0);
-    var alpine: f32 = fbm(p*9.13+vec2f(0.1,layer));
-    var ground: f32 = (0.019+0.019*sq(ridge)+0.029*rough);
-    ground += (0.49-abs(alpine-0.49))*0.051;
-    var crest: f32 = 0.083*exp(-26.71*abs(dir.x-0.077+layer*0.49))*(0.63+0.97*alpine);
-    crest += 0.053*exp(-19.0*abs(dir.x-0.591+layer*0.11))*(0.53+1.11*alpine);
-    crest -= 0.045*bell((dir.x-0.261)*12.3);
-    return ground+crest-0.021*layer;
+fn volumeAt(p: vec3f) -> vec2f {
+    var q: vec3f = min(fract(p)*64.0,vec3f(63.99991));
+    var z: f32 = floor(q.z);
+    var tile: vec2f = vec2f(z-8.0*floor(z/8.0),floor(z/8.0));
+    var coord: vec2f = q.xy+tile*65.0;
+    let f = textureSampleLevel(vaporTex,fieldSampler,(coord+vec2f(0.5))/520.0,0.0);
+    return mix(f.xz,f.yw,fract(q.z));
+}
+// The same spiralling tower field lights the dunes and every chrome lobe.
+fn thunderhead(v: vec2f, h: f32, t: f32, low: vec3f) -> vec3f {
+    var disk: vec2f = v/(0.26+1.69*h);
+    var cell: vec2f = disk-vec2f(0.347,0.974);
+    var r: f32 = length(cell);
+    var q: vec2f = turn(cell,-1.61/(0.251+r)+0.161*cos(t));
+    var wind: vec3f = vec3f(0.119*cos(t),0.079*sin(t),0.137*sin(t));
+    var a: vec3f = vec3f(0.441*q.x,0.817*h,0.451*q.y)+wind;
+    var n: vec2f = volumeAt(a);
+    var m: vec2f = volumeAt(a*3.47+vec3f(0.097*n.x,0.217*n.x,0.241*n.x));
+    var detail: vec2f = volumeAt(a*11.7+vec3f(0.14*m.x));
+    var roll: f32 = n.x*0.49+m.x*0.36+0.15*detail.x;
+    var fracture: f32 = exp(-sq((cell.x+0.657)*3.29)-sq((cell.y-0.057)*3.01));
+    var pressure: f32 = smoothstep(0.06,0.31,h);
+    var front: f32 = smoothstep(0.041,0.136,h+0.19*(roll-0.51));
+    var tower: f32 = exp(-sq((r-0.483)*4.26));
+    var pulse: f32 = 0.89+0.17*sin(3.0*t)+0.277*pow(0.5+0.5*cos(11.0*t),9.0);
+    var optical: f32 = 0.0;
+    var lit: vec3f = vec3f(0.0);
+    for (var j: i32 = 0; j<7; j++) {
+        var d: f32 = f32(j)/6.0;
+        var p: vec3f = a+vec3f(q.x,1.31,q.y)*0.169*d;
+        var puff: vec2f = volumeAt(2.14*p+vec3f(0.193*n.x,0.091*m.x,0.142*roll));
+        var curlField: vec2f = volumeAt(6.61*p+vec3f(0.231*puff.x));
+        var mass: f32 = 0.561*roll+0.281*puff.x+0.158*curlField.x;
+        var dense: f32 = smoothstep(0.273,0.66,mass+0.117*uniforms.storm-0.184*fracture+0.21*d);
+        var edge: f32 = sat(0.43+0.119*puff.y+0.098*m.y+0.046*curlField.y-0.44*d);
+        var shine: f32 = (0.12+1.31*sq(edge))*exp(-2.3*max(0.0,mass-0.43));
+        var haze: vec3f = vec3f(0.019,0.017,0.041)*(0.59+0.67*detail.x+0.44*mass);
+        haze += vec3f(0.219,0.166,0.319)*shine*(0.371+1.79*tower+0.66*detail.x);
+        haze += vec3f(0.793,0.549,1.37)*pulse*(0.221+shine)*(1.71*fracture+0.91*pow(tower,6.0)*sq(edge));
+        var opacity: f32 = (1.0-optical)*dense;
+        lit += opacity*haze;
+        optical += opacity;
+        if (optical>0.991) { break; }
+    }
+    var silver: vec3f = vec3f(2.31,1.93,3.41)*pulse*fracture*exp(-5.21*sq(roll));
+    var sky: vec3f = lit+silver+(1.0-optical)*vec3f(0.169,0.117,0.28);
+    sky *= 0.43+0.81*sq(detail.x)+0.093*sat(detail.y);
+    var rip: f32 = volumeAt(vec3f(v.x*3.11,v.y*3.17+23.0*h,fract(uniforms.time))).x;
+    var scud: f32 = smoothstep(0.311,0.633,rip+0.39*(roll-0.5));
+    var sunsetCloud: vec3f = low*(0.26+0.511*scud);
+    sky += sunsetCloud*(1.0-pressure)*(0.046+0.39*sq(1.0-roll));
+    var sunbreak: f32 = exp(-5.73*sq(h-0.537)-6.31*sq(v.x+0.39)-4.21*sq(v.y+0.74));
+    sky += vec3f(1.21,1.19,1.47)*sunbreak*sq(roll)*smoothstep(0.17,0.71,detail.x);
+    return mix(sunsetCloud,sky,front);
 }
 // The panorama is sampled by the eye, sand and curved metallic surfaces.
 // Pack extra rows around the horizon to resolve the afterglow in reflections.
@@ -76,55 +122,26 @@ fn draw(pixel: vec2f) -> vec4f {
     var h: f32 = q*(0.271+0.729*abs(q));
     var v: vec2f = vec2f(sin(theta),cos(theta));
     var plane: vec2f = v*sqrt(sat(1.0-h*h));
+    if (h<= -0.193) {
+        var grain: f32 = fbm(plane*17.1+vec2f(h*31.3,0.0));
+        var soil: vec3f = vec3f(0.017,0.011,0.021)*(0.37+sq(grain));
+        soil += vec3f(0.47,0.011,0.003)*bell((grain-0.71)*81.3)*sq(grain);
+        return vec4f(soil,1.0);
+    }
     var t: f32 = sweep();
     var dx: f32 = length(v-normalize(west().xz));
     var light: f32 = 0.51+1.117*uniforms.sunset;
     var amber: f32 = bell(dx*2.53)*bell((h-0.031)*7.71);
-    var low: vec3f = vec3f(0.441,0.211,0.331)+light*vec3f(3.49,0.817,0.103)*amber;
+    var low: vec3f = vec3f(0.417,0.211,0.284)+vec3f(1.49,0.34,0.061)*uniforms.sunset*bell((h-0.075)*13.1)*smoothstep(0.1,0.91,-v.y)+light*vec3f(4.61,0.799,0.081)*amber;
     var disc: f32 = length(vec3f(plane.x,h,plane.y)-west());
-    low += light*(vec3f(31.11,19.71,6.31)*bell(disc*83.31)+vec3f(4.11,2.11,0.571)*bell(disc*17.1));
+    low += light*(vec3f(19.11,11.21,3.31)*bell(disc*83.31)+vec3f(4.11,2.11,0.571)*bell(disc*17.1));
     var color: vec3f = low;
-    if (h>0.0) {
-        var cloud: vec2f = plane/(0.251+1.91*h);
-        var cell: vec2f = cloud-vec2f(0.191,0.931);
-        var r: f32 = length(cell);
-        var p: vec2f = turn(cell,-1.131/(0.191+r)+0.147*cos(t))+vec2f(5.771,2.431);
-        var flow: vec2f = turn(vec2f(0.19,0.41),t);
-        var gale: f32 = fbm(p*1.371+flow*0.39);
-        var warped: vec2f = p*4.931+vec2f(gale*1.371,gale*1.91);
-        var vapor: f32 = fbm(warped+flow);
-        var fine: f32 = fbm(warped*3.731+vec2f(1.63*vapor)+flow);
-        var strata: f32 = fbm(warped*7.711+vec2f(1.371*fine)+flow);
-        var contour: f32 = 1.0-abs(2.0*fine-1.0);
-        var roll: f32 = 0.47*gale+0.31*vapor+0.22*fine;
-        var iris: f32 = length(vec2f((r-0.57)*1.2,cell.x+0.49));
-        var gap: f32 = bell(iris*3.17);
-        var lightning: f32 = 0.79+0.147*sin(3.0*t)+0.31*pow(sat(0.53+0.471*cos(11.0*t)),9.0);
-        var core: f32 = 1.0-smoothstep(0.217,0.719,r);
-        var mist: f32 = 0.091+0.331*smoothstep(0.171,0.691,h);
-        var density: f32 = sat(0.671*roll+0.291*uniforms.storm+0.21*core-0.183*gap);
-        var scatter: f32 = exp(-7.71*(density-0.391));
-        var bolt: f32 = lightning*gap*0.591;
-        var wash: vec3f = vec3f(0.079,0.071,0.171)*(1.17-0.71*h);
-        var silver: vec3f = vec3f(0.217,0.191,0.39)*scatter*(mist+sq(fine));
-        var rim: vec3f = vec3f(1.613,1.219,2.231)*bolt*scatter*sq(fine+0.19);
-        var detail: f32 = 0.237+0.619*sq(contour)+0.971*sq(strata);
-        var cloudColor: vec3f = wash*0.317+(silver+rim)*detail;
-        cloudColor += vec3f(0.311,0.249,0.391)*sq(fine)*sq(contour)*(0.49+bolt);
-        var under: f32 = bell((h-0.069)*9.47);
-        cloudColor += low*under*(0.071+0.39*sq(scatter));
-        var lid: f32 = 0.083+0.071*(roll-0.5)+0.011*sin(17.0*v.x+gale*11.31);
-        var rain: f32 = fbm(v*vec2f(16.31,11.0)+vec2f(-9.0*h,123.0*h)+flow);
-        low *= 0.37+1.61*sq(rain+0.11);
-        low += vec3f(2.13,0.49,0.131)*bell((h-0.053)*121.0)*rain;
-        cloudColor *= 0.79+0.87*sq(rain);
-        var cover: f32 = smoothstep(lid-0.023,lid+0.049,h);
-        color = mix(low,cloudColor,cover);
-    }
+    if (h>0.0) { color = thunderhead(plane,h,t,low); }
     if (h < 0.217) {
+        var ranges: vec3f = textureLoad(rangeTex,vec2i(i32(pixel.x),0),0).xyz;
         for (var i: i32 = 0; i<3; i++) {
             var k: f32 = f32(i);
-            var ridge: f32 = summit(v,k);
+            var ridge: f32 = ranges[i];
             var depth: f32 = ridge-h;
             if (depth<0.0) { continue; }
             var dir: vec2f = vec2f(v.x*27.71,v.y*15.71+37.19*h);
@@ -133,14 +150,14 @@ fn draw(pixel: vec2f) -> vec4f {
             var flank: f32 = fbm(vec2f(v.x*137.31+131.31*h,11.9*h)+vec2f(3.17*g));
             var ice: f32 = sq(sat(1.0-depth*17.31))*sq(flank+0.19);
             ice += sq(sat(1.0-depth*11.37))*noise2(vec2f(v.x*211.0+111.0*h,g*1.73+7.0*h));
-            var rock: vec3f = vec3f(0.073,0.033,0.071)+vec3f(0.251,0.137,0.261)*ice;
+            var rock: vec3f = vec3f(0.033,0.021,0.073)+vec3f(0.117,0.091,0.207)*ice;
             var serration: f32 = pow(sat(flank),3.71)*ice;
             rock *= 0.39+0.711*teeth;
             rock += vec3f(0.21,0.17,0.291)*serration;
-            var air: f32 = (0.491-0.157*k)*(1.0-0.491*ice);
+            var air: f32 = (0.29-0.097*k)*(1.0-0.491*ice);
             var dust: f32 = smoothstep(0.03,0.09,depth);
-            var glow: vec3f = min(low*0.49,vec3f(0.491,0.231,0.217));
-            var peak: vec3f = mix(rock,glow,air+0.117*dust);
+            var glow: vec3f = min(low*0.373+vec3f(0.0,0.017,0.114),vec3f(0.651,0.287,0.341));
+            var peak: vec3f = mix(rock,glow,air+0.117*dust)+vec3f(0.119,0.083,0.131)*pow(sat(ice*0.97),4.21);
             color = mix(color,peak,smoothstep(0.0,0.0031,depth));
         }
         var base: f32 = fbm(plane*17.1+vec2f(h*31.3,0.0));
@@ -152,12 +169,19 @@ fn draw(pixel: vec2f) -> vec4f {
             for (var i: i32 = 0; i<4; i++) {
                 var k: f32 = f32(i);
                 var slope: f32 = noise2(v*9.71+vec2f(3.791*k,1.711*k));
-                var crest: f32 = 0.017*scud+0.057*(slope-0.71)-0.023*k;
+                var row: f32 = fbm(vec2f(v.x*91.7+v.y*163.3+1.33*k,h*49.17+17.11*k));
+                var crest: f32 = 0.009*(row-0.49)+0.033*scud+0.043*(slope-0.71)+0.011*(noise2(v*57.31+vec2f(13.71*k))-0.5)-0.023*k;
                 var gap: f32 = crest-h;
                 var edge: f32 = smoothstep(0.0,0.004,gap);
-                var ash: vec3f = vec3f(0.31,0.147,0.231)*(1.071-0.131*k);
-                ash *= 0.37+0.41*scud+0.731*smoothstep(0.0,0.029,gap);
-                ash += vec3f(0.53,0.291,0.417)*scud*bell(gap*197.0);
+                var ash: vec3f = vec3f(0.193,0.119,0.191)*(1.071-0.131*k);
+                ash *= 0.23+0.43*scud+0.89*smoothstep(0.0,0.029,gap);
+                ash += vec3f(0.59,0.451,0.631)*sq(scud)*bell(gap*211.0);
+                var thread: f32 = noise2(vec2f(v.x*131.71+v.y*170.39+31.71*k,gap*623.11+1.77*row));
+                var ridgeLine: f32 = bell((gap-0.007-0.017*row)*319.0);
+                var trough: f32 = bell((gap-0.004-0.019*row)*183.0);
+                ash *= 0.69+0.24*row+0.227*thread+0.15*scud-0.171*trough;
+                ash += vec3f(0.371,0.331,0.43)*ridgeLine*sq(scud);
+                ash += vec3f(0.93,0.147,0.037)*uniforms.charge*pow(sat(thread*row*1.39),9.0);
                 color = mix(color,ash,edge);
             }
         }

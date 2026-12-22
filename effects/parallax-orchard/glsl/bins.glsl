@@ -34,6 +34,7 @@ vec4 draw(vec2 pixel) {
         uint mask = 0u;
         for (int j = 0; j < 20; j++) {
             int k = 20*lane+j;
+            if (k>=72 && tree>=8) { continue; }
             vec4 a = texelFetch(rootTex,ivec2(k,2*tree),0);
             vec4 b = texelFetch(rootTex,ivec2(k,2*tree+1),0);
             float pad = 0.031+max(a.z,b.z)*(0.011+0.001*charge);

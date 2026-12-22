@@ -25,8 +25,6 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 float sat(float a) { return clamp(a,0.0,1.0); }
 
 float sweep() { return 6.28318530718*fract(time); }
@@ -57,11 +55,11 @@ vec4 draw(vec2 pixel) {
     float lift = tile(q*0.57142857,24.0);
     float path = abs(mineral(q,13.0)-0.417);
     float crest = sat(0.531*dune+0.469*lift);
-    float wire = 1.0-smoothstep(0.019,0.051,path);
+    float wire = 1.0-smoothstep(0.007,0.031,path);
     float grain = tile(p*6.0,252.0);
-    float height = (a-0.51)*1.371+dune*0.131+0.291*lift-0.211+0.053*grain;
+    float height = (a-0.51)*1.07+dune*0.204+0.237*lift-0.139+0.019*grain;
     float spines = smoothstep(0.57,0.841,crest)*pow(grain,4.31);
-    height += (0.11+0.37*ferrous)*spines-0.039*wire;
+    height += (0.038+0.113*ferrous)*spines-0.017*wire;
     return vec4(height,crest,spines,wire);
 }
 

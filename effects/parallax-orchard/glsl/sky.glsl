@@ -16,6 +16,8 @@ uniform float ferrous;
 uniform float sway;
 uniform float charge;
 uniform float buoyancy;
+uniform highp sampler2D vaporTex;
+uniform highp sampler2D rangeTex;
 out vec4 fragColor;
 
 float hashCell(vec2 p) {
@@ -53,20 +55,67 @@ vec2 turn(vec2 p, float a) {
 
 float sweep() { return 6.28318530718*fract(time); }
 float bell(float d) { return exp(-d*d); }
+
 vec3 west() { return normalize(vec3(0.279,0.039,1.0)); }
 
-float summit(vec2 dir, float layer) {
-    vec2 p = dir*(6.711+layer*3.71)+vec2(13.117*layer);
-    float h = fbm(p);
-    float rough = fbm(p*5.71+vec2(3.71))*0.49;
-    float ridge = 1.0-abs(2.0*h-1.0);
-    float alpine = fbm(p*9.13+vec2(0.1,layer));
-    float ground = (0.019+0.019*sq(ridge)+0.029*rough);
-    ground += (0.49-abs(alpine-0.49))*0.051;
-    float crest = 0.083*exp(-26.71*abs(dir.x-0.077+layer*0.49))*(0.63+0.97*alpine);
-    crest += 0.053*exp(-19.0*abs(dir.x-0.591+layer*0.11))*(0.53+1.11*alpine);
-    crest -= 0.045*bell((dir.x-0.261)*12.3);
-    return ground+crest-0.021*layer;
+vec2 volumeAt(vec3 p) {
+    vec3 q = min(fract(p)*64.0,vec3(63.99991));
+    float z = floor(q.z);
+    vec2 tile = vec2(z-8.0*floor(z/8.0),floor(z/8.0));
+    vec2 coord = q.xy+tile*65.0;
+    ivec2 i = ivec2(coord);
+    vec2 u = fract(coord);
+    vec4 a = mix(texelFetch(vaporTex,i,0),texelFetch(vaporTex,i+ivec2(1,0),0),u.x);
+    vec4 b = mix(texelFetch(vaporTex,i+ivec2(0,1),0),texelFetch(vaporTex,i+ivec2(1,1),0),u.x);
+    vec4 f = mix(a,b,u.y);
+    return mix(f.xz,f.yw,fract(q.z));
+}
+// The same spiralling tower field lights the dunes and every chrome lobe.
+vec3 thunderhead(vec2 v,float h,float t,vec3 low) {
+    vec2 disk = v/(0.26+1.69*h);
+    vec2 cell = disk-vec2(0.347,0.974);
+    float r = length(cell);
+    vec2 q = turn(cell,-1.61/(0.251+r)+0.161*cos(t));
+    vec3 wind = vec3(0.119*cos(t),0.079*sin(t),0.137*sin(t));
+    vec3 a = vec3(0.441*q.x,0.817*h,0.451*q.y)+wind;
+    vec2 n = volumeAt(a);
+    vec2 m = volumeAt(a*3.47+vec3(0.097*n.x,0.217*n.x,0.241*n.x));
+    vec2 detail = volumeAt(a*11.7+vec3(0.14*m.x));
+    float roll = n.x*0.49+m.x*0.36+0.15*detail.x;
+    float fracture = exp(-sq((cell.x+0.657)*3.29)-sq((cell.y-0.057)*3.01));
+    float pressure = smoothstep(0.06,0.31,h);
+    float front = smoothstep(0.041,0.136,h+0.19*(roll-0.51));
+    float tower = exp(-sq((r-0.483)*4.26));
+    float pulse = 0.89+0.17*sin(3.0*t)+0.277*pow(0.5+0.5*cos(11.0*t),9.0);
+    float optical = 0.0;
+    vec3 lit = vec3(0.0);
+    for (int j = 0; j<7; j++) {
+        float d = float(j)/6.0;
+        vec3 p = a+vec3(q.x,1.31,q.y)*0.169*d;
+        vec2 puff = volumeAt(2.14*p+vec3(0.193*n.x,0.091*m.x,0.142*roll));
+        vec2 curlField = volumeAt(6.61*p+vec3(0.231*puff.x));
+        float mass = 0.561*roll+0.281*puff.x+0.158*curlField.x;
+        float dense = smoothstep(0.273,0.66,mass+0.117*storm-0.184*fracture+0.21*d);
+        float edge = sat(0.43+0.119*puff.y+0.098*m.y+0.046*curlField.y-0.44*d);
+        float shine = (0.12+1.31*sq(edge))*exp(-2.3*max(0.0,mass-0.43));
+        vec3 haze = vec3(0.019,0.017,0.041)*(0.59+0.67*detail.x+0.44*mass);
+        haze += vec3(0.219,0.166,0.319)*shine*(0.371+1.79*tower+0.66*detail.x);
+        haze += vec3(0.793,0.549,1.37)*pulse*(0.221+shine)*(1.71*fracture+0.91*pow(tower,6.0)*sq(edge));
+        float opacity = (1.0-optical)*dense;
+        lit += opacity*haze;
+        optical += opacity;
+        if (optical>0.991) { break; }
+    }
+    vec3 silver = vec3(2.31,1.93,3.41)*pulse*fracture*exp(-5.21*sq(roll));
+    vec3 sky = lit+silver+(1.0-optical)*vec3(0.169,0.117,0.28);
+    sky *= 0.43+0.81*sq(detail.x)+0.093*sat(detail.y);
+    float rip = volumeAt(vec3(v.x*3.11,v.y*3.17+23.0*h,fract(time))).x;
+    float scud = smoothstep(0.311,0.633,rip+0.39*(roll-0.5));
+    vec3 sunsetCloud = low*(0.26+0.511*scud);
+    sky += sunsetCloud*(1.0-pressure)*(0.046+0.39*sq(1.0-roll));
+    float sunbreak = exp(-5.73*sq(h-0.537)-6.31*sq(v.x+0.39)-4.21*sq(v.y+0.74));
+    sky += vec3(1.21,1.19,1.47)*sunbreak*sq(roll)*smoothstep(0.17,0.71,detail.x);
+    return mix(sunsetCloud,sky,front);
 }
 // The panorama is sampled by the eye, sand and curved metallic surfaces.
 // Pack extra rows around the horizon to resolve the afterglow in reflections.
@@ -77,55 +126,26 @@ vec4 draw(vec2 pixel) {
     float h = q*(0.271+0.729*abs(q));
     vec2 v = vec2(sin(theta),cos(theta));
     vec2 plane = v*sqrt(sat(1.0-h*h));
+    if (h<= -0.193) {
+        float grain = fbm(plane*17.1+vec2(h*31.3,0.0));
+        vec3 soil = vec3(0.017,0.011,0.021)*(0.37+sq(grain));
+        soil += vec3(0.47,0.011,0.003)*bell((grain-0.71)*81.3)*sq(grain);
+        return vec4(soil,1.0);
+    }
     float t = sweep();
     float dx = length(v-normalize(west().xz));
     float light = 0.51+1.117*sunset;
     float amber = bell(dx*2.53)*bell((h-0.031)*7.71);
-    vec3 low = vec3(0.441,0.211,0.331)+light*vec3(3.49,0.817,0.103)*amber;
+    vec3 low = vec3(0.417,0.211,0.284)+vec3(1.49,0.34,0.061)*sunset*bell((h-0.075)*13.1)*smoothstep(0.1,0.91,-v.y)+light*vec3(4.61,0.799,0.081)*amber;
     float disc = length(vec3(plane.x,h,plane.y)-west());
-    low += light*(vec3(31.11,19.71,6.31)*bell(disc*83.31)+vec3(4.11,2.11,0.571)*bell(disc*17.1));
+    low += light*(vec3(19.11,11.21,3.31)*bell(disc*83.31)+vec3(4.11,2.11,0.571)*bell(disc*17.1));
     vec3 color = low;
-    if (h>0.0) {
-        vec2 cloud = plane/(0.251+1.91*h);
-        vec2 cell = cloud-vec2(0.191,0.931);
-        float r = length(cell);
-        vec2 p = turn(cell,-1.131/(0.191+r)+0.147*cos(t))+vec2(5.771,2.431);
-        vec2 flow = turn(vec2(0.19,0.41),t);
-        float gale = fbm(p*1.371+flow*0.39);
-        vec2 warped = p*4.931+vec2(gale*1.371,gale*1.91);
-        float vapor = fbm(warped+flow);
-        float fine = fbm(warped*3.731+vec2(1.63*vapor)+flow);
-        float strata = fbm(warped*7.711+vec2(1.371*fine)+flow);
-        float contour = 1.0-abs(2.0*fine-1.0);
-        float roll = 0.47*gale+0.31*vapor+0.22*fine;
-        float iris = length(vec2((r-0.57)*1.2,cell.x+0.49));
-        float gap = bell(iris*3.17);
-        float lightning = 0.79+0.147*sin(3.0*t)+0.31*pow(sat(0.53+0.471*cos(11.0*t)),9.0);
-        float core = 1.0-smoothstep(0.217,0.719,r);
-        float mist = 0.091+0.331*smoothstep(0.171,0.691,h);
-        float density = sat(0.671*roll+0.291*storm+0.21*core-0.183*gap);
-        float scatter = exp(-7.71*(density-0.391));
-        float bolt = lightning*gap*0.591;
-        vec3 wash = vec3(0.079,0.071,0.171)*(1.17-0.71*h);
-        vec3 silver = vec3(0.217,0.191,0.39)*scatter*(mist+sq(fine));
-        vec3 rim = vec3(1.613,1.219,2.231)*bolt*scatter*sq(fine+0.19);
-        float detail = 0.237+0.619*sq(contour)+0.971*sq(strata);
-        vec3 cloudColor = wash*0.317+(silver+rim)*detail;
-        cloudColor += vec3(0.311,0.249,0.391)*sq(fine)*sq(contour)*(0.49+bolt);
-        float under = bell((h-0.069)*9.47);
-        cloudColor += low*under*(0.071+0.39*sq(scatter));
-        float lid = 0.083+0.071*(roll-0.5)+0.011*sin(17.0*v.x+gale*11.31);
-        float rain = fbm(v*vec2(16.31,11.0)+vec2(-9.0*h,123.0*h)+flow);
-        low *= 0.37+1.61*sq(rain+0.11);
-        low += vec3(2.13,0.49,0.131)*bell((h-0.053)*121.0)*rain;
-        cloudColor *= 0.79+0.87*sq(rain);
-        float cover = smoothstep(lid-0.023,lid+0.049,h);
-        color = mix(low,cloudColor,cover);
-    }
+    if (h>0.0) { color = thunderhead(plane,h,t,low); }
     if (h < 0.217) {
+        vec3 ranges = texelFetch(rangeTex,ivec2(int(pixel.x),0),0).xyz;
         for (int i = 0; i<3; i++) {
             float k = float(i);
-            float ridge = summit(v,k);
+            float ridge = ranges[i];
             float depth = ridge-h;
             if (depth<0.0) { continue; }
             vec2 dir = vec2(v.x*27.71,v.y*15.71+37.19*h);
@@ -134,14 +154,14 @@ vec4 draw(vec2 pixel) {
             float flank = fbm(vec2(v.x*137.31+131.31*h,11.9*h)+vec2(3.17*g));
             float ice = sq(sat(1.0-depth*17.31))*sq(flank+0.19);
             ice += sq(sat(1.0-depth*11.37))*noise2(vec2(v.x*211.0+111.0*h,g*1.73+7.0*h));
-            vec3 rock = vec3(0.073,0.033,0.071)+vec3(0.251,0.137,0.261)*ice;
+            vec3 rock = vec3(0.033,0.021,0.073)+vec3(0.117,0.091,0.207)*ice;
             float serration = pow(sat(flank),3.71)*ice;
             rock *= 0.39+0.711*teeth;
             rock += vec3(0.21,0.17,0.291)*serration;
-            float air = (0.491-0.157*k)*(1.0-0.491*ice);
+            float air = (0.29-0.097*k)*(1.0-0.491*ice);
             float dust = smoothstep(0.03,0.09,depth);
-            vec3 glow = min(low*0.49,vec3(0.491,0.231,0.217));
-            vec3 peak = mix(rock,glow,air+0.117*dust);
+            vec3 glow = min(low*0.373+vec3(0.0,0.017,0.114),vec3(0.651,0.287,0.341));
+            vec3 peak = mix(rock,glow,air+0.117*dust)+vec3(0.119,0.083,0.131)*pow(sat(ice*0.97),4.21);
             color = mix(color,peak,smoothstep(0.0,0.0031,depth));
         }
         float base = fbm(plane*17.1+vec2(h*31.3,0.0));
@@ -153,12 +173,19 @@ vec4 draw(vec2 pixel) {
             for (int i = 0; i<4; i++) {
                 float k = float(i);
                 float slope = noise2(v*9.71+vec2(3.791*k,1.711*k));
-                float crest = 0.017*scud+0.057*(slope-0.71)-0.023*k;
+                float row = fbm(vec2(v.x*91.7+v.y*163.3+1.33*k,h*49.17+17.11*k));
+                float crest = 0.009*(row-0.49)+0.033*scud+0.043*(slope-0.71)+0.011*(noise2(v*57.31+vec2(13.71*k))-0.5)-0.023*k;
                 float gap = crest-h;
                 float edge = smoothstep(0.0,0.004,gap);
-                vec3 ash = vec3(0.31,0.147,0.231)*(1.071-0.131*k);
-                ash *= 0.37+0.41*scud+0.731*smoothstep(0.0,0.029,gap);
-                ash += vec3(0.53,0.291,0.417)*scud*bell(gap*197.0);
+                vec3 ash = vec3(0.193,0.119,0.191)*(1.071-0.131*k);
+                ash *= 0.23+0.43*scud+0.89*smoothstep(0.0,0.029,gap);
+                ash += vec3(0.59,0.451,0.631)*sq(scud)*bell(gap*211.0);
+                float thread = noise2(vec2(v.x*131.71+v.y*170.39+31.71*k,gap*623.11+1.77*row));
+                float ridgeLine = bell((gap-0.007-0.017*row)*319.0);
+                float trough = bell((gap-0.004-0.019*row)*183.0);
+                ash *= 0.69+0.24*row+0.227*thread+0.15*scud-0.171*trough;
+                ash += vec3(0.371,0.331,0.43)*ridgeLine*sq(scud);
+                ash += vec3(0.93,0.147,0.037)*charge*pow(sat(thread*row*1.39),9.0);
                 color = mix(color,ash,edge);
             }
         }

@@ -26,8 +26,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
@@ -52,12 +50,12 @@ fn relief(p: vec2f) -> vec4f {
 // Connect the tips to actual points of the moving sand surface.
 // Every segment is expressed relative to the camera.
 fn draw(pixel: vec2f) -> vec4f {
-    var id: i32 = i32(pixel.y)/2;
+    var id: i32 = (i32(pixel.y)/2)%8;
     var j: i32 = i32(pixel.x);
     var center: vec4f = textureLoad(seedTex,vec2i(id,0),0);
     var prop: vec4f = textureLoad(seedTex,vec2i(id,1),0);
     var t: f32 = sweep();
-    var k: f32 = f32(j/12);
+    var k: f32 = f32(j/12)+floor(pixel.y/16.0)*6.0;
     var u: f32 = (f32(j%12)+f32(i32(pixel.y)%2))/12.0;
     if (j>=72) { u = (f32(j%8)+f32(i32(pixel.y)%2))*0.125; }
     var a: f32 = hashCell(vec2f(k,f32(id)));
@@ -69,19 +67,19 @@ fn draw(pixel: vec2f) -> vec4f {
     var amp: f32 = 0.431+0.57*b;
     if (j>=72) {
         var x: f32 = (0.331+0.331*uniforms.curl)-0.131;
-        var stem: vec3f = vec3f(x-0.019+u*(0.419+0.391*uniforms.curl),1.091+0.071*u+0.077*sin(2.71*u)-0.19*sq(u),0.19+0.061*u);
-        return vec4f(center.xyz+vec3f(turn(stem.xy,-prop.z),stem.z)*scale,(0.081*sq(1.0-u)+0.0011)*scale);
+        var stem: vec3f = vec3f(x-0.063+u*(0.499+0.391*uniforms.curl),1.023+0.091*u+0.117*sin(2.71*u)-0.19*sq(u),0.19+0.061*u);
+        return vec4f(center.xyz+vec3f(turn(stem.xy,-prop.z),stem.z)*scale,(0.081*sq(1.0-u)+0.0041)*scale);
     }
     var eye: vec3f = camera();
-    var foot: vec3f = center.xyz+vec3f(turn(vec2f(0.041*axis.x,-0.991),-prop.z),0.041*axis.y)*scale;
-    var drift: vec2f = scale*(amp*axis+vec2f(0.77+0.61*b,-0.311+0.471*a));
-    var curve: vec2f = sin(3.14159265*u)*vec2f(0.127*sin(phase+u*4.11)+axis.x*0.11-0.211,0.147*cos(phase*2.0+u*3.71));
+    var foot: vec3f = center.xyz+vec3f(turn(vec2f(0.21*axis.x,-0.829),-prop.z),0.21*axis.y)*scale;
+    var drift: vec2f = scale*((amp+0.57)*axis+vec2f(0.31+0.91*b,-0.311+0.471*a));
+    var curve: vec2f = sin(3.14159265*u)*vec2f(0.14*sin(phase+u*3.19)+axis.x*0.11-0.211,0.179*cos(phase*2.0+u*2.71));
     var endXZ: vec2f = foot.xz+drift;
     var level: f32 = relief(eye.xz+endXZ).x-eye.y;
     var drop: f32 = min(2.911*scale,max(0.11,foot.y-level+0.019));
-    var xz: vec2f = foot.xz+drift*u*u+curve*scale;
+    var xz: vec2f = foot.xz+drift*u*u*(1.33-0.33*u)+curve*scale;
     var y: f32 = foot.y-drop*u+0.021*scale*sin(u*6.28318531)*sin(phase);
-    var size: f32 = (0.0031+0.0041*a)*(1.0-0.69*u);
+    var size: f32 = (0.0039+0.0091*a)*(1.0-0.69*u);
     return vec4f(xz.x,y,xz.y,scale*size);
 }
 

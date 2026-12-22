@@ -24,8 +24,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 
 fn sweep() -> f32 { return 6.28318530718*fract(uniforms.time); }
@@ -56,11 +54,11 @@ fn draw(pixel: vec2f) -> vec4f {
     var lift: f32 = tile(q*0.57142857,24.0);
     var path: f32 = abs(mineral(q,13.0)-0.417);
     var crest: f32 = sat(0.531*dune+0.469*lift);
-    var wire: f32 = 1.0-smoothstep(0.019,0.051,path);
+    var wire: f32 = 1.0-smoothstep(0.007,0.031,path);
     var grain: f32 = tile(p*6.0,252.0);
-    var height: f32 = (a-0.51)*1.371+dune*0.131+0.291*lift-0.211+0.053*grain;
+    var height: f32 = (a-0.51)*1.07+dune*0.204+0.237*lift-0.139+0.019*grain;
     var spines: f32 = smoothstep(0.57,0.841,crest)*pow(grain,4.31);
-    height += (0.11+0.37*uniforms.ferrous)*spines-0.039*wire;
+    height += (0.038+0.113*uniforms.ferrous)*spines-0.017*wire;
     return vec4f(height,crest,spines,wire);
 }
 

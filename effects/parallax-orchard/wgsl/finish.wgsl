@@ -28,8 +28,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
@@ -69,10 +67,10 @@ fn arcLight(ray: vec3f, scene: vec4f) -> vec3f {
     var depth: f32 = scene.a;
     var c: vec3f = scene.rgb;
     var halo: vec3f = vec3f(0.0);
-    for (var i: i32 = 0; i<8; i++) {
+    for (var i: i32 = 0; i<16; i++) {
         var words: vec4f = textureLoad(binsTex,tile+vec2i(56*i,0),0);
         if (dot(words,vec4f(1.0))<0.5) { continue; }
-        var prop: vec4f = textureLoad(seedTex,vec2i(i,1),0);
+        var prop: vec4f = textureLoad(seedTex,vec2i(i%8,1),0);
         if (prop.x<0.001) { continue; }
         for (var lane: i32 = 0; lane<4; lane++) {
             var bits: u32 = u32(words[lane]);
@@ -109,7 +107,7 @@ fn arcLight(ray: vec3f, scene: vec4f) -> vec3f {
                 }
                 var hot: f32 = 0.61+0.39*cos(id+u*3.71-t*3.0);
                 var red: vec3f = vec3f(2.711,0.053,0.009)*fog*prop.x*uniforms.charge;
-                var heat: f32 = (0.051+0.117*sq(hot)+spark*4.731)*hot;
+                var heat: f32 = (0.007+0.073*sq(hot)+spark*5.37)*hot;
                 var wire: vec3f = vec3f(0.043,0.027,0.057)*fog+red*heat;
                 if (k>=72) {
                     heat = 0.0;
@@ -124,7 +122,7 @@ fn arcLight(ray: vec3f, scene: vec4f) -> vec3f {
                     if (cover>0.61) { depth=z; }
                 }
                 var radius: f32 = 0.0031+0.0013*z;
-                halo += red*(heat*0.491*bell(dist/radius)+2.97*spark);
+                halo += red*(heat*0.491*bell(dist/radius)+2.17*spark);
             }
         }
     }

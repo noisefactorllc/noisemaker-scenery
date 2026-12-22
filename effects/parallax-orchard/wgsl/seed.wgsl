@@ -24,8 +24,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 fn sq(a: f32) -> f32 { return a*a; }
 
 fn sweep() -> f32 { return 6.28318530718*fract(uniforms.time); }
@@ -56,7 +54,7 @@ fn draw(pixel: vec2f) -> vec4f {
         x = side*(3.37+2.371*b);
         y = 2.471+a*2.531;
     } else if (key>15.5) {
-        x = side*(4.311+b*17.931);
+        x = side*(4.311+b*14.131);
         size *= 0.611+0.371*h;
         y += 6.71*sq(a);
     }
@@ -75,8 +73,8 @@ fn draw(pixel: vec2f) -> vec4f {
     var spin: f32 = 2.0*t*(1.0+floor(1.71*a))+a*11.73;
     var fade: f32 = 1.0-smoothstep(28.0,37.0,dz);
     if (key>=40.0) { fade = smoothstep(26.0,39.7,dz)*(1.0-smoothstep(56.11,66.0,dz)); }
-    if (key>=17.0 && key<40.0 && b<0.641) { fade = 0.0; }
-    if (key>=40.0) { size *= 0.711; }
+    if (key>=17.0 && key<40.0 && b<0.387) { fade = 0.0; }
+    if (key>=40.0) { size *= 0.883; }
     // Collapse distant silhouettes below a pixel before recycling.
     // Keeping shells opaque preserves depth ordering at overlaps.
     size *= max(fade,0.0001);

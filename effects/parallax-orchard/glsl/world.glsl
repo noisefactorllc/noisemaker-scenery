@@ -20,6 +20,8 @@ uniform highp sampler2D skyTex;
 uniform highp sampler2D sandTex;
 uniform highp sampler2D seedTex;
 uniform highp sampler2D maskTex;
+uniform highp sampler2D peakTex;
+uniform highp sampler2D tuftTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -58,6 +60,7 @@ vec2 turn(vec2 p, float a) {
 
 float sweep() { return 6.28318530718*fract(time); }
 float bell(float d) { return exp(-d*d); }
+
 float origin() { return 42.0*fract(travel); }
 vec3 camera() {
     float t = sweep();
@@ -89,11 +92,20 @@ float mineral(vec2 p, float size) {
     return 0.53*tile(v,size)+0.27*tile(v*2.0,size*2.0)+0.139*tile(v*4.0,size*4.0)+0.061*tile(v*8.0,size*8.0);
 }
 
+vec4 relief(vec2 p) {
+    vec2 q = fract(p/42.0+vec2(0.5,0.0))*768.0-vec2(0.5);
+    vec2 f = fract(q);
+    ivec2 a = (ivec2(floor(q))+ivec2(768))%ivec2(768);
+    ivec2 b = (a+ivec2(1))%ivec2(768);
+    return mix(mix(texelFetch(sandTex,a,0),texelFetch(sandTex,ivec2(b.x,a.y),0),f.x),
+               mix(texelFetch(sandTex,ivec2(a.x,b.y),0),texelFetch(sandTex,b,0),f.x),f.y);
+}
+
 vec3 sky(vec3 d) {
     float theta = 0.0;
     if (dot(d.xz,d.xz)>0.00000001) { theta = atan(d.x,d.z); }
-    float h = sign(d.y)*(sqrt(0.271*0.271+2.916*abs(d.y))-0.271)/1.458;
-    vec2 p = vec2(864.0*(sign(theta)*(sqrt(1.183*1.183+7.8343706*abs(theta))-1.183)/3.9171853+1.0)-0.5,clamp(256.0*(h+1.0)-0.5,0.0,510.99));
+    float h = (2.0*step(0.0,d.y)-1.0)*(sqrt(0.271*0.271+2.916*abs(d.y))-0.271)/1.458;
+    vec2 p = vec2(864.0*((2.0*step(0.0,theta)-1.0)*(sqrt(1.183*1.183+7.8343706*abs(theta))-1.183)/3.9171853+1.0)-0.5,clamp(256.0*(h+1.0)-0.5,0.0,510.99));
     vec2 f = fract(p);
     int u = (int(floor(p.x))+1728)%1728;
     int v = (u+1)%1728;
@@ -103,141 +115,292 @@ vec3 sky(vec3 d) {
     return mix(top,low,f.y);
 }
 
-vec4 relief(vec2 p) {
-    vec2 q = fract(p/42.0+vec2(0.5,0.0))*768.0-vec2(0.5);
-    vec2 f = fract(q);
-    ivec2 a = (ivec2(floor(q))+ivec2(768))%ivec2(768);
-    ivec2 b = (a+ivec2(1))%ivec2(768);
-    return mix(mix(texelFetch(sandTex,a,0),texelFetch(sandTex,ivec2(b.x,a.y),0),f.x),
-               mix(texelFetch(sandTex,ivec2(a.x,b.y),0),texelFetch(sandTex,b,0),f.x),f.y);
+// Skip empty tiles. Within a cell the height along the ray is quadratic
+// because the same bilinear floor is used for contact and shading.
+float duneHit(vec3 eye, vec3 ray, float limit) {
+    vec2 gridOrigin = eye.xz/0.0546875+vec2(383.5,-0.5);
+    vec2 velocity = ray.xz/0.0546875;
+    vec2 dir = step(vec2(0.0),velocity);
+    vec2 inv = (dir*2.0-vec2(1.0))/max(abs(velocity),vec2(0.0000001));
+    float span = min(29.1,limit);
+    // The dune octaves sum to one or less. Even at a crest, the
+    // relief plus needle bed cannot reach above this plane.
+    float a = 0.0;
+    if (eye.y>1.023) {
+        if (ray.y>=0.0) { return 111.0; }
+        a = (1.023-eye.y)/ray.y;
+    }
+    float checkTo = 0.0;
+    for (int k = 0; k<798; k++) {
+        if (a>=span) { break; }
+        float h = eye.y+ray.y*a;
+        if (ray.y>0.0 && h>1.023) { break; }
+        vec2 g = gridOrigin+velocity*(a+0.000026);
+        if (a>=checkTo-0.000001) {
+            vec2 tile = floor(g*0.125);
+            vec2 boundary = ((tile+dir)*8.0-gridOrigin)*inv;
+            checkTo = min(span,min(boundary.x,boundary.y));
+            float ceiling = texelFetch(peakTex,(ivec2(tile)+ivec2(192))%ivec2(96),0).x;
+            if (min(h,eye.y+ray.y*checkTo)>ceiling) {
+                a = max(a+0.00001,checkTo);
+                continue;
+            }
+        }
+        vec2 cell = floor(g);
+        vec2 next = (cell+dir-gridOrigin)*inv;
+        float b = min(span,min(next.x,next.y));
+        ivec2 i = (ivec2(cell)+ivec2(1536))%ivec2(768);
+        ivec2 j = (i+ivec2(1))%ivec2(768);
+        float h00 = texelFetch(sandTex,i,0).x;
+        float h10 = texelFetch(sandTex,ivec2(j.x,i.y),0).x;
+        float h01 = texelFetch(sandTex,ivec2(i.x,j.y),0).x;
+        float h11 = texelFetch(sandTex,j,0).x;
+        if (min(h,eye.y+ray.y*b)<=max(max(h00,h10),max(h01,h11))) {
+            vec2 uv = gridOrigin+velocity*a-cell;
+            vec2 sl = vec2(h10-h00,h01-h00);
+            float twist = h00-h10-h01+h11;
+            float c = h-h00-dot(uv,sl)-twist*uv.x*uv.y;
+            if (c<=0.0) { return a; }
+            float m = ray.y-dot(velocity,sl)-twist*dot(uv,velocity.yx);
+            float q = -twist*velocity.x*velocity.y;
+            float disc = m*m-4.0*q*c;
+            if (disc>=0.0) {
+                float denom = sqrt(disc)-m;
+                if (denom>0.0000001) {
+                    float root = a+2.0*c/denom;
+                    if (root<=b) { return root; }
+                }
+            }
+        }
+        a = max(a+0.00001,b);
+    }
+    return 111.0;
+}
+vec3 groundNormal(vec2 p,float eps) {
+    vec2 e = vec2(eps,0.0);
+    float dx = relief(p-e).x-relief(p+e).x;
+    float dz = relief(p-e.yx).x-relief(p+e.yx).x;
+    return normalize(vec3(dx,2.0*eps,dz));
+}
+vec3 iron(vec3 p,vec3 ray,vec4 data,float d,float blur) {
+    float footprint = min(0.119,d/(min(resolution.x,resolution.y)*max(0.17,-ray.y)));
+    float scatter = smoothstep(0.007,0.083,footprint);
+    float broad = max(scatter,blur);
+    vec3 n = groundNormal(p.xz,0.047+0.067*broad);
+    vec3 r = reflect(ray,n);
+    float fres = pow(sat(1.0+dot(ray,n)),2.8);
+    float dust = tile(p.xz*41.0,1722.0);
+    float grain = tile(p.xz*83.0,3486.0);
+    float mica = pow(sat((dust+grain)*0.544),13.0);
+    float foil = mix(grain,0.51,broad);
+    float flake = mix(dust,0.53,broad);
+    vec3 rock = vec3(0.022,0.016,0.031)*(0.39+0.73*flake);
+    vec3 light = sky(r);
+    vec3 broadLight = vec3(0.193,0.157,0.267)*(0.17+0.471*smoothstep(-0.29,0.29,r.y));
+    broadLight += vec3(0.68,0.253,0.111)*bell(length(r-west())*4.71);
+    light = mix(light/(vec3(1.0)+0.57*light),broadLight,0.71);
+    vec3 color = rock+light*(0.113+0.937*fres)*(0.27+0.66*foil);
+    color += vec3(3.14,2.63,3.63)*mica*(0.089+1.567*smoothstep(0.27,0.877,data.y))*(1.0-0.981*broad)*(0.23+0.77*fres);
+    float scud = mineral(p.xz*vec2(1.0,3.0)+vec2(42.0*fract(time),0.097*sin(sweep())),13.0);
+    float wind = 0.11+0.89*sq(scud);
+    float crest = smoothstep(0.011,0.77,data.y);
+    color += vec3(0.34,0.249,0.319)*wind*crest*(0.23+0.97*fres);
+    color += vec3(2.131,0.113,0.031)*charge*sq(data.a)*(0.009+1.31*sq(sq(dust))*sq(grain));
+    return color;
+}
+// A crust of magnetic needles grows around exposed grains on each crest.
+// Contain each cluster inside its cell so hidden roots need no depth bias.
+vec4 bristles(vec3 eye,vec3 ray,vec4 bg) {
+    if (ray.y>0.19) { return bg; }
+    vec2 offset = (eye.xz/0.0546875+vec2(383.5,-0.5))*0.125;
+    vec2 velocity = ray.xz/0.4375;
+    vec2 dir = step(vec2(0.0),velocity);
+    vec2 inv = (dir*2.0-vec2(1.0))/max(abs(velocity),vec2(0.0000001));
+    float depth = bg.a;
+    float a = 0.0;
+    if (eye.y>1.541) {
+        if (ray.y>=0.0) { return bg; }
+        a = (1.541-eye.y)/ray.y;
+    }
+    vec3 c = bg.rgb;
+    for (int i = 0; i<52; i++) {
+        if (a>=min(depth,14.71)) { break; }
+        vec2 cell = floor(offset+(a+0.000019)*velocity);
+        vec2 farEdge = (cell+dir-offset)*inv;
+        float b = min(farEdge.x,farEdge.y);
+        ivec2 index = (ivec2(cell)+ivec2(192))%ivec2(96);
+        vec4 tuftCell = texelFetch(peakTex,index,0);
+        float low = eye.y+min(a*ray.y,b*ray.y);
+        a = max(a+0.00001,b);
+        if (tuftCell.y<0.049 || low>tuftCell.x+0.51) { continue; }
+        vec2 ij = vec2(index);
+        float strength = smoothstep(0.049,0.43,tuftCell.y)*(0.31+0.69*ferrous);
+        float amp = (0.151+0.351*strength);
+        if (low>tuftCell.x+amp) { continue; }
+        vec2 corner = 0.4375*(cell-offset);
+        for (int j = 0; j<23; j++) {
+            ivec2 addr = ivec2(index.x*23+j,index.y);
+            vec4 footData = texelFetch(tuftTex,addr,0);
+            vec4 tipData = texelFetch(tuftTex,addr+ivec2(0,96),0);
+            vec3 edge = tipData.xyz;
+            vec3 anchor = footData.xyz+vec3(corner.x,-eye.y,corner.y);
+            vec3 across = edge-ray*dot(ray,edge);
+            float u = sat(-dot(anchor,across)/max(0.0000001,dot(across,across)));
+            vec3 p = anchor+edge*u;
+            float d = dot(ray,p);
+            if (d<=0.01 || d>=depth) { continue; }
+            float px = d/min(resolution.y,resolution.x);
+            vec3 foot = p-d*ray;
+            float side = length(foot);
+            float z = tipData.w;
+            float rad = (0.013+0.014*z)*(0.071+0.941*sq(1.0-u));
+            if (side>rad+px) { continue; }
+            float alpha = sat(0.5+(rad-side)/px)*sat(2.0*rad/px);
+            alpha *= smoothstep(0.049,0.13,tuftCell.y)*(1.0-smoothstep(9.31,14.71,d));
+            vec3 n = cross(ray,edge);
+            float x = dot(foot,n)/max(0.0000001,length(n)*rad);
+            float h = footData.w;
+            float w = hashCell(ij+vec2(-float(j),131.0));
+            // Broaden the steel reflection as the taper falls below pixel
+            // width. Preserve its integrated light and the tip coverage.
+            float ratio = px/max(0.00001,rad);
+            float roll = sqrt(1.0+5.41*ratio*ratio);
+            float focused = bell((x-0.49+0.14*w)*5.71/roll)/roll;
+            float flash = mix(focused,0.151,smoothstep(0.71,1.71,ratio));
+            vec3 steel = vec3(0.031,0.021,0.043)*(0.39+z)+vec3(0.781,0.711,0.87)*flash*(0.41+0.97*h);
+            steel += vec3(2.171,0.843,0.331)*sq(u)*pow(z,9.0);
+            c = mix(c,steel,alpha);
+            if (alpha>0.57) { depth = d; }
+        }
+    }
+    return vec4(c,depth);
 }
 vec3 distantLight(vec3 ray) {
     vec3 ridge = sky(ray);
     float basin = 1.0-smoothstep(-0.131,-0.069,ray.y);
     float haze = 0.21*bell((ray.y+0.039)*19.31);
-    return mix(ridge,vec3(0.321,0.171,0.239),sat(basin+haze));
+    return mix(ridge,vec3(0.301,0.147,0.241),sat(0.397*basin+0.39*haze));
 }
 vec4 horizon(vec3 eye, vec3 ray) {
-    float d = 0.19;
-    float lo = d;
-    if (ray.y < 0.057) {
-        for (int i = 0; i<148; i++) {
-            vec3 p = eye+d*ray;
-            if ((p.y>1.731 && ray.y>0.0) || d>29.1) { break; }
-            float gap = p.y-relief(p.xz).x;
-            if (gap<0.0) {
-                for (int j = 0; j<8; j++) {
-                    float m = 0.5*(lo+d);
-                    vec3 r = eye+ray*m;
-                    if (r.y<relief(r.xz).x) { d=m; } else { lo=m; }
-                }
-                p = eye+ray*d;
-                // Integrate unresolved iron dust into the broad reflection lobe.
-                float pixelWidth = d/(min(resolution.x,resolution.y)*max(0.21,-ray.y));
-                float eps = 0.027+0.001*d+min(0.031,pixelWidth*0.31);
-                vec2 e = vec2(eps,0.0);
-                vec4 data = relief(p.xz);
-                float nx = relief(p.xz-e).x-relief(p.xz+e).x;
-                float nz = relief(p.xz-e.yx).x-relief(p.xz+e.yx).x;
-                float dust = tile(p.xz*41.0,1722.0);
-                float grain = tile(p.xz*83.0,3486.0);
-                float scatter = smoothstep(0.003,0.039,pixelWidth);
-                dust = mix(dust,0.5,0.711*scatter);
-                grain = mix(grain,0.5,0.911*scatter);
-                vec3 n = normalize(vec3(nx,2.0*eps,nz)+vec3(grain-0.5,0.0,dust-0.5)*0.011);
-                vec3 reflected = reflect(ray,n);
-                vec3 light = sky(reflected);
-                vec3 broad = vec3(0.31,0.201,0.371)*(0.11+0.49*smoothstep(-0.31,0.47,reflected.y));
-                broad += vec3(1.19,0.43,0.137)*bell(length(reflected-west())*3.31);
-                float metal = 0.431+0.39*scatter;
-                light = mix(light/(vec3(1.0)+0.37*light),broad,metal);
-                float glint = pow(sat(1.0+dot(ray,n)),3.17);
-                vec3 c = vec3(0.039,0.027,0.047)*(0.391+dust);
-                c += light*(0.21+0.417*glint)*(0.27+0.73*grain);
-                c += vec3(0.871,0.019,0.007)*data.a*charge*sq(dust)*sq(grain);
-                float lightRim = 0.57+0.37*dust;
-                float nearRidge = smoothstep(0.0,0.711,data.y);
-                float scud = mineral(p.xz+vec2(1.371*sin(sweep()),0.0),13.0);
-                float veil = sat(0.337+1.17*sq(scud)+0.11*nearRidge);
-                c = mix(c,vec3(0.411,0.231,0.319),smoothstep(4.71,27.0,d)*veil);
-                c += vec3(0.391,0.271,0.37)*glint*lightRim*nearRidge*sq(scud);
-                vec3 spot = vec3(0.0);
-                for (int k = 0; k<8; k++) {
-                    vec4 seed = texelFetch(seedTex,ivec2(k,0),0);
-                    vec4 prop = texelFetch(seedTex,ivec2(k,1),0);
-                    vec2 sep = (p.xz-eye.xz-seed.xz)/seed.w;
-                    float power = dot(sep-vec2(0.9,0.0),sep-vec2(0.9,0.0));
-                    float spark = sq(data.a)*sq(grain)*1.79;
-                    float flash = 0.391+0.61*sq(cos(2.0*sweep()+prop.w*27.31));
-                    spot += vec3(2.13,0.109,0.027)*exp(-1.91*power)*flash*(0.037+spark)*prop.x;
-                }
-                c += spot*charge;
-                return vec4(mix(c,distantLight(ray),smoothstep(16.0,29.0,d)),d);
-            }
-            lo = d;
-            d += min(1.71,max(0.571*gap,0.031+0.0031*d*d));
-        }
-    }
+    float d = duneHit(eye,ray,29.1);
     vec3 distant = distantLight(ray);
-    return vec4(distant,111.0);
-}
+    vec3 c = distant;
+    if (d<30.0) {
+        vec3 p = eye+ray*d;
+        vec4 data = relief(p.xz);
+        float grain = tile(p.xz*53.0,2226.0);
+        c = iron(p,ray,data,d,0.0);
+        vec3 spot = vec3(0.0);
+        for (int k = 0; k<8; k++) {
+            vec4 seed = texelFetch(seedTex,ivec2(k,0),0);
+            vec4 prop = texelFetch(seedTex,ivec2(k,1),0);
+            vec2 sep = (p.xz-eye.xz-seed.xz)/seed.w;
+            float power = dot(sep-vec2(0.9,0.0),sep-vec2(0.9,0.0));
+            float spark = sq(data.a)*sq(grain)*0.39;
+            float flash = 0.391+0.61*sq(cos(2.0*sweep()+prop.w*27.31));
+            spot += vec3(2.13,0.109,0.027)*exp(-1.91*power)*flash*(0.019+spark)*prop.x;
+        }
+        c += spot*charge;
 
+        float veil = 0.133+0.89*mineral(p.xz+vec2(42.0*fract(time),0.371*cos(sweep())),13.0);
+        c = mix(c,vec3(0.477,0.283,0.371),smoothstep(8.93,23.39,d)*veil);
+        c = mix(c,distant,smoothstep(16.0,29.0,d));
+    }
+    return bristles(eye,ray,vec4(c,d));
+}
 vec3 localFrame(vec3 p, float tilt) {
     return vec3(turn(p.xy,tilt),p.z);
 }
 // Axial ribs and the narrow swept calyx use a single continuous profile.
 vec2 profile(vec3 p, float spin) {
     float y = p.y;
-    float crest = smoothstep(0.33,1.13,y);
-    float neck = sq(crest);
+    float crest = smoothstep(0.39,1.13,y);
+    float neck = crest*sqrt(crest);
     vec2 q = p.xz-vec2((0.331+0.331*curl)*neck-0.131*crest,0.19*neck);
     float u = sat((y+1.061)/2.191);
     float bearing = 0.0;
     if (dot(q,q)>0.00000001) { bearing = atan(q.x,q.y); }
-    float phase = 9.0*bearing+spin+(2.371+3.971*curl)*y+0.371*sin(y*4.91+spin);
+    float phase = 10.0*bearing+spin-(2.117+2.74*curl)*y-0.31*sin(y*3.31+0.17*cos(spin));
     float groove = 0.5+0.5*cos(phase);
-    float r = pow(max(0.0,sin(3.14159265*u)),0.79)*(0.987+0.031*y);
-    float lobe = r*(0.997-0.131*groove*groove*groove);
+    float r = pow(max(0.0,sin(3.14159265*u)),1.131)*(1.079-0.163*y);
+    float calyx = smoothstep(0.67,1.051,y)*(1.0-smoothstep(1.089,1.13,y));
+    r += 0.047*calyx;
+    float lobe = r*(1.015-0.107*sq(sq(groove))-0.056*groove);
     float shell = length(q)-lobe;
     return vec2(max(shell,max(y-1.13,-1.061-y)),groove);
 }
+
 vec3 chrome(vec3 p, vec3 ray, vec4 prop, float size, float d) {
-    float e = min(0.039,0.00171*d/size);
-    vec3 h = vec3(e,0.0,0.0);
+    float e = min(0.032, 0.00145 * d / size);
+    vec3 h = vec3(e, 0.0, 0.0);
     vec3 n = normalize(vec3(
-        profile(p+h,prop.y).x-profile(p-h,prop.y).x,
-        profile(p+h.yxz,prop.y).x-profile(p-h.yxz,prop.y).x,
-        profile(p+h.yzx,prop.y).x-profile(p-h.yzx,prop.y).x)+vec3(0.000001));
-    n = localFrame(n,-prop.z);
-    float rim = 1.0-sat(dot(n,-ray));
-    vec3 r = reflect(ray,n);
-    float seam = profile(p,prop.y).y;
-    float vein = smoothstep(0.571,0.99,seam);
-    float ao = 1.0-0.84*vein;
-    vec3 c = sky(r);
-    float cloud = fbm(r.xy*6.71+vec2(r.z*4.0));
-    float bands = fbm(vec2(r.x*4.11+r.z,23.71*r.y)+vec2(1.39*cloud));
-    float lower = 1.0-smoothstep(-0.191,0.011,r.y);
-    float skyRim = bell((r.y-0.011+0.191*(bands-0.5))*13.711);
-    skyRim *= (0.27+2.471*sq(bands));
-    c *= 0.491+1.71*sq(bands+0.11);
-    c += vec3(2.271,0.391,0.071)*skyRim*(0.391+0.911*sq(cloud));
-    c += lower*vec3(0.061,0.051,0.093)*cloud;
-    c += vec3(0.417,0.39,0.571)*sq(cloud)*smoothstep(-0.11,0.391,r.y);
-    vec3 silver = vec3(0.871,0.911,1.013);
-    vec3 metal = mix(vec3(0.417,0.431,0.571),silver,sat(0.61+rim));
-    float line = bell((seam-0.717)*31.31);
-    float crack = fbm(p.xy*vec2(127.31,47.31)+vec2(7.91*p.z));
-    float pin = pow(sat(crack+0.121),11.17);
-    c += vec3(1.21,0.71,1.71)*pin*sq(sat(0.711+r.y));
-    c += vec3(0.37,0.031,0.009)*pin*sq(sat(-r.y+0.47));
-    float lamp = bell((r.y-0.019)*27.0)*bell((r.x-0.241)*3.0);
-    float hot = smoothstep(0.217,0.931,-p.y);
-    vec3 red = vec3(3.711,0.046,0.011);
-    float voltage = charge*(0.731+0.371*sin(sweep()*3.0+prop.w*31.0));
-    vec3 edge = vec3(0.41,0.371,0.571)*sq(sq(rim));
-    return c*metal*ao+edge+vec3(1.31,0.417,0.17)*lamp+red*voltage*hot*(line+0.27*vein+1.17*pin);
+        profile(p + h, prop.y).x - profile(p - h, prop.y).x,
+        profile(p + h.yxz, prop.y).x - profile(p - h.yxz, prop.y).x,
+        profile(p + h.yzx, prop.y).x - profile(p - h.yzx, prop.y).x
+    ) + vec3(0.000001));
+    n = localFrame(n, -prop.z);
+
+    float ndv = sat(dot(n, -ray));
+    float rim = 1.0 - ndv;
+    float fres = 0.26 + 0.74 * pow(rim, 3.2);
+    vec3 r = reflect(ray, n);
+    float brush = fbm(vec2(17.1*p.x+14.31*p.z,31.17*p.y+12.31*p.x));
+    float patina = 0.051*(brush-0.5)*(1.0-smoothstep(5.0,31.0,d));
+    r = normalize(r+vec3(0.67*patina,patina+0.089*ndv+0.039*(brush-0.5),-0.37*patina));
+
+    float seam = profile(p, prop.y).y;
+
+    float cleft = smoothstep(0.68, 0.99, seam);
+    float lobeAO = 1.0 - 0.751 * cleft;
+
+    vec3 envSky = sky(r);
+    vec3 refl = envSky*vec3(3.17,3.31,3.71);
+    float cloudHighlight = pow(sat(envSky.b*0.75+envSky.r*0.45),1.45);
+    // The weathered coat reflects a wider arc than polished metal. Split
+    // the reflection with the real silhouette from the panorama.
+    float scuff = noise2(p.xy*vec2(31.37,17.7)+vec2(17.1*p.z,31.7*p.z));
+    float distortion = 0.153*(brush-0.5)+0.037*(scuff-0.5);
+    vec3 coatRay = normalize(vec3(r.x,0.461*r.y+distortion+0.031,r.z));
+    vec3 lacquer = sky(coatRay);
+    float hills = smoothstep(0.091,0.517,lacquer.r+0.121*scuff-0.037);
+    float horizonRibbon = bell((coatRay.y-0.061)*10.41)*hills;
+    float coat = bell((r.y-0.047)*4.017);
+    refl = mix(refl,3.21*lacquer,0.81*coat);
+    refl *= mix(vec3(1.0),vec3(1.0,0.831,0.293),horizonRibbon);
+    refl += vec3(2.17,0.483,0.057)*horizonRibbon*(0.31+sunset)*(0.439+1.191*scuff);
+    vec3 start = camera()+ray*d;
+    float path = duneHit(start,r,18.0);
+    if (path<19.0) {
+        vec3 hit = start+r*path;
+        vec4 data = relief(hit.xz);
+        vec3 bounce = iron(hit,r,data,path,0.791);
+        refl = mix(bounce*1.531,refl,smoothstep(11.7,18.0,path));
+    }
+    float lightwell = smoothstep(0.11,0.33,r.y)*smoothstep(0.067,0.43,envSky.b);
+    refl += vec3(0.439,0.421,0.581)*lightwell;
+    float eyeSpec = pow(sat(dot(r,normalize(vec3(-0.38,0.58,0.72)))),48.0);
+    float sunSpec = pow(sat(dot(r,west())),91.0);
+    refl += vec3(1.71,1.41,2.77)*eyeSpec*storm;
+    refl += vec3(3.85,1.95,0.78)*sunSpec*sunset;
+    vec3 silverF0 = mix(vec3(0.88, 0.91, 0.974), vec3(0.98, 0.96, 1.04), fres);
+    vec3 chromeCol = refl * silverF0 * (0.59 + 0.67 * fres) * lobeAO;
+
+    chromeCol += vec3(0.78, 0.74, 0.98) * pow(rim, 3.6) * (0.45 + 0.65 * cloudHighlight);
+
+    float seamLine = bell((seam - 0.74) * 61.0);
+    float sparkField = fbm(p.xy * vec2(88.0, 38.0) + vec2(6.4 * p.z));
+    float rubyNode = pow(sat(sparkField + 0.14), 10.5);
+    float lowerBelly = smoothstep(0.18, 0.92, -p.y);
+    float voltage = charge * (0.49 + 0.23 * sin(sweep() * 3.0 + prop.w * 31.0));
+    vec3 rubyEmber = vec3(4.6, 0.14, 0.12);
+    chromeCol += rubyEmber * voltage * lowerBelly * (seamLine * 0.75 + 0.031 * cleft + 1.761 * rubyNode);
+
+    chromeCol += vec3(5.2, 1.45, 1.65) * voltage * lowerBelly * pow(sat(sparkField + 0.10), 16.0);
+
+    float occluded = smoothstep(0.79,0.993,seam)*(1.0-smoothstep(0.61,1.073,abs(p.y)));
+    return chromeCol*(1.0-0.891*occluded)+rubyEmber*voltage*0.601*occluded*rubyNode;
 }
+
 vec4 orchard(vec3 ray, vec4 bg) {
     if (ray.z <= 0.0) { return bg; }
     vec2 q = ray.xy/(abs(ray.xy)+vec2(ray.z));
@@ -267,7 +430,7 @@ vec4 orchard(vec3 ray, vec4 bg) {
             float high = min(-low,(depth-dist)/pod.w);
             float t = low;
             float bias = min(0.021,0.0011+0.00019*dist/pod.w);
-            for (int s = 0; s<45; s++) {
+            for (int s = 0; s<54; s++) {
                 if (t>high) { break; }
                 float f = profile(start+t*dir,prop.y).x;
                 if (f < bias) {
@@ -282,7 +445,7 @@ vec4 orchard(vec3 ray, vec4 bg) {
                     break;
                 }
                 low = t;
-                t += max(0.0027,f*0.413);
+                t += max(0.0027,f*0.358);
             }
         }
     }

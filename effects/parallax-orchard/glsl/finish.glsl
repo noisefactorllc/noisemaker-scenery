@@ -30,8 +30,6 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
@@ -71,10 +69,10 @@ vec3 arcLight(vec3 ray, vec4 scene) {
     float depth = scene.a;
     vec3 c = scene.rgb;
     vec3 halo = vec3(0.0);
-    for (int i = 0; i<8; i++) {
+    for (int i = 0; i<16; i++) {
         vec4 words = texelFetch(binsTex,tile+ivec2(56*i,0),0);
         if (dot(words,vec4(1.0))<0.5) { continue; }
-        vec4 prop = texelFetch(seedTex,ivec2(i,1),0);
+        vec4 prop = texelFetch(seedTex,ivec2(i%8,1),0);
         if (prop.x<0.001) { continue; }
         for (int lane = 0; lane<4; lane++) {
             uint bits = uint(words[lane]);
@@ -111,7 +109,7 @@ vec3 arcLight(vec3 ray, vec4 scene) {
                 }
                 float hot = 0.61+0.39*cos(id+u*3.71-t*3.0);
                 vec3 red = vec3(2.711,0.053,0.009)*fog*prop.x*charge;
-                float heat = (0.051+0.117*sq(hot)+spark*4.731)*hot;
+                float heat = (0.007+0.073*sq(hot)+spark*5.37)*hot;
                 vec3 wire = vec3(0.043,0.027,0.057)*fog+red*heat;
                 if (k>=72) {
                     heat = 0.0;
@@ -126,7 +124,7 @@ vec3 arcLight(vec3 ray, vec4 scene) {
                     if (cover>0.61) { depth=z; }
                 }
                 float radius = 0.0031+0.0013*z;
-                halo += red*(heat*0.491*bell(dist/radius)+2.97*spark);
+                halo += red*(heat*0.491*bell(dist/radius)+2.17*spark);
             }
         }
     }

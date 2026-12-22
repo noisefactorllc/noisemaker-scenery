@@ -33,6 +33,7 @@ fn draw(pixel: vec2f) -> vec4f {
         var mask: u32 = 0u;
         for (var j: i32 = 0; j < 20; j++) {
             var k: i32 = 20*lane+j;
+            if (k>=72 && tree>=8) { continue; }
             var a: vec4f = textureLoad(rootTex,vec2i(k,2*tree),0);
             var b: vec4f = textureLoad(rootTex,vec2i(k,2*tree+1),0);
             var pad: f32 = 0.031+max(a.z,b.z)*(0.011+0.001*uniforms.charge);
