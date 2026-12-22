@@ -24,44 +24,31 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
+float tile(vec2 p, vec2 count) {
+    vec2 l = floor(p);
     vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
+    f *= f*(vec2(3.0)-2.0*f);
+    vec2 a = l-count*floor(l/count);
+    vec2 b = a+vec2(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2(b.x,a.y)),f.x),
+               mix(hashCell(vec2(a.x,b.y)),hashCell(b),f.x),f.y);
 }
 
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
+// All periods close in both axes. Use a finer, stationary field for
+// metal pitting than for the moving clumps of leaves behind the glass.
+float grain(vec2 p,float rate) {
+    vec2 k = vec2(rate);
+    return 0.531*tile(p*k,k)+0.277*tile(p*(2.0*k),2.0*k)+0.133*tile(p*(4.0*k),4.0*k)+0.059*tile(p*(8.0*k),8.0*k);
 }
-
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
-
-float season() { return 6.28318530718*fract(time); }
-
 vec4 draw(vec2 pixel) {
-    vec2 q = pixel/768.0;
-    vec2 p = q*9.0;
-    vec2 drift = vec2(sin(season()),cos(season()))*0.071;
-    float rough = fbm(p);
-    float patina = fbm(turn(p,1.3)*3.91+vec2(rough*1.7));
-    float hedge = fbm(p*2.091+vec2(0.23,9.73)+drift);
-    float mass = (hedge-0.5)+(rough-0.5)*0.491+0.171*(patina-0.5);
-    vec2 uv = turn(p,0.71)*vec2(14.0,24.0);
-    float seed = hashCell(floor(uv));
-    float leaf = smoothstep(0.21,0.44,length(fract(uv)-vec2(0.5)));
-    return vec4(rough,patina,mass+0.201*seed-0.13*leaf,hashCell(floor(pixel)));
+    float t = 6.28318530718*fract(time);
+    vec2 st = pixel/512.0;
+    float a = grain(st,9.0);
+    float b = grain(st+vec2(0.036*a),31.0);
+    float c = grain(st+0.0061*vec2(cos(t),sin(t)),14.0);
+    float leaf = tile(st*174.0,vec2(174.0));
+    return vec4(a,b,c-0.5+(a-0.5)*0.481+(b-0.5)*0.191+0.211*(leaf-0.5),hashCell(floor(pixel)));
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

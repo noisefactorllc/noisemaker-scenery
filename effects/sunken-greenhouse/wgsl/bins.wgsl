@@ -20,7 +20,7 @@ struct Uniforms {
 fn season() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn camera() -> vec3f {
     var w: f32 = season();
-    return vec3f(-1.617+1.271*(uniforms.travel-0.5)+0.137*sin(w*2.0),0.157+uniforms.altitude*0.217,1.417*(uniforms.approach-0.5));
+    return vec3f(-1.417+0.846*(uniforms.travel-0.5)+0.137*sin(w*2.0),0.119+uniforms.altitude*0.199,-0.411+1.071*(uniforms.approach-0.5));
 }
 fn draw(pixel: vec2f) -> vec4f {
     var groupId: i32 = i32(pixel.x)/48;

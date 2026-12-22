@@ -130,9 +130,9 @@
   },
   "textures": {
     "_garden": {
-      "width": 768,
-      "height": 768,
-      "format": "rgba32f"
+      "width": 512,
+      "height": 512,
+      "format": "rgba16f"
     },
     "_fronds": {
       "width": 80,
@@ -160,6 +160,11 @@
       "height": {
         "scale": 0.86
       },
+      "format": "rgba16f"
+    },
+    "_light": {
+      "width": 384,
+      "height": 902,
       "format": "rgba16f"
     }
   },
@@ -191,10 +196,21 @@
       }
     },
     {
+      "name": "light",
+      "program": "light",
+      "inputs": {
+        "gardenTex": "_garden"
+      },
+      "outputs": {
+        "color": "_light"
+      }
+    },
+    {
       "name": "arcade",
       "program": "arcade",
       "inputs": {
-        "gardenTex": "_garden"
+        "gardenTex": "_garden",
+        "lightTex": "_light"
       },
       "outputs": {
         "color": "_arcade"
@@ -207,7 +223,8 @@
         "gardenTex": "_garden",
         "frondsTex": "_fronds",
         "binsTex": "_bins",
-        "arcadeTex": "_arcade"
+        "arcadeTex": "_arcade",
+        "lightTex": "_light"
       },
       "outputs": {
         "color": "_world"

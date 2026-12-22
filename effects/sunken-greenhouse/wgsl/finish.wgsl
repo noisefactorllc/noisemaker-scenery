@@ -24,8 +24,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
@@ -39,23 +37,22 @@ fn expose(c: vec3f) -> vec3f {
     var x: vec3f = mix(light,vec3f(y),0.26*hot);
     var film: vec3f = x*(x+vec3f(0.046))/(x*(x+vec3f(0.25))+vec3f(0.32));
     var colorGain: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
-    return sqrt(mix(film,colorGain,0.22-0.17*hot));
+    var outLight: vec3f = sqrt(mix(film,colorGain,0.22-0.17*hot));
+    return outLight*smoothstep(vec3f(-0.101),vec3f(0.337),outLight);
 }
 
 fn season() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn camera() -> vec3f {
     var w: f32 = season();
-    return vec3f(-1.617+1.271*(uniforms.travel-0.5)+0.137*sin(w*2.0),0.157+uniforms.altitude*0.217,1.417*(uniforms.approach-0.5));
+    return vec3f(-1.417+0.846*(uniforms.travel-0.5)+0.137*sin(w*2.0),0.119+uniforms.altitude*0.199,-0.411+1.071*(uniforms.approach-0.5));
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var mobile: f32 = 1.0-smoothstep(0.68,1.49,uniforms.resolution.x/uniforms.resolution.y);
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.29);
-    var yz: vec2f = turn(vec2f(film.y,0.987-0.081*mobile),-0.189-0.047*(uniforms.altitude-0.5)-0.091*mobile);
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.279-0.193*mobile-0.171*(uniforms.travel-0.5));
+    var yz: vec2f = turn(vec2f(film.y,0.987-0.081*mobile),-0.212-0.047*(uniforms.altitude-0.5)-0.091*mobile);
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.233-0.151*mobile-0.171*(uniforms.travel-0.5));
     return normalize(vec3f(xz.x,yz.x,max(0.013,xz.y)));
 }
-
-// World-aligned sheets, each with its own wind phase and focus distance.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     var light: vec3f = vec3f(0.0);
     for (var k: i32 = 0; k < 7; k++) {

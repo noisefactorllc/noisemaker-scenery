@@ -23,44 +23,31 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
+fn tile(p: vec2f, count: vec2f) -> f32 {
+    var l: vec2f = floor(p);
     var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+    f *= f*(vec2f(3.0)-2.0*f);
+    var a: vec2f = l-count*floor(l/count);
+    var b: vec2f = a+vec2f(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2f(b.x,a.y)),f.x),
+               mix(hashCell(vec2f(a.x,b.y)),hashCell(b),f.x),f.y);
 }
 
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
+// All periods close in both axes. Use a finer, stationary field for
+// metal pitting than for the moving clumps of leaves behind the glass.
+fn grain(p: vec2f, rate: f32) -> f32 {
+    var k: vec2f = vec2f(rate);
+    return 0.531*tile(p*k,k)+0.277*tile(p*(2.0*k),2.0*k)+0.133*tile(p*(4.0*k),4.0*k)+0.059*tile(p*(8.0*k),8.0*k);
 }
-
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
-fn season() -> f32 { return 6.28318530718*fract(uniforms.time); }
-
 fn draw(pixel: vec2f) -> vec4f {
-    var q: vec2f = pixel/768.0;
-    var p: vec2f = q*9.0;
-    var drift: vec2f = vec2f(sin(season()),cos(season()))*0.071;
-    var rough: f32 = fbm(p);
-    var patina: f32 = fbm(turn(p,1.3)*3.91+vec2f(rough*1.7));
-    var hedge: f32 = fbm(p*2.091+vec2f(0.23,9.73)+drift);
-    var mass: f32 = (hedge-0.5)+(rough-0.5)*0.491+0.171*(patina-0.5);
-    var uv: vec2f = turn(p,0.71)*vec2f(14.0,24.0);
-    var seed: f32 = hashCell(floor(uv));
-    var leaf: f32 = smoothstep(0.21,0.44,length(fract(uv)-vec2f(0.5)));
-    return vec4f(rough,patina,mass+0.201*seed-0.13*leaf,hashCell(floor(pixel)));
+    var t: f32 = 6.28318530718*fract(uniforms.time);
+    var st: vec2f = pixel/512.0;
+    var a: f32 = grain(st,9.0);
+    var b: f32 = grain(st+vec2f(0.036*a),31.0);
+    var c: f32 = grain(st+0.0061*vec2f(cos(t),sin(t)),14.0);
+    var leaf: f32 = tile(st*174.0,vec2f(174.0));
+    return vec4f(a,b,c-0.5+(a-0.5)*0.481+(b-0.5)*0.191+0.211*(leaf-0.5),hashCell(floor(pixel)));
 }
 
 @fragment

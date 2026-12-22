@@ -21,7 +21,7 @@ out vec4 fragColor;
 float season() { return 6.28318530718*fract(time); }
 vec3 camera() {
     float w = season();
-    return vec3(-1.617+1.271*(travel-0.5)+0.137*sin(w*2.0),0.157+altitude*0.217,1.417*(approach-0.5));
+    return vec3(-1.417+0.846*(travel-0.5)+0.137*sin(w*2.0),0.119+altitude*0.199,-0.411+1.071*(approach-0.5));
 }
 vec4 draw(vec2 pixel) {
     int groupId = int(pixel.x)/48;

@@ -26,8 +26,6 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
@@ -41,23 +39,22 @@ vec3 expose(vec3 c) {
     vec3 x = mix(light,vec3(y),0.26*hot);
     vec3 film = x*(x+vec3(0.046))/(x*(x+vec3(0.25))+vec3(0.32));
     vec3 colorGain = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
-    return sqrt(mix(film,colorGain,0.22-0.17*hot));
+    vec3 outLight = sqrt(mix(film,colorGain,0.22-0.17*hot));
+    return outLight*smoothstep(vec3(-0.101),vec3(0.337),outLight);
 }
 
 float season() { return 6.28318530718*fract(time); }
 vec3 camera() {
     float w = season();
-    return vec3(-1.617+1.271*(travel-0.5)+0.137*sin(w*2.0),0.157+altitude*0.217,1.417*(approach-0.5));
+    return vec3(-1.417+0.846*(travel-0.5)+0.137*sin(w*2.0),0.119+altitude*0.199,-0.411+1.071*(approach-0.5));
 }
 vec3 viewRay(vec2 uv) {
     float mobile = 1.0-smoothstep(0.68,1.49,resolution.x/resolution.y);
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.29);
-    vec2 yz = turn(vec2(film.y,0.987-0.081*mobile),-0.189-0.047*(altitude-0.5)-0.091*mobile);
-    vec2 xz = turn(vec2(film.x,yz.y),0.279-0.193*mobile-0.171*(travel-0.5));
+    vec2 yz = turn(vec2(film.y,0.987-0.081*mobile),-0.212-0.047*(altitude-0.5)-0.091*mobile);
+    vec2 xz = turn(vec2(film.x,yz.y),0.233-0.151*mobile-0.171*(travel-0.5));
     return normalize(vec3(xz.x,yz.x,max(0.013,xz.y)));
 }
-
-// World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     vec3 light = vec3(0.0);
     for (int k = 0; k < 7; k++) {
