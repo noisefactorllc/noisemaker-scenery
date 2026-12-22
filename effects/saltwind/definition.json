@@ -118,17 +118,17 @@
   },
   "textures": {
     "_town": {
-      "width": 160,
+      "width": 320,
       "height": 2,
       "format": "rgba32f"
     },
     "_bins": {
-      "width": 224,
+      "width": 448,
       "height": 72,
       "format": "rgba32f"
     },
     "_shade": {
-      "width": 192,
+      "width": 384,
       "height": 96,
       "format": "rgba32f"
     },
@@ -142,13 +142,27 @@
       "format": "rgba16f"
     },
     "_sprigs": {
-      "width": 880,
+      "width": 2640,
       "height": 2,
       "format": "rgba32f"
     },
     "_sprigBins": {
-      "width": 704,
-      "height": 48,
+      "width": 2112,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_contact": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
+    },
+    "_sectors": {
+      "width": 64,
+      "height": 96,
       "format": "rgba32f"
     }
   },
@@ -182,18 +196,6 @@
       }
     },
     {
-      "name": "world",
-      "program": "world",
-      "inputs": {
-        "townTex": "_town",
-        "binsTex": "_bins",
-        "shadeTex": "_shade"
-      },
-      "outputs": {
-        "color": "_world"
-      }
-    },
-    {
       "name": "sprigs",
       "program": "sprigs",
       "inputs": {
@@ -214,12 +216,49 @@
       }
     },
     {
+      "name": "contact",
+      "program": "contact",
+      "inputs": {
+        "townTex": "_town",
+        "binsTex": "_bins"
+      },
+      "outputs": {
+        "color": "_contact"
+      }
+    },
+    {
+      "name": "sectors",
+      "program": "sectors",
+      "inputs": {
+        "sprigBinsTex": "_sprigBins"
+      },
+      "outputs": {
+        "color": "_sectors"
+      }
+    },
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {
+        "townTex": "_town",
+        "shadeTex": "_shade",
+        "contactTex": "_contact",
+        "sprigBinsTex": "_sprigBins",
+        "sprigsTex": "_sprigs",
+        "sectorsTex": "_sectors"
+      },
+      "outputs": {
+        "color": "_world"
+      }
+    },
+    {
       "name": "finish",
       "program": "finish",
       "inputs": {
         "worldTex": "_world",
         "sprigsTex": "_sprigs",
-        "sprigBinsTex": "_sprigBins"
+        "sprigBinsTex": "_sprigBins",
+        "sectorsTex": "_sectors"
       },
       "outputs": {
         "color": "outputTex"

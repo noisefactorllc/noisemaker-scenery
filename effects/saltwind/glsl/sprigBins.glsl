@@ -17,6 +17,14 @@ uniform float chop;
 uniform highp sampler2D sprigsTex;
 out vec4 fragColor;
 
+vec3 sunshine() { return normalize(vec3(-0.871,0.713,-0.239)); }
+
+float wave() { return 6.28318530718*fract(time); }
+vec3 camera() {
+    float t = wave();
+    return vec3(0.791*(travel-0.5)+0.121*sin(2.0*t),1.761+0.41*(altitude-0.5)-0.17*(approach-0.5),1.57*(approach-0.5)-0.621);
+}
+
 vec4 draw(vec2 pixel) {
     int groupId = int(pixel.x)/64;
     vec2 q = floor(pixel)-vec2(64.0*float(groupId),0.0);
@@ -24,6 +32,9 @@ vec4 draw(vec2 pixel) {
     vec2 hi = lo+vec2(1.0)/vec2(32.0,24.0);
     vec2 l = vec2(1.0)-abs(lo);
     vec2 h = vec2(1.0)-abs(hi);
+    bool sunward = pixel.y>=48.0;
+    vec2 pencil = sunshine().yz/sunshine().x;
+    vec2 center = (q+vec2(0.5,-47.5))*vec2(0.1,0.4)-vec2(0.5,1.0);
     vec4 words = vec4(0.0);
     for (int i = 0; i<4; i++) {
         uint bits = 0u;
@@ -31,6 +42,13 @@ vec4 draw(vec2 pixel) {
             int k = 80*groupId+20*i+j;
             vec3 p = texelFetch(sprigsTex,ivec2(k,0),0).xyz;
             vec3 e = texelFetch(sprigsTex,ivec2(k,1),0).xyz;
+            if (sunward) {
+                vec3 point = p+camera();
+                vec2 gap = abs(point.yz-point.x*pencil-center);
+                vec2 radius = e.yz+e.x*abs(pencil)+vec2(0.051,0.201);
+                if (gap.x<radius.x && gap.y<radius.y) { bits |= 1u<<uint(j); }
+                continue;
+            }
             if (p.z+e.z<0.0) { continue; }
             vec2 nearL = (p.xy+e.xy)*l-p.z*lo+abs(lo)*e.z;
             vec2 nearR = p.z*hi-(p.xy-e.xy)*h+abs(hi)*e.z;

@@ -24,15 +24,13 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 
 float wave() { return 6.28318530718*fract(time); }
 vec3 camera() {
     float t = wave();
-    return vec3(0.63*(travel-0.5)+0.077*sin(2.0*t),1.671+0.471*(altitude-0.5)-0.17*(approach-0.5),1.811*(approach-0.5));
+    return vec3(0.791*(travel-0.5)+0.121*sin(2.0*t),1.761+0.41*(altitude-0.5)-0.17*(approach-0.5),1.57*(approach-0.5)-0.621);
 }
 
 vec3 trunk(float id, float u) {
@@ -48,7 +46,7 @@ vec3 branch(float layer, float u) {
     float az = layer*2.399+0.371*cos(t+layer*7.3);
     float h = 0.69+0.271*hashCell(vec2(layer,73.0));
     vec3 a = trunk(id,h);
-    vec3 b = vec3(0.971+0.31*sin(az),2.491+0.39*sin(1.71*layer)-0.471*id,3.977+1.217*cos(az)+4.111*id);
+    vec3 b = vec3(1.09+0.17*sin(az),2.831+0.43*sin(1.71*layer)-0.471*id,3.491+1.511*cos(az)+4.111*id);
     vec3 curve = vec3(0.071*sin(az*3.1+u*5.1),0.13*cos(az+u*2.1),0.061*sin(az));
     return mix(a,b,u)+u*(1.0-u)*3.71*curve;
 }
@@ -71,10 +69,10 @@ vec4 draw(vec2 pixel) {
     if (bundle<7) {
         float layer = floor(k/10.0);
         float az = layer*2.399+0.371*cos(t+layer*7.3);
-        float x = 0.971+0.31*sin(az);
-        float y = 2.571+0.39*sin(1.71*layer)-0.611*sq(u);
-        float z = 3.911+1.217*cos(az)+0.211*u;
-        float size = 0.043+0.053*a;
+        float x = 1.071+0.211*sin(az);
+        float y = 2.911+0.411*sin(1.71*layer)-0.611*sq(u);
+        float z = 3.417+1.531*cos(az)+0.211*u;
+        float size = 0.039+0.039*a;
         if (bundle>=3 && bundle<5) {
             float h = groupId-2.0;
             y -= 0.471*h;
@@ -138,19 +136,21 @@ vec4 draw(vec2 pixel) {
             key = 3.0;
         } else {
             float id = floor((j-64.0)/4.0);
-            float offset = 4.101+id*4.111;
+            float offset = 4.10+id*4.111;
+            vec4 house = texelFetch(townTex,ivec2(30+int(id),0),0);
+            float face = camera().x+house.x-texelFetch(townTex,ivec2(30+int(id),1),0).x;
             float side = 2.0*float(i%2)-1.0;
-            p = vec3(1.19,1.011-0.37*id,offset+0.51*side);
-            e = vec3(0.051,0.67,0.19);
+            p = vec3(face-0.036,1.007-0.37*id,offset+0.593*side);
+            e = vec3(0.037,0.634,0.197);
             key = 2.0;
             if ((i/2)%2==1) {
-                p = vec3(1.221,1.011-0.37*id+0.623*side,offset);
-                e = vec3(0.079,0.051,0.381);
+                p = vec3(face-0.051,1.007-0.37*id+0.633*side,offset);
+                e = vec3(0.055,0.041,0.416);
                 key=4.0;
             }
         }
     }
-    if (i>=720) {
+    if (i>=720 && i<880) {
         float layer = floor(float(i-720)/4.0);
         float w = 0.25*float(i%4);
         vec3 start = branch(layer,w);
@@ -158,6 +158,44 @@ vec4 draw(vec2 pixel) {
         p = (start+tip)*0.5;
         e = abs(start-tip)*0.5+vec3(0.021-0.011*w);
         key = 1.0;
+    }
+    if (i>=880) {
+        float node = float((i-880)/24);
+        float phase = float((i-880)%24);
+        float v = 0.39+0.61*fract(phase*0.61803);
+        vec3 origin = branch(node,v);
+        float phi = phase*2.399+node*0.371+0.23*sin(t+v*4.1+node);
+        float width = 0.121+0.211*b;
+        vec3 dir = vec3(cos(phi),-0.41-0.73*a,sin(phi));
+        float lengthY = 0.043+0.047*c;
+        p = origin+width*dir+vec3(0.0,0.19*(c-0.5),0.0);
+        e = vec3(1.0,1.0,1.0)*lengthY;
+        key = 0.271*b+0.61*hashCell(vec2(node,17.0))+0.19*c;
+    }
+    if (i>=640 && i<704) { p.x -= 0.731; }
+    if (i>=1840 && i<2320) {
+        float id = floor((k-1840.0)/120.0);
+        float segment = floor(j*0.1);
+        float phi = 2.399*segment+id+0.291*sin(t+segment);
+        float width = (0.071+0.391*u)*(0.79+0.31*r);
+        vec3 origin = vec3(1.071,1.013-0.391*id,3.441+2.731*id);
+        p = origin+vec3(width*cos(phi),0.091+0.391*u-0.431*r*sq(u),width*sin(phi));
+        p += vec3(b-0.5,c-0.5,a-0.5)*0.069;
+        e = vec3(0.043+0.046*a);
+        key = 0.31*a+0.131*c;
+        if (u>0.69 && c>0.57) { key = 0.671+0.29*a; }
+    }
+    if (i>=2320) {
+        float id = floor((k-2320.0)/20.0);
+        float phi = 2.399*id;
+        vec3 tip = branch(floor(id*0.5),1.0);
+        vec3 p0 = vec3(1.19+0.151*cos(phi),3.211+0.27*sin(phi),1.34+0.93*r);
+        float f = float(i%20)*0.05;
+        p = mix(tip,p0,f);
+        p.y += 0.27*sin(3.14*f)+0.071*sin(t+phi);
+        p += vec3(c-0.5,a-0.5,b-0.5)*0.331;
+        e = vec3(0.051+0.057*a);
+        key = 0.23*c+0.73*b;
     }
     if (pixel.y<1.0) { return vec4(p-camera(),key); }
     return vec4(e,a);

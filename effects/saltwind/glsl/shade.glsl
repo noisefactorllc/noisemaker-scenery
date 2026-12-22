@@ -20,9 +20,9 @@ out vec4 fragColor;
 float wave() { return 6.28318530718*fract(time); }
 vec3 camera() {
     float t = wave();
-    return vec3(0.63*(travel-0.5)+0.077*sin(2.0*t),1.671+0.471*(altitude-0.5)-0.17*(approach-0.5),1.811*(approach-0.5));
+    return vec3(0.791*(travel-0.5)+0.121*sin(2.0*t),1.761+0.41*(altitude-0.5)-0.17*(approach-0.5),1.57*(approach-0.5)-0.621);
 }
-vec3 sunshine() { return normalize(vec3(-0.831,0.479,-0.331)); }
+vec3 sunshine() { return normalize(vec3(-0.871,0.713,-0.239)); }
 
 // Project the bounding boxes along sunlight. The wall, staircase and
 // lower village share the same caster list in this orthographic frame.

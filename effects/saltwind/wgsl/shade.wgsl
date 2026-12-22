@@ -19,9 +19,9 @@ struct Uniforms {
 fn wave() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn camera() -> vec3f {
     var t: f32 = wave();
-    return vec3f(0.63*(uniforms.travel-0.5)+0.077*sin(2.0*t),1.671+0.471*(uniforms.altitude-0.5)-0.17*(uniforms.approach-0.5),1.811*(uniforms.approach-0.5));
+    return vec3f(0.791*(uniforms.travel-0.5)+0.121*sin(2.0*t),1.761+0.41*(uniforms.altitude-0.5)-0.17*(uniforms.approach-0.5),1.57*(uniforms.approach-0.5)-0.621);
 }
-fn sunshine() -> vec3f { return normalize(vec3f(-0.831,0.479,-0.331)); }
+fn sunshine() -> vec3f { return normalize(vec3f(-0.871,0.713,-0.239)); }
 
 // Project the bounding boxes along sunlight. The wall, staircase and
 // lower village share the same caster list in this orthographic frame.
