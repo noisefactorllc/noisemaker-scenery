@@ -77,47 +77,306 @@
   },
   "defaultProgram": "search user, filter, render\n\nlet creekGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet creekDrift = osc(type: oscKind.sine, min: 0.30, max: 0.70, speed: 1, offset: 0.0)\nlet eyeLift = osc(type: oscKind.sine, min: 0.40, max: 0.62, speed: 2, offset: 0.25)\nlet rayPulse = osc(type: oscKind.sine, min: 0.64, max: 0.86, speed: 1, offset: 0.14)\nlet groveMist = osc(type: oscKind.sine, min: 0.42, max: 0.66, speed: 1, offset: 0.36)\nlet dawnGold = osc(type: oscKind.sine, min: 0.56, max: 0.78, speed: 1, offset: 0.22)\n\nredwoodTrestle(\n  travel: creekGlide,\n  drift: creekDrift,\n  altitude: eyeLift,\n  sunbeams: rayPulse,\n  mist: groveMist,\n  foliage: 0.72,\n  water: 0.62,\n  warmth: dawnGold\n)\n  .subchain(name: \"optics\", id: \"rdwd\") {\n    .fxaa(strength: 0.54, sharpness: 1.04)\n    .bloom(threshold: 0.74, softKnee: 0.18, radius: 16, intensity: 0.18, taps: 15)\n    .grade(vibrance: 0.09, vignetteAmount: 0.20, vigHiProtect: 0.85)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
-    "resolution": { "slot": 0, "components": "xy" },
-    "time":       { "slot": 0, "components": "z" },
-    "travel":     { "slot": 0, "components": "w" },
-    "drift":      { "slot": 1, "components": "x" },
-    "altitude":   { "slot": 1, "components": "y" },
-    "sunbeams":   { "slot": 1, "components": "z" },
-    "mist":       { "slot": 1, "components": "w" },
-    "foliage":    { "slot": 2, "components": "x" },
-    "water":      { "slot": 2, "components": "y" },
-    "warmth":     { "slot": 2, "components": "z" }
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "drift": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "sunbeams": {
+      "slot": 1,
+      "components": "z"
+    },
+    "mist": {
+      "slot": 1,
+      "components": "w"
+    },
+    "foliage": {
+      "slot": 2,
+      "components": "x"
+    },
+    "water": {
+      "slot": 2,
+      "components": "y"
+    },
+    "warmth": {
+      "slot": 2,
+      "components": "z"
+    }
   },
   "textures": {
     "_world": {
-      "width": { "scale": 0.85 },
-      "height": { "scale": 0.85 },
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
       "format": "rgba16f"
     },
     "_glow": {
-      "width": { "scale": 0.5 },
-      "height": { "scale": 0.5 },
+      "width": {
+        "scale": 0.5
+      },
+      "height": {
+        "scale": 0.5
+      },
       "format": "rgba16f"
+    },
+    "_land": {
+      "width": 512,
+      "height": 768,
+      "format": "rgba32f"
+    },
+    "_peak": {
+      "width": 64,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_fronds": {
+      "width": 4,
+      "height": 1320,
+      "format": "rgba32f"
+    },
+    "_bower": {
+      "width": 2,
+      "height": 88,
+      "format": "rgba32f"
+    },
+    "_visibility": {
+      "width": 128,
+      "height": 1472,
+      "format": "rgba32f"
+    },
+    "_grove": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
+    },
+    "_air": {
+      "width": {
+        "scale": 0.24
+      },
+      "height": {
+        "scale": 0.24
+      },
+      "format": "rgba16f"
+    },
+    "_bounce": {
+      "width": {
+        "scale": 0.345
+      },
+      "height": {
+        "scale": 0.345
+      },
+      "format": "rgba16f"
+    },
+    "_range": {
+      "width": 384,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_trunks": {
+      "width": 512,
+      "height": 7,
+      "format": "rgba32f"
+    },
+    "_frustum": {
+      "width": {
+        "scale": 0.29
+      },
+      "height": {
+        "scale": 0.29
+      },
+      "format": "rgba32f"
+    },
+    "_river": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
+      "name": "fronds",
+      "program": "fronds",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_fronds"
+      }
+    },
+    {
+      "name": "bower",
+      "program": "bower",
+      "inputs": {
+        "frondsTex": "_fronds"
+      },
+      "outputs": {
+        "color": "_bower"
+      }
+    },
+    {
+      "name": "visibility",
+      "program": "visibility",
+      "inputs": {
+        "bowerTex": "_bower",
+        "frondsTex": "_fronds"
+      },
+      "outputs": {
+        "color": "_visibility"
+      }
+    },
+    {
+      "name": "range",
+      "program": "range",
+      "inputs": {
+        "peakTex": "_peak"
+      },
+      "outputs": {
+        "color": "_range"
+      }
+    },
+    {
+      "name": "trunks",
+      "program": "trunks",
+      "inputs": {},
+      "outputs": {
+        "color": "_trunks"
+      }
+    },
+    {
+      "name": "frustum",
+      "program": "frustum",
+      "inputs": {},
+      "outputs": {
+        "color": "_frustum"
+      }
+    },
+    {
+      "name": "river",
+      "program": "river",
+      "inputs": {
+        "landTex": "_land",
+        "peakTex": "_peak",
+        "rangeTex": "_range"
+      },
+      "outputs": {
+        "color": "_river"
+      }
+    },
+    {
+      "name": "grove",
+      "program": "grove",
+      "inputs": {
+        "landTex": "_land",
+        "trunksTex": "_trunks",
+        "frustumTex": "_frustum",
+        "riverTex": "_river"
+      },
+      "outputs": {
+        "color": "_grove"
+      }
+    },
+    {
+      "name": "bounce",
+      "program": "bounce",
+      "inputs": {
+        "groveTex": "_grove",
+        "landTex": "_land",
+        "peakTex": "_peak",
+        "trunksTex": "_trunks"
+      },
+      "outputs": {
+        "color": "_bounce"
+      }
+    },
+    {
+      "name": "air",
+      "program": "air",
+      "inputs": {},
+      "outputs": {
+        "color": "_air"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
-      "outputs": { "color": "_world" }
+      "inputs": {
+        "groveTex": "_grove",
+        "frondsTex": "_fronds",
+        "bowerTex": "_bower",
+        "visibilityTex": "_visibility",
+        "airTex": "_air",
+        "bounceTex": "_bounce",
+        "landTex": "_land",
+        "peakTex": "_peak"
+      },
+      "outputs": {
+        "color": "_world"
+      }
     },
     {
       "name": "glow",
       "program": "glow",
-      "inputs": { "worldTex": "_world" },
-      "outputs": { "color": "_glow" }
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
     },
     {
       "name": "finish",
       "program": "finish",
-      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
-      "outputs": { "color": "outputTex" }
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
     }
   ]
 }
