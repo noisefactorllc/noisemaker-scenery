@@ -92,10 +92,7 @@ fn rustNoise(p: vec2f, cells: f32) -> f32 {
     return mix(mix(hashCell(vec2f(a.x,y)),hashCell(vec2f(a.x+1.0,y)),f.x),
                mix(hashCell(vec2f(a.x,z)),hashCell(vec2f(a.x+1.0,z)),f.x),f.y);
 }
-fn rustLayer(p: vec2f, cells: f32) -> f32 {
-    return 0.51*rustNoise(p,cells)+0.271*rustNoise(vec2f(p.x*2.1,p.y),cells*2.0)
-        +0.143*rustNoise(vec2f(p.x*4.31,p.y),cells*4.0)+0.073*rustNoise(vec2f(p.x*8.911,p.y),cells*8.0);
-}
+
 fn arcZ(t: f32) -> f32 { return 12.61+0.93*sin(2.0*t); }
 fn arcY(t: f32) -> f32 { return 5.617+0.717*cos(2.0*t)+0.147*sin(6.0*t); }
 fn arcPower(t: f32) -> f32 {
@@ -160,27 +157,40 @@ fn spray(eye: vec3f, ray: vec3f, limit: f32, t: f32, reflected: bool) -> vec3f {
     }
     return light;
 }
+// Integrate the depth-clipped chords of wind-sheared steam plumes.
 fn vapor(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
-    if (ray.y > 0.481) { return vec3f(0.0); }
+    if (ray.y > 0.41 || uniforms.sprayMist < 0.001) { return vec3f(0.0); }
     var haze: vec3f = vec3f(0.0);
     var z0: f32 = saw(7.11-eye.z,8.0);
     for (var i: i32 = 0; i < 8; i++) {
         var z: f32 = z0+8.0*f32(i);
-        var d: f32 = z/max(0.07,ray.z);
-        if (d > depth || d < 0.51) { continue; }
-        var p: vec3f = eye+ray*d;
-        var id: f32 = floor(saw(p.z,48.0)/8.0);
-        var side: f32 = sign(cos(id*3.0));
-        var x: f32 = p.x-3.61*side+0.51*sin(t+id);
-        var y: f32 = p.y;
-        var mass: f32 = bell(x/(0.81+0.37*y))*bell(y*0.331);
-        if (mass < 0.011 || y < 0.0) { continue; }
-        var wind: vec2f = vec2f(0.57*sin(t+id),0.39*cos(2.0*t));
-        var q: vec2f = vec2f(x,y*0.731)+wind+vec2f(17.31*id);
-        var curl: f32 = fbm(q);
-        var flow: f32 = fbm(q*1.73+vec2f(1.31*curl)-wind);
-        var fade: f32 = smoothstep(0.51,5.11,d)*(1.0-smoothstep(44.0,55.0,d))*smoothstep(0.0,1.71,depth-d);
-        haze += vec3f(0.211,0.337,0.316)*mass*uniforms.sprayMist*fade*smoothstep(0.261,0.777,flow);
+        if (z > ray.z*depth+2.7 || z > 55.0) { break; }
+        var id: f32 = floor(saw(eye.z+z,48.0)/8.0);
+        var side: f32 = 2.0*step(0.0,cos(id*3.0))-1.0;
+        var dv: vec3f = vec3f(ray.x-0.37*ray.y,ray.y*1.17,ray.z*0.83);
+        var q: vec3f = vec3f(eye.x-side*3.34-0.37*eye.y+0.51*sin(t+id),eye.y*1.17-0.71,-0.83*z);
+        var inv: f32 = 1.0/max(0.13,dot(dv,dv));
+        var mid: f32 = -dot(q,dv)*inv;
+        var offset: vec3f = q+dv*mid;
+        var m: f32 = 4.84-dot(offset,offset);
+        if (m <= 0.0) { continue; }
+        var halfD: f32 = sqrt(m*inv);
+        var start: f32 = max(1.0,mid-halfD);
+        var stop: f32 = min(depth,mid+halfD);
+        if (stop <= start) { continue; }
+        var wind: vec2f = vec2f(0.47*sin(t+id),0.31*cos(t+id));
+        var density: f32 = 0.0;
+        for (var j: i32 = 0; j < 3; j++) {
+            var d: f32 = mix(start,stop,(f32(j)+0.5)/3.0);
+            var p: vec3f = q+dv*d;
+            var cell: vec2f = p.xy+vec2f(p.z*0.57,p.z*0.31)+vec2f(id*17.31);
+            var flow: f32 = noise2(cell+wind);
+            var v: f32 = fbm(cell*1.43+vec2f(1.67*flow)-wind);
+            density += sq(sat(1.0-0.207*dot(p,p)))*smoothstep(0.34,0.74,v);
+        }
+        var fade: f32 = smoothstep(3.0,8.0,z)*(1.0-smoothstep(32.0,53.0,z));
+        var glow: vec3f = vec3f(0.451,0.631,0.609)+vec3f(1.23,0.57,0.11)*arcPower(t)*bell(0.17*center(eye.z+z-arcZ(t),24.0))*step(0.0,side);
+        haze += glow*uniforms.sprayMist*fade*(1.0-exp(-0.23*(stop-start)*density));
     }
     return haze;
 }
@@ -195,8 +205,8 @@ fn draw(uv: vec2f) -> vec4f {
     if (ray.y < -0.011 && wetVisibility > 0.0) {
         var p: vec3f = eye+ray*scene.a;
         var noise: f32 = rustNoise(vec2f(p.x*21.0,p.z),647.0);
-        var bounce: vec3f = normalize(vec3f(ray.x+(noise-0.5)*0.061,-ray.y,ray.z));
-        c += wetVisibility*uniforms.wetness*(0.231+0.37*noise)*spray(vec3f(eye.x,-eye.y,eye.z),bounce,62.0,t,true);
+        var bounce: vec3f = normalize(vec3f(ray.x+(noise-0.5)*0.031,-ray.y,ray.z));
+        c += wetVisibility*uniforms.wetness*(0.311+0.49*noise)*spray(vec3f(eye.x,-eye.y,eye.z),bounce,62.0,t,true);
     }
     c += vapor(eye,ray,scene.a,t);
     var grain: f32 = (hashCell(vec2f(pixel))-0.5)*0.011;

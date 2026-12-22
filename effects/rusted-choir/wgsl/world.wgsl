@@ -87,32 +87,39 @@ fn arcY(t: f32) -> f32 { return 5.617+0.717*cos(2.0*t)+0.147*sin(6.0*t); }
 fn arcPower(t: f32) -> f32 {
     return uniforms.cutting*(0.871+0.117*sin(22.0*t)+0.17*sin(51.0*t)+0.061*cos(7.0*t));
 }
-fn arcSource(z: f32, t: f32) -> vec3f {
-    return vec3f(5.571,arcY(t),z);
-}
+
 fn torch(p: vec3f, t: f32) -> vec3f {
     var r: vec3f = vec3f(p.x-5.571,p.y-arcY(t),center(p.z-arcZ(t),24.0));
     var d: f32 = dot(r,r);
     return (vec3f(3.87,0.891,0.111)*exp(-0.117*d)+vec3f(5.11,7.91,19.31)*exp(-2.717*d))*arcPower(t);
 }
+// Ragged edges expose successive primer, iron and scale layers.
+// Sample the same periodic field above the chip to light its lip.
 fn oxidize(p: vec3f, pigment: vec3f, wear: f32, dist: f32) -> vec3f {
-    var q: vec2f = vec2f(p.y+0.37*p.x+0.20*sin(p.z*0.65449847),p.z+p.x*0.843);
-    var flake: f32 = rustLayer(vec2f(0.791*q.x,q.y),29.0);
-    var streak: f32 = rustLayer(vec2f(0.411*q.x+0.31*flake,q.y),297.0);
-    var pits: f32 = rustLayer(vec2f(4.91*q.x,q.y),291.0);
-    var speck: f32 = rustNoise(vec2f(57.11*q.x,q.y),3168.0);
-    var grain: f32 = mix(speck,0.479,smoothstep(3.0,26.0,dist));
-    var rust: f32 = 0.613*flake+0.33*pits+0.291*streak+0.097*grain+0.21*uniforms.corrosion+wear;
-    var breakage: f32 = smoothstep(0.811,0.891,rust);
-    var blister: f32 = bell(41.7*(rust-0.901));
-    var oxide: vec3f = mix(vec3f(0.017,0.013,0.012),vec3f(0.591,0.171,0.048),sq(pits)*streak*1.77);
-    var crust: vec3f = mix(pigment,oxide,breakage);
-    crust += vec3f(0.437,0.171,0.041)*blister;
-    return crust*(0.21+0.61*grain+0.63*streak+0.19*pits);
+    var q: vec2f = vec2f(p.y+0.23*p.x+0.16*sin(p.z*0.65449847),p.z+0.21*p.x);
+    var sheet: f32 = rustLayer(vec2f(0.52*q.x,q.y),17.0);
+    var tear: f32 = rustLayer(vec2f(1.51*q.x+0.47*sheet,q.y),63.0);
+    var drip: f32 = rustLayer(vec2f(0.27*q.x+0.09*sheet,q.y),501.0);
+    var scab: f32 = rustLayer(vec2f(6.4*q.x+0.43*tear,q.y),397.0);
+    var relief: f32 = rustNoise(vec2f(6.4*q.x+0.25+0.43*tear,q.y),397.0)-scab;
+    var grain: f32 = mix(rustNoise(vec2f(47.0*q.x,q.y),2832.0),0.47,smoothstep(4.0,24.0,dist));
+    var fade: f32 = smoothstep(4.0,18.0,dist);
+    var field: f32 = 0.39*sheet+0.21*tear+0.17*drip+0.16*mix(scab,0.51,fade)+0.07*grain+0.29*uniforms.corrosion+wear;
+    var edge: f32 = field-0.779;
+    var aa: f32 = 0.011+0.028*fade;
+    var crust: f32 = smoothstep(-aa,aa,edge);
+    var lift: f32 = bell((edge+0.009)/(aa*1.4));
+    var scar: f32 = smoothstep(0.38,0.72,drip)*smoothstep(0.32,0.66,sheet);
+    var paint: vec3f = pigment*(0.56+0.83*tear)*mix(vec3f(1.0),vec3f(0.33,0.16,0.08),scar);
+    var oxide: vec3f = mix(vec3f(0.021,0.014,0.012),vec3f(0.681,0.161,0.031),sq(sat(1.41*mix(scab,0.53,0.79*fade)+0.27*grain-0.37*drip)));
+    var c: vec3f = mix(paint,oxide,crust);
+    c *= 1.0-0.64*bell((edge-0.024)/aa);
+    c += vec3f(0.95,0.49,0.18)*lift*(1.0-0.73*fade)*sat(0.36+2.6*relief*(1.0-fade));
+    return c*(0.27+grain*0.73+drip*0.68)*max(0.16,0.76+relief*(1.07+crust)*(1.0-0.83*fade));
 }
 fn steel(p: vec3f, norm: vec3f, color: vec3f, t: f32) -> vec3f {
     var diffuse: f32 = sat(dot(norm,normalize(vec3f(0.49,0.931,-0.173))));
-    var light: vec3f = vec3f(0.173,0.199,0.207)+vec3f(1.41,1.391,1.23)*diffuse;
+    var light: vec3f = vec3f(0.197,0.231,0.261)+vec3f(1.41,1.391,1.23)*diffuse;
     var bounce: f32 = exp(-p.y*0.471);
     return color*(light+torch(p,t)+vec3f(0.291,0.199,0.139)*bounce)+vec3f(0.009,0.011,0.013)*diffuse;
 }
@@ -194,10 +201,10 @@ fn plate(p: vec3f, id: f32, dist: f32, t: f32) -> vec3f {
     var seam: f32 = abs(center(z+floor((p.y-0.617)/1.31)*1.0,4.0));
     var joint: f32 = min(h,seam);
     var rivet: f32 = length(vec2f(center(z,0.25),h-0.081));
-    var paint: vec3f = vec3f(0.511,0.069,0.037);
+    var paint: vec3f = vec3f(0.501,0.053,0.029);
     paint = mix(paint,vec3f(0.271,0.031,0.019),smoothstep(6.4,7.4,p.y));
     if (p.x < 0.0) {
-        paint = mix(paint,vec3f(0.117,0.141,0.139),ship*0.68*smoothstep(1.71,3.417,p.y));
+        paint = mix(paint,vec3f(0.117,0.141,0.139),ship*0.27*smoothstep(1.71,3.417,p.y));
         var hawse: f32 = length(vec2f(center(p.z-3.611,24.0),p.y-5.431));
         var groove: f32 = abs(hawse-0.32);
         paint *= 0.047+0.953*smoothstep(0.21,0.32,hawse);
@@ -207,7 +214,7 @@ fn plate(p: vec3f, id: f32, dist: f32, t: f32) -> vec3f {
     if (id > 3.5) { paint = vec3f(0.671,0.741,0.693); }
     var peel: f32 = rustNoise(vec2f(p.y*0.317,p.z),13.0);
     var damage: f32 = 0.17*bell(joint*6.471)-0.011+0.273*(peel-0.51);
-    var albedo: vec3f = oxidize(p,paint,damage,dist);
+    var albedo: vec3f = oxidize(vec3f(p.x,p.y,p.z+0.81*p.x*abs(n.z)),paint,damage,dist*(1.0+0.81*smoothstep(7.0,17.0,dist)));
     var rim: f32 = bell((joint-0.029)*83.13)+bell((rivet-0.021)*119.3);
     albedo *= 1.0-0.71*bell(joint*107.0)-0.61*bell(rivet*31.0);
     albedo += vec3f(0.117,0.091,0.049)*rim;
@@ -216,14 +223,31 @@ fn plate(p: vec3f, id: f32, dist: f32, t: f32) -> vec3f {
         var lit: f32 = smoothstep(0.29,0.341,max(q.x,q.y));
         albedo *= 0.061+0.94*lit;
     }
+    // Delamination spreads out from rivets and butt seams. A broken
+    // edge picks up the sky while the gap beneath it stays nearly black.
+    if (p.x<0.0 && dist<22.0) {
+        var wet: f32 = rustLayer(vec2f(p.y*1.61,z),49.0);
+        var flake: f32 = rustNoise(vec2f(p.y*14.371,z),487.0);
+        var crease: f32 = wet+0.147*peel+0.173*bell(8.34*joint)+0.13*(flake-0.5)-0.734;
+        var feather: f32 = 0.011+0.0021*dist;
+        var weather: f32 = 1.0-smoothstep(11.0,22.0,dist);
+        var iron: f32 = smoothstep(-feather,feather,crease);
+        var oxide: vec3f = mix(vec3f(0.041,0.017,0.013),vec3f(0.349,0.107,0.034),sq(flake));
+        albedo = mix(albedo,oxide,iron*weather*0.871);
+        var crack: f32 = bell(crease/(feather+0.004));
+        var lip: f32 = bell((crease+0.031)/(feather+0.003));
+        albedo *= 1.0-0.811*crack*weather;
+        albedo += vec3f(0.53,0.169,0.038)*lip*weather*flake;
+    }
     var c: vec3f = steel(p,n,albedo,t);
     if (id > 1.5 && id < 3.5) {
         var recess: f32 = p.x-ribX(p.y);
-        c *= 0.19+0.93*exp(-0.93*max(0.0,recess));
+        c *= 0.049+0.81*exp(-3.47*max(0.0,recess));
         c += vec3f(0.047,0.033,0.029)*bell(recess*51.3);
         var rimEdge: f32 = bell((abs(center(p.z,1.5))-0.097)*37.1);
-        c += vec3f(0.143,0.103,0.061)*rimEdge*bell(4.41*recess);
+        c += vec3f(0.249,0.171,0.097)*rimEdge*bell(4.41*recess);
         var beam: f32 = abs(center(p.y-0.37,1.49));
+        c += vec3f(1.43,0.47,0.079)*arcPower(t)*exp(-0.12*(sq(p.y-arcY(t))+sq(center(p.z-arcZ(t),24.0))))*(0.014+0.427*rimEdge)*bell(1.1*recess);
         c *= 0.47+0.53*smoothstep(0.0,0.121,beam);
         c += vec3f(0.021,0.037,0.041)*bell(21.61*(beam-0.121));
     }
@@ -260,14 +284,14 @@ fn slab(e: vec3f, v: vec3f, r: vec3f) -> vec2f {
 fn craneHit(eye: vec3f, ray: vec3f, end: f32, t: f32) -> vec3f {
     var result: vec3f = vec3f(end,0.0,0.0);
     var oz: f32 = eye.z;
-    var v: vec3f = sign(ray)/max(abs(ray),vec3f(0.000001));
+    var v: vec3f = (2.0*step(vec3f(0.0),ray)-vec3f(1.0))/max(abs(ray),vec3f(0.000001));
     var baseZ: f32 = 19.71+24.0*floor((oz-19.71+2.5)/24.0);
     for (var i: i32 = 0; i < 6; i++) {
         var z: f32 = baseZ+24.0*f32(i);
         if (z-oz < -2.51) { continue; }
         if ((z-oz-1.41) > ray.z*result.x) { break; }
         var flip: f32 = 1.0-2.0*step(24.0,saw(z,48.0));
-        var height: f32 = 11.41+1.11*flip;
+        var height: f32 = 10.97+0.59*flip;
         var slide: f32 = 2.43*flip+1.13*sin(t);
         var low: f32 = height-3.91+0.431*sin(2.0*t);
         var q: vec3f = eye-vec3f(0.0,0.0,z);
@@ -275,9 +299,10 @@ fn craneHit(eye: vec3f, ray: vec3f, end: f32, t: f32) -> vec3f {
         if (d < result.x) { result = vec3f(d,1.0,height); }
         d = slab(q-vec3f(slide,height+0.317,0.0),v,vec3f(1.491,1.413,1.127)).x;
         if (d < result.x) { result = vec3f(d,2.0,height); }
-        var side: f32 = sign(eye.x+ray.x*max(0.0,z-oz)*v.z);
+        var side: f32 = (2.0*step(0.0,eye.x+ray.x*max(0.0,z-oz)*v.z)-1.0);
         var s: vec3f = vec3f(q.x-side*(5.731-0.093*q.y),q.y-0.5*height,q.z);
-        var u: vec3f = vec3f(1.0/(ray.x+side*0.093*ray.y+0.000001),v.y,v.z);
+        var tilt: f32 = ray.x+side*0.093*ray.y;
+        var u: vec3f = vec3f((2.0*step(0.0,tilt)-1.0)/max(0.000001,abs(tilt)),v.y,v.z);
         d = slab(s,u,vec3f(0.381,0.5*height,0.611)).x;
         if (d < result.x) { result = vec3f(d,3.0,height); }
         d = (z-oz)*v.z;
@@ -311,7 +336,13 @@ fn hoist(p: vec3f, id: f32, height: f32, dist: f32, t: f32) -> vec3f {
     var beam: f32 = abs(p.y-height);
     var color: vec3f = vec3f(1.031,0.231,0.023);
     if (id > 3.5 && id < 4.5) { color = vec3f(0.019,0.031,0.029); }
-    var albedo: vec3f = oxidize(p,color,0.021,dist);
+    var localZ: f32 = center(p.z-19.71,24.0);
+    var runoff: f32 = rustNoise(vec2f(p.y*1.23+0.51*localZ,p.x+0.41*localZ),261.0);
+    var albedo: vec3f = oxidize(vec3f(localZ,1.36*p.y+0.15*p.x,p.x+0.71*localZ),color,0.091,dist);
+    albedo *= smoothstep(0.21,0.53,runoff)*0.69+0.21;
+    var flank: f32 = abs(center(p.x+0.371,1.53));
+    var bolt: f32 = length(vec2f(flank-0.075,abs(center(p.y,0.19))));
+    albedo += vec3f(0.29,0.16,0.031)*bell(42.0*(bolt-0.025));
     var ridge: f32 = min(abs(beam-0.631),abs(center(p.x+0.371,1.53)));
     albedo *= 1.0-0.73*bell(ridge*21.71);
     if (id > 1.5 && id < 2.5 && p.y > height+0.341) {
@@ -323,7 +354,7 @@ fn hoist(p: vec3f, id: f32, height: f32, dist: f32, t: f32) -> vec3f {
         }
         if (abs(beam-0.43)<0.071) { albedo *= 0.111; }
     }
-    var brightness: f32 = 0.191+0.61*smoothstep(0.577,0.611,a);
+    var brightness: f32 = 0.19+0.87*smoothstep(0.577,0.611,a);
     if (id < 1.5 && beam > 0.691) { brightness *= 0.31; }
     return albedo*brightness+0.11*torch(p,t);
 }
@@ -343,12 +374,23 @@ fn derricks(eye: vec3f, ray: vec3f, dist: f32) -> f32 {
         var track: f32 = abs(x+(p.y-y+2.31)*0.731);
         var strut: f32 = abs(center(p.y-x*1.31,1.11));
         var lift: f32 = y+8.71;
-        var rig: f32 = abs(x+6.71*(lift-p.y)/10.91);
+        var fine: f32 = max(0.031,d*max(0.00093,0.83/min(uniforms.resolution.y,uniforms.resolution.x*1.31)));
+        var rig: f32 = abs(x+7.98*(p.y-y)/8.71);
+        var upper: f32 = abs(center(x+0.41*p.y,1.53));
+        if (p.y > y && p.y < lift && rig < fine) { closest = d; }
+        if (p.y > y && p.y < y+3.11) {
+            var mast: f32 = abs(x)-0.37;
+            var brace: f32 = abs(center(p.y+x*1.11,0.89));
+            if (abs(mast) < fine || (mast < 0.0 && brace < fine)) { closest = d; }
+        }
+        if (x < 0.0 && x > -7.97 && abs(p.y-y-3.11+x*0.703) < fine) { closest = d; }
+        if (abs(x+7.97)<0.41 && abs(p.y-lift)<0.241) { closest = d; }
+        if (p.y > y-3.12 && p.y < y && abs(x)<1.39 && min(abs(p.y-y+2.01),upper)<0.041) { closest = d; }
         var truss: bool = (abs(tower) < 0.141 || abs(track-0.57) < 0.111 || strut < 0.113);
         var pulley: f32 = length(vec2f(x+7.97,p.y-y+3.831));
         if (pulley < 0.181 || abs(pulley-0.291) < 0.039) { closest = d; }
         if ((tower < 0.0 && p.y <= y && truss) || (track < 0.717 && p.y > y-2.31 && p.y < lift && truss) ||
-            (abs(x)<1.39 && abs(p.y-y+2.71)<0.641) || (abs(x+7.97)<0.031 && p.y > y-3.71 && p.y < lift)) { closest = d; }
+            (abs(x)<1.39 && abs(p.y-y+2.71)<0.641) || (abs(x+7.97)<fine && p.y > y-3.71 && p.y < lift)) { closest = d; }
     }
     return closest;
 }
@@ -368,7 +410,7 @@ fn anchorChain(eye: vec3f, ray: vec3f, field: vec4f, t: f32) -> vec4f {
         var z: f32 = start+24.0*f32(j);
         if (z-eye.z > 61.0 || z-eye.z > field.a*ray.z+0.37) { break; }
         var org: vec3f = eye-vec3f(-3.491,0.0,z);
-        var bounds: vec2f = slab(org-vec3f(0.0,4.97,0.0),sign(ray)/max(abs(ray),vec3f(0.000001)),vec3f(0.231,4.973,0.231));
+        var bounds: vec2f = slab(org-vec3f(0.0,4.97,0.0),(2.0*step(vec3f(0.0),ray)-vec3f(1.0))/max(abs(ray),vec3f(0.000001)),vec3f(0.231,4.973,0.231));
         if (bounds.x >= field.a) { continue; }
         var d: f32 = bounds.x;
         for (var k: i32 = 0; k < 22; k++) {
@@ -391,13 +433,95 @@ fn anchorChain(eye: vec3f, ray: vec3f, field: vec4f, t: f32) -> vec4f {
     return field;
 }
 
+// The hawsers sit in uneven turns. Pack nearby windings into one
+// distance query, and resolve individual twisted wires at the hit.
+fn winding(v: vec3f) -> f32 {
+    var p: vec2f = v.xz*vec2f(1.0,0.81);
+    var h: f32 = v.y-0.07-0.089*p.y-0.164*p.x*p.y;
+    var level: f32 = clamp(floor(h*8.0+0.5),0.0,3.0);
+    var radius: f32 = length(p)+0.039*level*p.x+0.099*p.y*p.x+0.031*level;
+    var coil: f32 = clamp(floor((radius-0.531)*8.0+0.5),0.0,2.0);
+    return length(vec2f(radius-0.531-coil*0.125,h-level*0.125))-0.066;
+}
+fn tailWire(p: vec3f) -> f32 {
+    var plane: vec2f = turn(p.xz,0.391);
+    var y1: f32 = abs(abs(p.y)-0.3865);
+    var y2: f32 = abs(p.y-0.773*clamp(floor(p.y/0.773+0.5),-1.0,1.0));
+    var a: f32 = length(vec2f(plane.x,max(y2-0.111,0.0)))-0.133;
+    var b: f32 = length(vec2f(plane.y,max(y1-0.111,0.0)))-0.133;
+    return min(length(vec2f(a,plane.y)),length(vec2f(b,plane.x)))-0.047;
+}
+// A loose tail of the anchor chain folds back on the dock.
+fn strand(p: vec3f) -> f32 {
+    var sag: f32 = abs(p.x)*0.11;
+    var a: vec3f = vec3f(p.z+0.141*p.x,p.x,p.y-0.113-sag);
+    var b: vec3f = vec3f(p.z-0.41-0.27*p.x,p.x+0.247,p.y-0.141+sag);
+    var tail: f32 = min(tailWire(a),tailWire(b));
+    var c: vec3f = vec3f(p.x*0.751-p.z*0.66,p.z*0.751+p.x*0.66,p.y-0.301+0.18*abs(p.x));
+    return min(tail,tailWire(c));
+}
+fn bearing(y: f32, x: f32) -> f32 {
+    if (abs(x)<0.0000001) { return 1.570796327*(step(0.0,y)-step(y,0.0)); }
+    return atan2(y,x);
+}
+fn hawser(eye: vec3f, ray: vec3f, bg: vec4f, t: f32) -> vec4f {
+    if (ray.y >= -0.023 || abs(ray.x)<0.08) { return bg; }
+    var side: f32 = 2.0*step(0.0,ray.x)-1.0;
+    var offset: f32 = mix(4.791,4.09,step(0.0,side));
+    var spacing: f32 = 24.0;
+    var inv: vec3f = (2.0*step(vec3f(0.0),ray)-vec3f(1.0))/max(abs(ray),vec3f(0.000001));
+    var ao: f32 = 1.0;
+    for (var i: i32 = 0; i < 3; i++) {
+        var z: f32 = offset+spacing*(f32(i)+floor((eye.z-offset+1.3)/spacing));
+        if (z-eye.z > min(bg.a*ray.z,21.0)+1.3) { break; }
+        var x: f32 = mix(-3.491,2.77+0.27*sin(z*0.39269908),step(0.0,side));
+        var origin: vec3f = eye-vec3f(x,0.0,z);
+        var foot: vec3f = origin+bg.a*ray;
+        var r: f32 = length(foot.xz*vec2f(1.0,0.81));
+        ao = min(ao,1.0-0.87*bell(max(0.0,abs(r-0.61)-0.19)*5.7)*bell(foot.y*5.1));
+        var span: vec2f = slab(origin-vec3f(0.0,0.271,0.0),inv,vec3f(1.24,0.451,1.31));
+        var d: f32 = span.x;
+        var stopD: f32 = min(bg.a,span.y);
+        for (var j: i32 = 0; j < 32; j++) {
+            if (d > stopD) { break; }
+            var p: vec3f = origin+d*ray;
+            var s: f32 = 0.0;
+            if (side < 0.0) { s = strand(p); } else { s = winding(p); }
+            if (s < 0.001+0.0006*d) {
+                var e: vec3f = vec3f(0.003,0.0,0.0);
+                if (side < 0.0) {
+                    var normal: vec3f = normalize(vec3f(strand(p+e),strand(p+e.yxy),strand(p+e.yyx))-vec3f(s)+vec3f(0.000001));
+                    var scale: f32 = fbm(p.xy*12.81+vec2f(7.1*p.z,17.1*p.z));
+                    var iron: vec3f = mix(vec3f(0.023,0.033,0.039),vec3f(0.401,0.133,0.071),smoothstep(0.41,0.83,scale));
+                    iron *= 0.21+sat(normal.y+normal.x*0.7);
+                    iron += vec3f(0.49,0.69,0.741)*pow(sat(reflect(ray,normal).y),8.0);
+                    return vec4f(mix(iron*smoothstep(0.0,0.39,p.y),mist(ray),smoothstep(6.0,23.0,d)),d);
+                }
+                var n: vec3f = normalize(vec3f(winding(p+e),winding(p+e.yxy),winding(p+e.yyx))-vec3f(s)+vec3f(0.000001));
+                var v: vec3f = normalize(vec3f(-0.6561*p.z,0.0,p.x));
+                var angle: f32 = bearing(p.z*0.81,p.x);
+                var twist: f32 = angle*79.0+5.0*bearing(n.y,dot(n,vec3f(v.z,0.0,-v.x)));
+                var wire: f32 = (1.0-smoothstep(5.0,14.0,d))*cos(twist);
+                var w: vec3f = normalize(n+v*0.37*wire);
+                var gleam: f32 = pow(sat(reflect(ray,w).y),6.0);
+                var grit: f32 = noise2(vec2f(p.x-p.z,p.y+p.z)*135.0);
+                var c: vec3f = vec3f(0.093,0.071,0.048)*(0.81+0.63*w.y+wire*0.39)*(0.31+grit);
+                c += vec3f(0.481,0.611,0.641)*gleam*(0.31+grit);
+                c += torch(eye+d*ray,t)*0.131*sat(w.x);
+                return vec4f(mix(c*(0.29+0.71*smoothstep(0.0,0.31,p.y)),mist(ray),smoothstep(6.0,23.0,d)),d);
+            }
+            d += s*0.79;
+        }
+    }
+    return vec4f(bg.rgb*ao,bg.a);
+}
 fn scrapMetal(eye: vec3f, ray: vec3f, background: vec4f, t: f32) -> vec4f {
     if (ray.y > 0.13 || abs(ray.x) < 0.046) { return background; }
     var result: vec4f = background;
     var begin: f32 = floor(eye.z/2.0);
     var contact: f32 = 1.0;
     var nearest: f32 = background.a;
-    var side: f32 = sign(ray.x);
+    var side: f32 = (2.0*step(0.0,ray.x)-1.0);
     for (var i: i32 = 0; i < 20; i++) {
         var k: f32 = begin+f32(i)-1.0;
         var z: f32 = (k+0.51)*2.0;
@@ -419,7 +543,7 @@ fn scrapMetal(eye: vec3f, ray: vec3f, background: vec4f, t: f32) -> vec4f {
         var tilt: f32 = (0.411-rand)*0.39;
         var p: vec3f = vec3f(turn(vec2f(local.x,q.y),tilt),local.y);
         var v: vec3f = vec3f(turn(vec2f(dir.x,ray.y),tilt),dir.y);
-        var inv: vec3f = sign(v)/max(abs(v),vec3f(0.000001));
+        var inv: vec3f = (2.0*step(vec3f(0.0),v)-vec3f(1.0))/max(abs(v),vec3f(0.000001));
         var extent: f32 = 0.171+0.931*hashCell(vec2f(id,7.0*side));
         var localGround: vec3f = p+v*background.a;
         var ao: f32 = length(max(abs(localGround.xz)-vec2f(extent,r),vec2f(0.0)));
@@ -447,7 +571,7 @@ fn scrapMetal(eye: vec3f, ray: vec3f, background: vec4f, t: f32) -> vec4f {
             var disc: f32 = b*b-a*c;
             if (disc < 0.0) { continue; }
             var shell: f32 = (-b-sqrt(disc))/max(a,0.000001);
-            var cap: f32 = (-sign(v.z)*extent-p.z)*inv.z;
+            var cap: f32 = (-(2.0*step(0.0,v.z)-1.0)*extent-p.z)*inv.z;
             var pipe: f32 = max(shell,cap);
             if (pipe <= 0.0 || pipe >= best) { continue; }
             var surf: vec3f = p+pipe*v;
@@ -487,7 +611,7 @@ fn outlook(eye: vec3f, ray: vec3f, t: f32) -> vec4f {
     var c: vec3f = vec3f(0.0);
     var d: f32 = hit.x;
     if (tower < d) {
-        c = vec3f(0.031,0.051,0.073);
+        c = vec3f(0.019,0.037,0.049);
         d = tower;
     } else if (hit.y > 0.0) { c = hoist(p,hit.y,hit.z,d,t); }
     else if (hull.y > 0.0) { c = plate(p,hull.y,d,t); }
@@ -507,19 +631,21 @@ fn track(eye: vec3f, ray: vec3f, ground: f32, pool: vec3f, t: f32) -> vec4f {
     var grit: f32 = rustNoise(vec2f(21.01*p.x,p.z),1197.0);
     var grit2: f32 = rustNoise(vec2f(41.071*p.x,p.z),2016.0);
     var gravel: f32 = rustLayer(vec2f(p.x*1.831,p.z),149.0);
-    var oily: f32 = rustLayer(vec2f(p.x*0.731,p.z),21.0);
-    var water: f32 = smoothstep(0.473,0.531,0.351*gravel+0.61*oily+0.073*grit+0.231*(uniforms.wetness-0.481));
-    var c: vec3f = vec3f(0.093,0.081,0.073)*sq(grit2*gravel+0.191);
-    c += vec3f(0.211,0.229,0.237)*smoothstep(0.761,0.941,grit)*sq(grit2);
-    var oil: vec3f = vec3f(0.5)+0.5*cos(vec3f(0.0,2.09,4.18)+vec3f(oily*119.1));
-    c += oil*0.057*water*bell((gravel-0.661)*19.71);
-    c += pool*(0.017+water*0.891+0.217*sq(grit2)*sq(gravel));
-    var scree: f32 = sat((gravel+0.211*grit2-0.43)*6.7);
-    var pile: f32 = smoothstep(0.91,1.34,ax)*smoothstep(0.33,0.67,oily+0.11*grit);
-    var shards: vec2f = abs(fract(vec2f(16.31*p.x,17.0*p.z))-vec2f(0.5));
-    var stone: f32 = smoothstep(0.13,0.31,max(shards.x,shards.y));
-    var dust: vec3f = vec3f(0.131,0.087,0.067)*(0.091+0.891*grit2)*scree*(1.0-0.77*stone);
-    c = mix(c,dust+0.031*pool*grit,pile*0.791);
+    var oily: f32 = rustLayer(vec2f(p.x*0.73,p.z),21.0);
+    var hollow: f32 = smoothstep(0.84,1.77,ax);
+    var basin: f32 = 0.37*gravel+0.59*oily+0.098*grit+0.091*hollow+0.45*(uniforms.wetness-0.79);
+    var water: f32 = smoothstep(0.523,0.559,basin);
+    var c: vec3f = vec3f(0.113,0.093,0.071)*sq(grit2*gravel+0.18);
+    var facets: f32 = smoothstep(0.61,0.93,grit)*sq(grit2);
+    c += (vec3f(0.33,0.41,0.421)+pool)*facets;
+    var meniscus: f32 = bell((basin-0.526)*81.0);
+    var oil: vec3f = vec3f(0.5)+0.5*cos(vec3f(0.0,2.09,4.18)+vec3f(oily*65.1+gravel*7.1));
+    var slick: f32 = smoothstep(0.64,0.81,oily)*smoothstep(0.61,0.77,basin);
+    c = mix(c,vec3f(0.006,0.009,0.013)+oil*0.137*slick,0.91*water);
+    var fresnel: f32 = 0.419+0.91*pow(1.0-abs(ray.y),3.0);
+    var sleeperBed: f32 = smoothstep(0.371,0.871,ax);
+    var broken: f32 = mix(0.19+0.511*grit*grit2,1.0,sleeperBed);
+    c += pool*(0.027+water*fresnel+0.43*meniscus+0.37*sq(grit2)*sq(gravel))*broken;
     var top: f32 = (0.119-eye.y)/ray.y;
     var q: vec3f = eye+top*ray;
     var width: f32 = 1.061+0.071*grit;
@@ -535,7 +661,9 @@ fn track(eye: vec3f, ray: vec3f, ground: f32, pool: vec3f, t: f32) -> vec4f {
             var old: f32 = rustNoise(vec2f(h.x*5.0,h.z),1367.0);
             var notch: f32 = abs(abs(h.x)-0.683);
             c = vec3f(0.081,0.063,0.051)*(0.39+old);
-            c += pool*(0.11+0.47*sq(old))*uniforms.wetness;
+            var cut: f32 = rustNoise(vec2f(0.61*h.x,h.z),2931.0);
+            c *= (0.41+0.91*cut)*smoothstep(0.0,0.031,0.177-edge);
+            c += pool*(0.043+0.577*sq(cut)*sq(old))*uniforms.wetness;
             c *= 0.73+0.47*grit2;
             if (notch < 0.161) {
                 c = vec3f(0.031,0.029,0.031)*(0.31+old)+pool*0.11;
@@ -547,10 +675,10 @@ fn track(eye: vec3f, ray: vec3f, ground: f32, pool: vec3f, t: f32) -> vec4f {
         }
     }
     if (ax < 1.61) {
-        var inv: vec3f = sign(ray)/max(abs(ray),vec3f(0.000001));
+        var inv: vec3f = (2.0*step(vec3f(0.0),ray)-vec3f(1.0))/max(abs(ray),vec3f(0.000001));
         var rel: vec3f = vec3f((abs(p.x)-0.681)-ground*abs(ray.x),eye.y-0.181,0.0);
-        rel.x = sign(p.x)*eye.x-0.681;
-        var inv2: vec3f = vec3f(inv.x*sign(p.x),inv.y,inv.z);
+        rel.x = (2.0*step(0.0,p.x)-1.0)*eye.x-0.681;
+        var inv2: vec3f = vec3f(inv.x*(2.0*step(0.0,p.x)-1.0),inv.y,inv.z);
         var web: f32 = slab(rel,inv2,vec3f(0.017,0.109,171.0)).x;
         var cap: f32 = slab(rel-vec3f(0.0,0.097,0.0),inv2,vec3f(0.053,0.037,171.0)).x;
         var rail: f32 = min(web,cap);
@@ -558,9 +686,9 @@ fn track(eye: vec3f, ray: vec3f, ground: f32, pool: vec3f, t: f32) -> vec4f {
             var h: vec3f = eye+ray*rail;
             var edge: f32 = abs(abs(h.x)-0.681);
             var dark: f32 = rustNoise(vec2f(h.y*19.73,h.z),75.0);
-            c = vec3f(0.117,0.037,0.016)*(0.31+grit+dark);
+            c = vec3f(0.093,0.031,0.011)*(0.31+grit+dark);
             var glint: f32 = smoothstep(0.279,0.316,h.y);
-            c += vec3f(0.281,0.421,0.471)*glint*(0.391+0.23*grit2);
+            c += vec3f(0.373,0.621,0.691)*glint*(0.391+0.23*grit2);
             c += vec3f(1.617,1.891,1.791)*bell((edge-0.043)*231.71)*glint;
             c += vec3f(0.237,0.331,0.331)*bell((h.y-0.25)*137.7);
             d = rail;
@@ -585,10 +713,10 @@ fn draw(uv: vec2f) -> vec4f {
         var reflected: vec3f = vec3f(ray.x,-ray.y,ray.z);
         var rough: f32 = rustNoise(vec2f(31.411*p.x,p.z),711.0);
         var chop: f32 = rustNoise(vec2f(5.411*p.x,p.z),121.0);
-        reflected = normalize(reflected+vec3f(0.006*(rough-0.5),0.011*(chop-0.5),0.0));
+        reflected = normalize(reflected+vec3f(0.0031*(rough-0.5),0.005*(chop-0.5),0.0));
         var pool: vec4f = outlook(mirror,reflected,t);
         var wet: vec4f = track(eye,ray,d,pool.rgb,t);
-        return scrapMetal(eye,ray,anchorChain(eye,ray,wet,t),t);
+        return hawser(eye,ray,scrapMetal(eye,ray,anchorChain(eye,ray,wet,t),t),t);
     }
     return scrapMetal(eye,ray,outlook(eye,ray,t),t);
 }

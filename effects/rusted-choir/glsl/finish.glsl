@@ -94,10 +94,7 @@ float rustNoise(vec2 p, float cells) {
     return mix(mix(hashCell(vec2(a.x,y)),hashCell(vec2(a.x+1.0,y)),f.x),
                mix(hashCell(vec2(a.x,z)),hashCell(vec2(a.x+1.0,z)),f.x),f.y);
 }
-float rustLayer(vec2 p, float cells) {
-    return 0.51*rustNoise(p,cells)+0.271*rustNoise(vec2(p.x*2.1,p.y),cells*2.0)
-        +0.143*rustNoise(vec2(p.x*4.31,p.y),cells*4.0)+0.073*rustNoise(vec2(p.x*8.911,p.y),cells*8.0);
-}
+
 float arcZ(float t) { return 12.61+0.93*sin(2.0*t); }
 float arcY(float t) { return 5.617+0.717*cos(2.0*t)+0.147*sin(6.0*t); }
 float arcPower(float t) {
@@ -162,27 +159,40 @@ vec3 spray(vec3 eye, vec3 ray, float limit, float t, bool reflected) {
     }
     return light;
 }
+// Integrate the depth-clipped chords of wind-sheared steam plumes.
 vec3 vapor(vec3 eye, vec3 ray, float depth, float t) {
-    if (ray.y > 0.481) { return vec3(0.0); }
+    if (ray.y > 0.41 || sprayMist < 0.001) { return vec3(0.0); }
     vec3 haze = vec3(0.0);
     float z0 = saw(7.11-eye.z,8.0);
     for (int i = 0; i < 8; i++) {
         float z = z0+8.0*float(i);
-        float d = z/max(0.07,ray.z);
-        if (d > depth || d < 0.51) { continue; }
-        vec3 p = eye+ray*d;
-        float id = floor(saw(p.z,48.0)/8.0);
-        float side = sign(cos(id*3.0));
-        float x = p.x-3.61*side+0.51*sin(t+id);
-        float y = p.y;
-        float mass = bell(x/(0.81+0.37*y))*bell(y*0.331);
-        if (mass < 0.011 || y < 0.0) { continue; }
-        vec2 wind = vec2(0.57*sin(t+id),0.39*cos(2.0*t));
-        vec2 q = vec2(x,y*0.731)+wind+vec2(17.31*id);
-        float curl = fbm(q);
-        float flow = fbm(q*1.73+vec2(1.31*curl)-wind);
-        float fade = smoothstep(0.51,5.11,d)*(1.0-smoothstep(44.0,55.0,d))*smoothstep(0.0,1.71,depth-d);
-        haze += vec3(0.211,0.337,0.316)*mass*sprayMist*fade*smoothstep(0.261,0.777,flow);
+        if (z > ray.z*depth+2.7 || z > 55.0) { break; }
+        float id = floor(saw(eye.z+z,48.0)/8.0);
+        float side = 2.0*step(0.0,cos(id*3.0))-1.0;
+        vec3 dv = vec3(ray.x-0.37*ray.y,ray.y*1.17,ray.z*0.83);
+        vec3 q = vec3(eye.x-side*3.34-0.37*eye.y+0.51*sin(t+id),eye.y*1.17-0.71,-0.83*z);
+        float inv = 1.0/max(0.13,dot(dv,dv));
+        float mid = -dot(q,dv)*inv;
+        vec3 offset = q+dv*mid;
+        float m = 4.84-dot(offset,offset);
+        if (m <= 0.0) { continue; }
+        float halfD = sqrt(m*inv);
+        float start = max(1.0,mid-halfD);
+        float stop = min(depth,mid+halfD);
+        if (stop <= start) { continue; }
+        vec2 wind = vec2(0.47*sin(t+id),0.31*cos(t+id));
+        float density = 0.0;
+        for (int j = 0; j < 3; j++) {
+            float d = mix(start,stop,(float(j)+0.5)/3.0);
+            vec3 p = q+dv*d;
+            vec2 cell = p.xy+vec2(p.z*0.57,p.z*0.31)+vec2(id*17.31);
+            float flow = noise2(cell+wind);
+            float v = fbm(cell*1.43+vec2(1.67*flow)-wind);
+            density += sq(sat(1.0-0.207*dot(p,p)))*smoothstep(0.34,0.74,v);
+        }
+        float fade = smoothstep(3.0,8.0,z)*(1.0-smoothstep(32.0,53.0,z));
+        vec3 glow = vec3(0.451,0.631,0.609)+vec3(1.23,0.57,0.11)*arcPower(t)*bell(0.17*center(eye.z+z-arcZ(t),24.0))*step(0.0,side);
+        haze += glow*sprayMist*fade*(1.0-exp(-0.23*(stop-start)*density));
     }
     return haze;
 }
@@ -197,8 +207,8 @@ vec4 draw(vec2 uv) {
     if (ray.y < -0.011 && wetVisibility > 0.0) {
         vec3 p = eye+ray*scene.a;
         float noise = rustNoise(vec2(p.x*21.0,p.z),647.0);
-        vec3 bounce = normalize(vec3(ray.x+(noise-0.5)*0.061,-ray.y,ray.z));
-        c += wetVisibility*wetness*(0.231+0.37*noise)*spray(vec3(eye.x,-eye.y,eye.z),bounce,62.0,t,true);
+        vec3 bounce = normalize(vec3(ray.x+(noise-0.5)*0.031,-ray.y,ray.z));
+        c += wetVisibility*wetness*(0.311+0.49*noise)*spray(vec3(eye.x,-eye.y,eye.z),bounce,62.0,t,true);
     }
     c += vapor(eye,ray,scene.a,t);
     float grain = (hashCell(vec2(pixel))-0.5)*0.011;

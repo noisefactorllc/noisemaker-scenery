@@ -89,32 +89,39 @@ float arcY(float t) { return 5.617+0.717*cos(2.0*t)+0.147*sin(6.0*t); }
 float arcPower(float t) {
     return cutting*(0.871+0.117*sin(22.0*t)+0.17*sin(51.0*t)+0.061*cos(7.0*t));
 }
-vec3 arcSource(float z, float t) {
-    return vec3(5.571,arcY(t),z);
-}
+
 vec3 torch(vec3 p, float t) {
     vec3 r = vec3(p.x-5.571,p.y-arcY(t),center(p.z-arcZ(t),24.0));
     float d = dot(r,r);
     return (vec3(3.87,0.891,0.111)*exp(-0.117*d)+vec3(5.11,7.91,19.31)*exp(-2.717*d))*arcPower(t);
 }
+// Ragged edges expose successive primer, iron and scale layers.
+// Sample the same periodic field above the chip to light its lip.
 vec3 oxidize(vec3 p, vec3 pigment, float wear, float dist) {
-    vec2 q = vec2(p.y+0.37*p.x+0.20*sin(p.z*0.65449847),p.z+p.x*0.843);
-    float flake = rustLayer(vec2(0.791*q.x,q.y),29.0);
-    float streak = rustLayer(vec2(0.411*q.x+0.31*flake,q.y),297.0);
-    float pits = rustLayer(vec2(4.91*q.x,q.y),291.0);
-    float speck = rustNoise(vec2(57.11*q.x,q.y),3168.0);
-    float grain = mix(speck,0.479,smoothstep(3.0,26.0,dist));
-    float rust = 0.613*flake+0.33*pits+0.291*streak+0.097*grain+0.21*corrosion+wear;
-    float breakage = smoothstep(0.811,0.891,rust);
-    float blister = bell(41.7*(rust-0.901));
-    vec3 oxide = mix(vec3(0.017,0.013,0.012),vec3(0.591,0.171,0.048),sq(pits)*streak*1.77);
-    vec3 crust = mix(pigment,oxide,breakage);
-    crust += vec3(0.437,0.171,0.041)*blister;
-    return crust*(0.21+0.61*grain+0.63*streak+0.19*pits);
+    vec2 q = vec2(p.y+0.23*p.x+0.16*sin(p.z*0.65449847),p.z+0.21*p.x);
+    float sheet = rustLayer(vec2(0.52*q.x,q.y),17.0);
+    float tear = rustLayer(vec2(1.51*q.x+0.47*sheet,q.y),63.0);
+    float drip = rustLayer(vec2(0.27*q.x+0.09*sheet,q.y),501.0);
+    float scab = rustLayer(vec2(6.4*q.x+0.43*tear,q.y),397.0);
+    float relief = rustNoise(vec2(6.4*q.x+0.25+0.43*tear,q.y),397.0)-scab;
+    float grain = mix(rustNoise(vec2(47.0*q.x,q.y),2832.0),0.47,smoothstep(4.0,24.0,dist));
+    float fade = smoothstep(4.0,18.0,dist);
+    float field = 0.39*sheet+0.21*tear+0.17*drip+0.16*mix(scab,0.51,fade)+0.07*grain+0.29*corrosion+wear;
+    float edge = field-0.779;
+    float aa = 0.011+0.028*fade;
+    float crust = smoothstep(-aa,aa,edge);
+    float lift = bell((edge+0.009)/(aa*1.4));
+    float scar = smoothstep(0.38,0.72,drip)*smoothstep(0.32,0.66,sheet);
+    vec3 paint = pigment*(0.56+0.83*tear)*mix(vec3(1.0),vec3(0.33,0.16,0.08),scar);
+    vec3 oxide = mix(vec3(0.021,0.014,0.012),vec3(0.681,0.161,0.031),sq(sat(1.41*mix(scab,0.53,0.79*fade)+0.27*grain-0.37*drip)));
+    vec3 c = mix(paint,oxide,crust);
+    c *= 1.0-0.64*bell((edge-0.024)/aa);
+    c += vec3(0.95,0.49,0.18)*lift*(1.0-0.73*fade)*sat(0.36+2.6*relief*(1.0-fade));
+    return c*(0.27+grain*0.73+drip*0.68)*max(0.16,0.76+relief*(1.07+crust)*(1.0-0.83*fade));
 }
 vec3 steel(vec3 p, vec3 norm, vec3 color, float t) {
     float diffuse = sat(dot(norm,normalize(vec3(0.49,0.931,-0.173))));
-    vec3 light = vec3(0.173,0.199,0.207)+vec3(1.41,1.391,1.23)*diffuse;
+    vec3 light = vec3(0.197,0.231,0.261)+vec3(1.41,1.391,1.23)*diffuse;
     float bounce = exp(-p.y*0.471);
     return color*(light+torch(p,t)+vec3(0.291,0.199,0.139)*bounce)+vec3(0.009,0.011,0.013)*diffuse;
 }
@@ -196,10 +203,10 @@ vec3 plate(vec3 p, float id, float dist, float t) {
     float seam = abs(center(z+floor((p.y-0.617)/1.31)*1.0,4.0));
     float joint = min(h,seam);
     float rivet = length(vec2(center(z,0.25),h-0.081));
-    vec3 paint = vec3(0.511,0.069,0.037);
+    vec3 paint = vec3(0.501,0.053,0.029);
     paint = mix(paint,vec3(0.271,0.031,0.019),smoothstep(6.4,7.4,p.y));
     if (p.x < 0.0) {
-        paint = mix(paint,vec3(0.117,0.141,0.139),ship*0.68*smoothstep(1.71,3.417,p.y));
+        paint = mix(paint,vec3(0.117,0.141,0.139),ship*0.27*smoothstep(1.71,3.417,p.y));
         float hawse = length(vec2(center(p.z-3.611,24.0),p.y-5.431));
         float groove = abs(hawse-0.32);
         paint *= 0.047+0.953*smoothstep(0.21,0.32,hawse);
@@ -209,7 +216,7 @@ vec3 plate(vec3 p, float id, float dist, float t) {
     if (id > 3.5) { paint = vec3(0.671,0.741,0.693); }
     float peel = rustNoise(vec2(p.y*0.317,p.z),13.0);
     float damage = 0.17*bell(joint*6.471)-0.011+0.273*(peel-0.51);
-    vec3 albedo = oxidize(p,paint,damage,dist);
+    vec3 albedo = oxidize(vec3(p.x,p.y,p.z+0.81*p.x*abs(n.z)),paint,damage,dist*(1.0+0.81*smoothstep(7.0,17.0,dist)));
     float rim = bell((joint-0.029)*83.13)+bell((rivet-0.021)*119.3);
     albedo *= 1.0-0.71*bell(joint*107.0)-0.61*bell(rivet*31.0);
     albedo += vec3(0.117,0.091,0.049)*rim;
@@ -218,14 +225,31 @@ vec3 plate(vec3 p, float id, float dist, float t) {
         float lit = smoothstep(0.29,0.341,max(q.x,q.y));
         albedo *= 0.061+0.94*lit;
     }
+    // Delamination spreads out from rivets and butt seams. A broken
+    // edge picks up the sky while the gap beneath it stays nearly black.
+    if (p.x<0.0 && dist<22.0) {
+        float wet = rustLayer(vec2(p.y*1.61,z),49.0);
+        float flake = rustNoise(vec2(p.y*14.371,z),487.0);
+        float crease = wet+0.147*peel+0.173*bell(8.34*joint)+0.13*(flake-0.5)-0.734;
+        float feather = 0.011+0.0021*dist;
+        float weather = 1.0-smoothstep(11.0,22.0,dist);
+        float iron = smoothstep(-feather,feather,crease);
+        vec3 oxide = mix(vec3(0.041,0.017,0.013),vec3(0.349,0.107,0.034),sq(flake));
+        albedo = mix(albedo,oxide,iron*weather*0.871);
+        float crack = bell(crease/(feather+0.004));
+        float lip = bell((crease+0.031)/(feather+0.003));
+        albedo *= 1.0-0.811*crack*weather;
+        albedo += vec3(0.53,0.169,0.038)*lip*weather*flake;
+    }
     vec3 c = steel(p,n,albedo,t);
     if (id > 1.5 && id < 3.5) {
         float recess = p.x-ribX(p.y);
-        c *= 0.19+0.93*exp(-0.93*max(0.0,recess));
+        c *= 0.049+0.81*exp(-3.47*max(0.0,recess));
         c += vec3(0.047,0.033,0.029)*bell(recess*51.3);
         float rimEdge = bell((abs(center(p.z,1.5))-0.097)*37.1);
-        c += vec3(0.143,0.103,0.061)*rimEdge*bell(4.41*recess);
+        c += vec3(0.249,0.171,0.097)*rimEdge*bell(4.41*recess);
         float beam = abs(center(p.y-0.37,1.49));
+        c += vec3(1.43,0.47,0.079)*arcPower(t)*exp(-0.12*(sq(p.y-arcY(t))+sq(center(p.z-arcZ(t),24.0))))*(0.014+0.427*rimEdge)*bell(1.1*recess);
         c *= 0.47+0.53*smoothstep(0.0,0.121,beam);
         c += vec3(0.021,0.037,0.041)*bell(21.61*(beam-0.121));
     }
@@ -262,14 +286,14 @@ vec2 slab(vec3 e, vec3 v, vec3 r) {
 vec3 craneHit(vec3 eye, vec3 ray, float end, float t) {
     vec3 result = vec3(end,0.0,0.0);
     float oz = eye.z;
-    vec3 v = sign(ray)/max(abs(ray),vec3(0.000001));
+    vec3 v = (2.0*step(vec3(0.0),ray)-vec3(1.0))/max(abs(ray),vec3(0.000001));
     float baseZ = 19.71+24.0*floor((oz-19.71+2.5)/24.0);
     for (int i = 0; i < 6; i++) {
         float z = baseZ+24.0*float(i);
         if (z-oz < -2.51) { continue; }
         if ((z-oz-1.41) > ray.z*result.x) { break; }
         float flip = 1.0-2.0*step(24.0,saw(z,48.0));
-        float height = 11.41+1.11*flip;
+        float height = 10.97+0.59*flip;
         float slide = 2.43*flip+1.13*sin(t);
         float low = height-3.91+0.431*sin(2.0*t);
         vec3 q = eye-vec3(0.0,0.0,z);
@@ -277,9 +301,10 @@ vec3 craneHit(vec3 eye, vec3 ray, float end, float t) {
         if (d < result.x) { result = vec3(d,1.0,height); }
         d = slab(q-vec3(slide,height+0.317,0.0),v,vec3(1.491,1.413,1.127)).x;
         if (d < result.x) { result = vec3(d,2.0,height); }
-        float side = sign(eye.x+ray.x*max(0.0,z-oz)*v.z);
+        float side = (2.0*step(0.0,eye.x+ray.x*max(0.0,z-oz)*v.z)-1.0);
         vec3 s = vec3(q.x-side*(5.731-0.093*q.y),q.y-0.5*height,q.z);
-        vec3 u = vec3(1.0/(ray.x+side*0.093*ray.y+0.000001),v.y,v.z);
+        float tilt = ray.x+side*0.093*ray.y;
+        vec3 u = vec3((2.0*step(0.0,tilt)-1.0)/max(0.000001,abs(tilt)),v.y,v.z);
         d = slab(s,u,vec3(0.381,0.5*height,0.611)).x;
         if (d < result.x) { result = vec3(d,3.0,height); }
         d = (z-oz)*v.z;
@@ -313,7 +338,13 @@ vec3 hoist(vec3 p, float id, float height, float dist, float t) {
     float beam = abs(p.y-height);
     vec3 color = vec3(1.031,0.231,0.023);
     if (id > 3.5 && id < 4.5) { color = vec3(0.019,0.031,0.029); }
-    vec3 albedo = oxidize(p,color,0.021,dist);
+    float localZ = center(p.z-19.71,24.0);
+    float runoff = rustNoise(vec2(p.y*1.23+0.51*localZ,p.x+0.41*localZ),261.0);
+    vec3 albedo = oxidize(vec3(localZ,1.36*p.y+0.15*p.x,p.x+0.71*localZ),color,0.091,dist);
+    albedo *= smoothstep(0.21,0.53,runoff)*0.69+0.21;
+    float flank = abs(center(p.x+0.371,1.53));
+    float bolt = length(vec2(flank-0.075,abs(center(p.y,0.19))));
+    albedo += vec3(0.29,0.16,0.031)*bell(42.0*(bolt-0.025));
     float ridge = min(abs(beam-0.631),abs(center(p.x+0.371,1.53)));
     albedo *= 1.0-0.73*bell(ridge*21.71);
     if (id > 1.5 && id < 2.5 && p.y > height+0.341) {
@@ -325,7 +356,7 @@ vec3 hoist(vec3 p, float id, float height, float dist, float t) {
         }
         if (abs(beam-0.43)<0.071) { albedo *= 0.111; }
     }
-    float brightness = 0.191+0.61*smoothstep(0.577,0.611,a);
+    float brightness = 0.19+0.87*smoothstep(0.577,0.611,a);
     if (id < 1.5 && beam > 0.691) { brightness *= 0.31; }
     return albedo*brightness+0.11*torch(p,t);
 }
@@ -345,12 +376,23 @@ float derricks(vec3 eye, vec3 ray, float dist) {
         float track = abs(x+(p.y-y+2.31)*0.731);
         float strut = abs(center(p.y-x*1.31,1.11));
         float lift = y+8.71;
-        float rig = abs(x+6.71*(lift-p.y)/10.91);
+        float fine = max(0.031,d*max(0.00093,0.83/min(resolution.y,resolution.x*1.31)));
+        float rig = abs(x+7.98*(p.y-y)/8.71);
+        float upper = abs(center(x+0.41*p.y,1.53));
+        if (p.y > y && p.y < lift && rig < fine) { closest = d; }
+        if (p.y > y && p.y < y+3.11) {
+            float mast = abs(x)-0.37;
+            float brace = abs(center(p.y+x*1.11,0.89));
+            if (abs(mast) < fine || (mast < 0.0 && brace < fine)) { closest = d; }
+        }
+        if (x < 0.0 && x > -7.97 && abs(p.y-y-3.11+x*0.703) < fine) { closest = d; }
+        if (abs(x+7.97)<0.41 && abs(p.y-lift)<0.241) { closest = d; }
+        if (p.y > y-3.12 && p.y < y && abs(x)<1.39 && min(abs(p.y-y+2.01),upper)<0.041) { closest = d; }
         bool truss = (abs(tower) < 0.141 || abs(track-0.57) < 0.111 || strut < 0.113);
         float pulley = length(vec2(x+7.97,p.y-y+3.831));
         if (pulley < 0.181 || abs(pulley-0.291) < 0.039) { closest = d; }
         if ((tower < 0.0 && p.y <= y && truss) || (track < 0.717 && p.y > y-2.31 && p.y < lift && truss) ||
-            (abs(x)<1.39 && abs(p.y-y+2.71)<0.641) || (abs(x+7.97)<0.031 && p.y > y-3.71 && p.y < lift)) { closest = d; }
+            (abs(x)<1.39 && abs(p.y-y+2.71)<0.641) || (abs(x+7.97)<fine && p.y > y-3.71 && p.y < lift)) { closest = d; }
     }
     return closest;
 }
@@ -370,7 +412,7 @@ vec4 anchorChain(vec3 eye, vec3 ray, vec4 field, float t) {
         float z = start+24.0*float(j);
         if (z-eye.z > 61.0 || z-eye.z > field.a*ray.z+0.37) { break; }
         vec3 org = eye-vec3(-3.491,0.0,z);
-        vec2 bounds = slab(org-vec3(0.0,4.97,0.0),sign(ray)/max(abs(ray),vec3(0.000001)),vec3(0.231,4.973,0.231));
+        vec2 bounds = slab(org-vec3(0.0,4.97,0.0),(2.0*step(vec3(0.0),ray)-vec3(1.0))/max(abs(ray),vec3(0.000001)),vec3(0.231,4.973,0.231));
         if (bounds.x >= field.a) { continue; }
         float d = bounds.x;
         for (int k = 0; k < 22; k++) {
@@ -393,13 +435,95 @@ vec4 anchorChain(vec3 eye, vec3 ray, vec4 field, float t) {
     return field;
 }
 
+// The hawsers sit in uneven turns. Pack nearby windings into one
+// distance query, and resolve individual twisted wires at the hit.
+float winding(vec3 v) {
+    vec2 p = v.xz*vec2(1.0,0.81);
+    float h = v.y-0.07-0.089*p.y-0.164*p.x*p.y;
+    float level = clamp(floor(h*8.0+0.5),0.0,3.0);
+    float radius = length(p)+0.039*level*p.x+0.099*p.y*p.x+0.031*level;
+    float coil = clamp(floor((radius-0.531)*8.0+0.5),0.0,2.0);
+    return length(vec2(radius-0.531-coil*0.125,h-level*0.125))-0.066;
+}
+float tailWire(vec3 p) {
+    vec2 plane = turn(p.xz,0.391);
+    float y1 = abs(abs(p.y)-0.3865);
+    float y2 = abs(p.y-0.773*clamp(floor(p.y/0.773+0.5),-1.0,1.0));
+    float a = length(vec2(plane.x,max(y2-0.111,0.0)))-0.133;
+    float b = length(vec2(plane.y,max(y1-0.111,0.0)))-0.133;
+    return min(length(vec2(a,plane.y)),length(vec2(b,plane.x)))-0.047;
+}
+// A loose tail of the anchor chain folds back on the dock.
+float strand(vec3 p) {
+    float sag = abs(p.x)*0.11;
+    vec3 a = vec3(p.z+0.141*p.x,p.x,p.y-0.113-sag);
+    vec3 b = vec3(p.z-0.41-0.27*p.x,p.x+0.247,p.y-0.141+sag);
+    float tail = min(tailWire(a),tailWire(b));
+    vec3 c = vec3(p.x*0.751-p.z*0.66,p.z*0.751+p.x*0.66,p.y-0.301+0.18*abs(p.x));
+    return min(tail,tailWire(c));
+}
+float bearing(float y, float x) {
+    if (abs(x)<0.0000001) { return 1.570796327*(step(0.0,y)-step(y,0.0)); }
+    return atan(y,x);
+}
+vec4 hawser(vec3 eye, vec3 ray, vec4 bg, float t) {
+    if (ray.y >= -0.023 || abs(ray.x)<0.08) { return bg; }
+    float side = 2.0*step(0.0,ray.x)-1.0;
+    float offset = mix(4.791,4.09,step(0.0,side));
+    float spacing = 24.0;
+    vec3 inv = (2.0*step(vec3(0.0),ray)-vec3(1.0))/max(abs(ray),vec3(0.000001));
+    float ao = 1.0;
+    for (int i = 0; i < 3; i++) {
+        float z = offset+spacing*(float(i)+floor((eye.z-offset+1.3)/spacing));
+        if (z-eye.z > min(bg.a*ray.z,21.0)+1.3) { break; }
+        float x = mix(-3.491,2.77+0.27*sin(z*0.39269908),step(0.0,side));
+        vec3 origin = eye-vec3(x,0.0,z);
+        vec3 foot = origin+bg.a*ray;
+        float r = length(foot.xz*vec2(1.0,0.81));
+        ao = min(ao,1.0-0.87*bell(max(0.0,abs(r-0.61)-0.19)*5.7)*bell(foot.y*5.1));
+        vec2 span = slab(origin-vec3(0.0,0.271,0.0),inv,vec3(1.24,0.451,1.31));
+        float d = span.x;
+        float stopD = min(bg.a,span.y);
+        for (int j = 0; j < 32; j++) {
+            if (d > stopD) { break; }
+            vec3 p = origin+d*ray;
+            float s = 0.0;
+            if (side < 0.0) { s = strand(p); } else { s = winding(p); }
+            if (s < 0.001+0.0006*d) {
+                vec3 e = vec3(0.003,0.0,0.0);
+                if (side < 0.0) {
+                    vec3 normal = normalize(vec3(strand(p+e),strand(p+e.yxy),strand(p+e.yyx))-vec3(s)+vec3(0.000001));
+                    float scale = fbm(p.xy*12.81+vec2(7.1*p.z,17.1*p.z));
+                    vec3 iron = mix(vec3(0.023,0.033,0.039),vec3(0.401,0.133,0.071),smoothstep(0.41,0.83,scale));
+                    iron *= 0.21+sat(normal.y+normal.x*0.7);
+                    iron += vec3(0.49,0.69,0.741)*pow(sat(reflect(ray,normal).y),8.0);
+                    return vec4(mix(iron*smoothstep(0.0,0.39,p.y),mist(ray),smoothstep(6.0,23.0,d)),d);
+                }
+                vec3 n = normalize(vec3(winding(p+e),winding(p+e.yxy),winding(p+e.yyx))-vec3(s)+vec3(0.000001));
+                vec3 v = normalize(vec3(-0.6561*p.z,0.0,p.x));
+                float angle = bearing(p.z*0.81,p.x);
+                float twist = angle*79.0+5.0*bearing(n.y,dot(n,vec3(v.z,0.0,-v.x)));
+                float wire = (1.0-smoothstep(5.0,14.0,d))*cos(twist);
+                vec3 w = normalize(n+v*0.37*wire);
+                float gleam = pow(sat(reflect(ray,w).y),6.0);
+                float grit = noise2(vec2(p.x-p.z,p.y+p.z)*135.0);
+                vec3 c = vec3(0.093,0.071,0.048)*(0.81+0.63*w.y+wire*0.39)*(0.31+grit);
+                c += vec3(0.481,0.611,0.641)*gleam*(0.31+grit);
+                c += torch(eye+d*ray,t)*0.131*sat(w.x);
+                return vec4(mix(c*(0.29+0.71*smoothstep(0.0,0.31,p.y)),mist(ray),smoothstep(6.0,23.0,d)),d);
+            }
+            d += s*0.79;
+        }
+    }
+    return vec4(bg.rgb*ao,bg.a);
+}
 vec4 scrapMetal(vec3 eye, vec3 ray, vec4 background, float t) {
     if (ray.y > 0.13 || abs(ray.x) < 0.046) { return background; }
     vec4 result = background;
     float begin = floor(eye.z/2.0);
     float contact = 1.0;
     float nearest = background.a;
-    float side = sign(ray.x);
+    float side = (2.0*step(0.0,ray.x)-1.0);
     for (int i = 0; i < 20; i++) {
         float k = begin+float(i)-1.0;
         float z = (k+0.51)*2.0;
@@ -421,7 +545,7 @@ vec4 scrapMetal(vec3 eye, vec3 ray, vec4 background, float t) {
         float tilt = (0.411-rand)*0.39;
         vec3 p = vec3(turn(vec2(local.x,q.y),tilt),local.y);
         vec3 v = vec3(turn(vec2(dir.x,ray.y),tilt),dir.y);
-        vec3 inv = sign(v)/max(abs(v),vec3(0.000001));
+        vec3 inv = (2.0*step(vec3(0.0),v)-vec3(1.0))/max(abs(v),vec3(0.000001));
         float extent = 0.171+0.931*hashCell(vec2(id,7.0*side));
         vec3 localGround = p+v*background.a;
         float ao = length(max(abs(localGround.xz)-vec2(extent,r),vec2(0.0)));
@@ -449,7 +573,7 @@ vec4 scrapMetal(vec3 eye, vec3 ray, vec4 background, float t) {
             float disc = b*b-a*c;
             if (disc < 0.0) { continue; }
             float shell = (-b-sqrt(disc))/max(a,0.000001);
-            float cap = (-sign(v.z)*extent-p.z)*inv.z;
+            float cap = (-(2.0*step(0.0,v.z)-1.0)*extent-p.z)*inv.z;
             float pipe = max(shell,cap);
             if (pipe <= 0.0 || pipe >= best) { continue; }
             vec3 surf = p+pipe*v;
@@ -489,7 +613,7 @@ vec4 outlook(vec3 eye, vec3 ray, float t) {
     vec3 c = vec3(0.0);
     float d = hit.x;
     if (tower < d) {
-        c = vec3(0.031,0.051,0.073);
+        c = vec3(0.019,0.037,0.049);
         d = tower;
     } else if (hit.y > 0.0) { c = hoist(p,hit.y,hit.z,d,t); }
     else if (hull.y > 0.0) { c = plate(p,hull.y,d,t); }
@@ -509,19 +633,21 @@ vec4 track(vec3 eye, vec3 ray, float ground, vec3 pool, float t) {
     float grit = rustNoise(vec2(21.01*p.x,p.z),1197.0);
     float grit2 = rustNoise(vec2(41.071*p.x,p.z),2016.0);
     float gravel = rustLayer(vec2(p.x*1.831,p.z),149.0);
-    float oily = rustLayer(vec2(p.x*0.731,p.z),21.0);
-    float water = smoothstep(0.473,0.531,0.351*gravel+0.61*oily+0.073*grit+0.231*(wetness-0.481));
-    vec3 c = vec3(0.093,0.081,0.073)*sq(grit2*gravel+0.191);
-    c += vec3(0.211,0.229,0.237)*smoothstep(0.761,0.941,grit)*sq(grit2);
-    vec3 oil = vec3(0.5)+0.5*cos(vec3(0.0,2.09,4.18)+vec3(oily*119.1));
-    c += oil*0.057*water*bell((gravel-0.661)*19.71);
-    c += pool*(0.017+water*0.891+0.217*sq(grit2)*sq(gravel));
-    float scree = sat((gravel+0.211*grit2-0.43)*6.7);
-    float pile = smoothstep(0.91,1.34,ax)*smoothstep(0.33,0.67,oily+0.11*grit);
-    vec2 shards = abs(fract(vec2(16.31*p.x,17.0*p.z))-vec2(0.5));
-    float stone = smoothstep(0.13,0.31,max(shards.x,shards.y));
-    vec3 dust = vec3(0.131,0.087,0.067)*(0.091+0.891*grit2)*scree*(1.0-0.77*stone);
-    c = mix(c,dust+0.031*pool*grit,pile*0.791);
+    float oily = rustLayer(vec2(p.x*0.73,p.z),21.0);
+    float hollow = smoothstep(0.84,1.77,ax);
+    float basin = 0.37*gravel+0.59*oily+0.098*grit+0.091*hollow+0.45*(wetness-0.79);
+    float water = smoothstep(0.523,0.559,basin);
+    vec3 c = vec3(0.113,0.093,0.071)*sq(grit2*gravel+0.18);
+    float facets = smoothstep(0.61,0.93,grit)*sq(grit2);
+    c += (vec3(0.33,0.41,0.421)+pool)*facets;
+    float meniscus = bell((basin-0.526)*81.0);
+    vec3 oil = vec3(0.5)+0.5*cos(vec3(0.0,2.09,4.18)+vec3(oily*65.1+gravel*7.1));
+    float slick = smoothstep(0.64,0.81,oily)*smoothstep(0.61,0.77,basin);
+    c = mix(c,vec3(0.006,0.009,0.013)+oil*0.137*slick,0.91*water);
+    float fresnel = 0.419+0.91*pow(1.0-abs(ray.y),3.0);
+    float sleeperBed = smoothstep(0.371,0.871,ax);
+    float broken = mix(0.19+0.511*grit*grit2,1.0,sleeperBed);
+    c += pool*(0.027+water*fresnel+0.43*meniscus+0.37*sq(grit2)*sq(gravel))*broken;
     float top = (0.119-eye.y)/ray.y;
     vec3 q = eye+top*ray;
     float width = 1.061+0.071*grit;
@@ -537,7 +663,9 @@ vec4 track(vec3 eye, vec3 ray, float ground, vec3 pool, float t) {
             float old = rustNoise(vec2(h.x*5.0,h.z),1367.0);
             float notch = abs(abs(h.x)-0.683);
             c = vec3(0.081,0.063,0.051)*(0.39+old);
-            c += pool*(0.11+0.47*sq(old))*wetness;
+            float cut = rustNoise(vec2(0.61*h.x,h.z),2931.0);
+            c *= (0.41+0.91*cut)*smoothstep(0.0,0.031,0.177-edge);
+            c += pool*(0.043+0.577*sq(cut)*sq(old))*wetness;
             c *= 0.73+0.47*grit2;
             if (notch < 0.161) {
                 c = vec3(0.031,0.029,0.031)*(0.31+old)+pool*0.11;
@@ -549,10 +677,10 @@ vec4 track(vec3 eye, vec3 ray, float ground, vec3 pool, float t) {
         }
     }
     if (ax < 1.61) {
-        vec3 inv = sign(ray)/max(abs(ray),vec3(0.000001));
+        vec3 inv = (2.0*step(vec3(0.0),ray)-vec3(1.0))/max(abs(ray),vec3(0.000001));
         vec3 rel = vec3((abs(p.x)-0.681)-ground*abs(ray.x),eye.y-0.181,0.0);
-        rel.x = sign(p.x)*eye.x-0.681;
-        vec3 inv2 = vec3(inv.x*sign(p.x),inv.y,inv.z);
+        rel.x = (2.0*step(0.0,p.x)-1.0)*eye.x-0.681;
+        vec3 inv2 = vec3(inv.x*(2.0*step(0.0,p.x)-1.0),inv.y,inv.z);
         float web = slab(rel,inv2,vec3(0.017,0.109,171.0)).x;
         float cap = slab(rel-vec3(0.0,0.097,0.0),inv2,vec3(0.053,0.037,171.0)).x;
         float rail = min(web,cap);
@@ -560,9 +688,9 @@ vec4 track(vec3 eye, vec3 ray, float ground, vec3 pool, float t) {
             vec3 h = eye+ray*rail;
             float edge = abs(abs(h.x)-0.681);
             float dark = rustNoise(vec2(h.y*19.73,h.z),75.0);
-            c = vec3(0.117,0.037,0.016)*(0.31+grit+dark);
+            c = vec3(0.093,0.031,0.011)*(0.31+grit+dark);
             float glint = smoothstep(0.279,0.316,h.y);
-            c += vec3(0.281,0.421,0.471)*glint*(0.391+0.23*grit2);
+            c += vec3(0.373,0.621,0.691)*glint*(0.391+0.23*grit2);
             c += vec3(1.617,1.891,1.791)*bell((edge-0.043)*231.71)*glint;
             c += vec3(0.237,0.331,0.331)*bell((h.y-0.25)*137.7);
             d = rail;
@@ -587,10 +715,10 @@ vec4 draw(vec2 uv) {
         vec3 reflected = vec3(ray.x,-ray.y,ray.z);
         float rough = rustNoise(vec2(31.411*p.x,p.z),711.0);
         float chop = rustNoise(vec2(5.411*p.x,p.z),121.0);
-        reflected = normalize(reflected+vec3(0.006*(rough-0.5),0.011*(chop-0.5),0.0));
+        reflected = normalize(reflected+vec3(0.0031*(rough-0.5),0.005*(chop-0.5),0.0));
         vec4 pool = outlook(mirror,reflected,t);
         vec4 wet = track(eye,ray,d,pool.rgb,t);
-        return scrapMetal(eye,ray,anchorChain(eye,ray,wet,t),t);
+        return hawser(eye,ray,scrapMetal(eye,ray,anchorChain(eye,ray,wet,t),t),t);
     }
     return scrapMetal(eye,ray,outlook(eye,ray,t),t);
 }
