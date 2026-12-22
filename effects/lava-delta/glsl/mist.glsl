@@ -24,13 +24,9 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
-
-float wave() { return 6.28318530718*fract(time); }
 
 float tile(vec2 p, vec2 count) {
     vec2 l = floor(p);
@@ -49,15 +45,14 @@ float weather(vec2 p, float size) {
 }
 
 vec4 draw(vec2 pixel) {
-    vec2 uv = pixel/512.0;
-    float t = wave();
+    vec2 uv = pixel/640.0;
     vec2 q = 24.0*uv;
-    float a = weather(q,9.0);
+    float a = weather(q,8.0);
     float b = weather(q+vec2(7.1,-13.7),13.0);
     vec2 off = vec2(a,b)-vec2(0.5);
-    vec2 curl = 0.491*turn(off,0.371*sin(t)+a*5.711);
+    vec2 curl = 0.491*turn(off,0.371+a*5.711);
     float c = weather(q+off*1.71+curl,17.0);
-    float fine = weather(q+off*2.31,51.0);
+    float fine = weather(q+off*1.13+curl*0.873,63.0);
     return vec4(a,b,c,fine);
 }
 

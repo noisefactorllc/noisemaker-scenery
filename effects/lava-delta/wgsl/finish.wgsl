@@ -26,24 +26,50 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
+fn noise2(p: vec2f) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f = f*f*(vec2f(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+}
 
+fn fbm(q: vec2f) -> f32 {
+    var p: vec2f = q;
+    var a: f32 = 0.51;
+    var v: f32 = 0.0;
+    for (var i: i32 = 0; i < 6; i++) {
+        v += a*noise2(p);
+        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
+        a *= 0.5;
+    }
+    return v;
+}
 
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
 fn wave() -> f32 { return 6.28318530718*fract(uniforms.time); }
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn cycle(s: f32) -> f32 { return 24.0*fract(s/24.0+0.5)-12.0; }
+fn cp(q: f32) -> f32 { return 6.28318530718*fract(q/24.0); }
+fn camera() -> vec3f {
+    var t: f32 = wave();
+    var coast: f32 = fract(uniforms.travel);
+    return vec3f(3.173+2.471*(uniforms.approach-0.5)+0.237*cos(2.0*t),3.321+1.421*uniforms.altitude,24.0*fract(coast+0.6041666667));
+}
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = wave();
     var tall: f32 = 1.0-smoothstep(0.61,1.51,uniforms.resolution.x/uniforms.resolution.y);
     var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,1.217*uniforms.resolution.x);
     p = turn(p,0.0071*sin(t*2.0+1.61));
-    var yz: vec2f = turn(vec2f(p.y,1.031-0.207*tall),0.237+0.107*tall+0.09*(uniforms.altitude-0.5)+0.051*sin(t));
-    var xz: vec2f = turn(vec2f(p.x,yz.y),0.193+0.271*(uniforms.approach-0.5)+0.071*sin(2.0*t));
+    var yz: vec2f = turn(vec2f(p.y,1.031-0.207*tall),0.217+0.071*tall+0.073*(uniforms.altitude-0.5)+0.019*sin(t));
+    var xz: vec2f = turn(vec2f(p.x,yz.y),0.137+0.071*tall+0.271*(uniforms.approach-0.5)+0.071*sin(2.0*t));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
-
 fn expose(c: vec3f) -> vec3f {
     var light: vec3f = max(c,vec3f(0.0));
     var peak: f32 = max(light.r,max(light.g,light.b));
@@ -88,7 +114,7 @@ fn sprinkle(ray: vec3f, depth: f32) -> vec3f {
     var q: vec2f = ray.xy/(abs(ray.xy)+vec2f(ray.z));
     var uv: vec2i = clamp(vec2i(floor((q+vec2f(1.0))*16.0)),vec2i(0),vec2i(31));
     var light: vec3f = vec3f(0.0);
-    for (var j: i32 = 0; j < 8; j++) {
+    for (var j: i32 = 0; j < 24; j++) {
         var words: vec4f = textureLoad(binsTex,uv+vec2i(j*32,0),0);
         if (dot(words,vec4f(1.0)) < 0.5) { continue; }
         for (var lane: i32 = 0; lane < 4; lane++) {
@@ -106,6 +132,11 @@ fn sprinkle(ray: vec3f, depth: f32) -> vec3f {
                 var r: f32 = dot(diff,diff)/sq(size);
                 var ink: vec3f = vec3f(11.711,3.61,0.271);
                 if (a < 0.47) { ink = vec3f(1.17,1.37,1.91); }
+                if (id>=640) {
+                    var radius: f32 = 0.0051+0.0171*a*a+0.00061*d;
+                    r = dot(diff,diff)/sq(radius);
+                    ink = vec3f(0.553,0.711,0.971)*(1.17-0.771*a);
+                }
                 light += ink*p.a*(exp(-r)+0.023*exp(-0.13*r))*smoothstep(0.0,0.11,depth-d);
             }
         }

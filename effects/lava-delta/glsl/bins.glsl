@@ -26,7 +26,7 @@ vec4 draw(vec2 pixel) {
     vec2 hi = lo+vec2(1.0)/intervals;
     vec2 low = vec2(1.0)-abs(lo);
     vec2 high = vec2(1.0)-abs(hi);
-    float guard = 0.051+0.047*ejecta;
+    float guard = 0.079+0.051*ejecta;
     vec4 words = vec4(0.0);
     for (int lane = 0; lane < 4; lane++) {
         uint bits = 0u;

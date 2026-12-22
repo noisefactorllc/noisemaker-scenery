@@ -25,7 +25,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var hi: vec2f = lo+vec2f(1.0)/intervals;
     var low: vec2f = vec2f(1.0)-abs(lo);
     var high: vec2f = vec2f(1.0)-abs(hi);
-    var guard: f32 = 0.051+0.047*uniforms.ejecta;
+    var guard: f32 = 0.079+0.051*uniforms.ejecta;
     var words: vec4f = vec4f(0.0);
     for (var lane: i32 = 0; lane < 4; lane++) {
         var bits: u32 = 0u;

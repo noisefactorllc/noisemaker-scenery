@@ -132,17 +132,17 @@
     "_bench": {
       "width": 768,
       "height": 960,
-      "format": "rgba32f"
+      "format": "rgba16f"
     },
     "_sea": {
       "width": 640,
       "height": 640,
-      "format": "rgba32f"
+      "format": "rgba16f"
     },
     "_mist": {
-      "width": 512,
-      "height": 512,
-      "format": "rgba32f"
+      "width": 640,
+      "height": 640,
+      "format": "rgba16f"
     },
     "_world": {
       "width": {
@@ -154,14 +154,53 @@
       "format": "rgba16f"
     },
     "_sparks": {
-      "width": 640,
+      "width": 1920,
       "height": 1,
       "format": "rgba32f"
     },
     "_bins": {
-      "width": 256,
+      "width": 768,
       "height": 32,
       "format": "rgba32f"
+    },
+    "_bounds": {
+      "width": 532,
+      "height": 160,
+      "format": "rgba16f"
+    },
+    "_surround": {
+      "width": 532,
+      "height": 160,
+      "format": "rgba16f"
+    },
+    "_crest": {
+      "width": 532,
+      "height": 160,
+      "format": "rgba16f"
+    },
+    "_pillow": {
+      "width": 768,
+      "height": 960,
+      "format": "rgba16f"
+    },
+    "_swell": {
+      "width": 640,
+      "height": 640,
+      "format": "rgba16f"
+    },
+    "_depth": {
+      "width": {
+        "scale": 0.787
+      },
+      "height": {
+        "scale": 0.787
+      },
+      "format": "rgba32f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
     }
   },
   "passes": [
@@ -190,21 +229,99 @@
       }
     },
     {
+      "program": "bounds",
+      "name": "bounds",
+      "inputs": {
+        "benchTex": "_bench",
+        "seaTex": "_sea"
+      },
+      "outputs": {
+        "color": "_bounds"
+      }
+    },
+    {
+      "program": "surround",
+      "name": "surround",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_surround"
+      }
+    },
+    {
+      "program": "crest",
+      "name": "crest",
+      "inputs": {
+        "surroundTex": "_surround"
+      },
+      "outputs": {
+        "color": "_crest"
+      }
+    },
+    {
+      "program": "pillow",
+      "name": "pillow",
+      "inputs": {
+        "benchTex": "_bench"
+      },
+      "outputs": {
+        "color": "_pillow"
+      }
+    },
+    {
+      "program": "swell",
+      "name": "swell",
+      "inputs": {
+        "seaTex": "_sea"
+      },
+      "outputs": {
+        "color": "_swell"
+      }
+    },
+    {
+      "program": "depth",
+      "name": "depth",
+      "inputs": {
+        "pillowTex": "_pillow",
+        "swellTex": "_swell",
+        "crestTex": "_crest"
+      },
+      "outputs": {
+        "color": "_depth"
+      }
+    },
+    {
+      "program": "vapor",
+      "name": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "benchTex": "_bench",
         "seaTex": "_sea",
-        "mistTex": "_mist"
+        "mistTex": "_mist",
+        "depthTex": "_depth",
+        "vaporTex": "_vapor"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {
       "name": "sparks",
       "program": "sparks",
-      "inputs": {},
+      "inputs": {
+        "seaTex": "_sea"
+      },
       "outputs": {
         "color": "_sparks"
       }

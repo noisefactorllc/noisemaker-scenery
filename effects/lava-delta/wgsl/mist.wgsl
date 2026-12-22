@@ -23,13 +23,9 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
-
-fn wave() -> f32 { return 6.28318530718*fract(uniforms.time); }
 
 fn tile(p: vec2f, count: vec2f) -> f32 {
     var l: vec2f = floor(p);
@@ -48,15 +44,14 @@ fn weather(p: vec2f, size: f32) -> f32 {
 }
 
 fn draw(pixel: vec2f) -> vec4f {
-    var uv: vec2f = pixel/512.0;
-    var t: f32 = wave();
+    var uv: vec2f = pixel/640.0;
     var q: vec2f = 24.0*uv;
-    var a: f32 = weather(q,9.0);
+    var a: f32 = weather(q,8.0);
     var b: f32 = weather(q+vec2f(7.1,-13.7),13.0);
     var off: vec2f = vec2f(a,b)-vec2f(0.5);
-    var curl: vec2f = 0.491*turn(off,0.371*sin(t)+a*5.711);
+    var curl: vec2f = 0.491*turn(off,0.371+a*5.711);
     var c: f32 = weather(q+off*1.71+curl,17.0);
-    var fine: f32 = weather(q+off*2.31,51.0);
+    var fine: f32 = weather(q+off*1.13+curl*0.873,63.0);
     return vec4f(a,b,c,fine);
 }
 

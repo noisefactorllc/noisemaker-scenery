@@ -23,8 +23,7 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 
 fn wave() -> f32 { return 6.28318530718*fract(uniforms.time); }
@@ -61,10 +60,12 @@ fn draw(pixel: vec2f) -> vec4f {
     var b: f32 = 11.0*x-z*4.0+t*4.0+0.47*cos(z*7.0+t*2.0);
     var c: f32 = 17.0*x+8.0*z+7.0*t;
     var swell: f32 = sq(0.5+0.5*sin(a))+0.43*sq(0.5+0.5*sin(b));
-    var wake: f32 = (1.0-smoothstep(0.47,4.13,edge))*smoothstep(0.0,0.37,p.x);
+    var wake: f32 = (1.0-smoothstep(0.47,4.13,edge))*smoothstep(0.0,0.37,p.x)*(1.0-smoothstep(22.0,24.0,p.x));
     var chop: f32 = weather(p+vec2f(0.531*sin(t*2.0+z),0.71*cos(t)),103.0);
-    var y: f32 = (swell-0.479+0.177*cos(c)+0.47*(r-0.53)+0.193*(chop-0.541))*(0.131+0.291*uniforms.surf+0.121*wake);
-    var bubbles: f32 = smoothstep(0.97,1.29,swell+0.19*(chop-0.491));
+    var y: f32 = (swell-0.479+0.177*cos(c)+0.47*(r-0.53)+0.271*(chop-0.541))*(0.084+0.241*uniforms.surf+0.081*wake);
+    var sharp: f32 = pow(sat(swell*0.831),3.0);
+    y += (sharp-0.217)*(0.037+0.051*uniforms.surf)*(0.36+0.81*wake);
+    var bubbles: f32 = smoothstep(0.839,1.277,swell+0.471*(chop-0.491)+0.241*wake);
     return vec4f(y,r,chop,bubbles);
 }
 
