@@ -81,7 +81,7 @@ fn relay(behind: vec3f, p: vec2f, phase: f32, aa: f32, sun: vec2f) -> vec3f {
     var interference: f32 = cos(26.0*uv.x-2.0*rot+5.0*sy);
     var plate: vec3f = mix(vec3f(0.007,0.024,0.051),vec3f(0.038,0.12,0.27),0.5+0.43*interference);
     var reflectance: f32 = 0.17+0.63*pow(1.0-abs(sin(rot)),3.0);
-    var busShadow: f32 = smoothstep(0.0,0.38,sy/span+0.29*normLight.y*sign(uv.y)-0.15);
+    var busShadow: f32 = smoothstep(0.0,0.38,sy/span+0.29*normLight.y*mix(-1.0,1.0,step(0.0,uv.y))-0.15);
     var foil: vec3f = mix(plate*(0.19+0.81*busShadow)+solarWhite*glint*reflectance,body,ribs);
     var trace: f32 = abs(fract((uv.x+0.109)*18.24)-0.5);
     foil += vec3f(0.13,0.34,0.63)*smoothstep(0.44,0.5,trace)*(1.0-smoothstep(0.017,0.042,aa))*busShadow;
@@ -107,8 +107,44 @@ fn chip(q: vec2f, id: f32, lightDir: vec2f, phase: f32, aa: f32) -> vec4f {
     var chips: f32 = 1.0-smoothstep(0.045,0.21,aa);
     var edge: f32 = 0.71+0.28*noise2(dir*3.1+vec2f(id*21.0))+0.089*mix(0.5,noise2(dir*12.0),chips);
     var d: f32 = r/edge;
-    var n: vec3f = vec3f(v/edge,sqrt(max(0.0,1.0-d*d)));
-    var uv: vec2f = n.xy*4.2+vec2f(n.z*1.7+id*33.0,0.0);
+    if (d>1.0+aa) { return vec4f(0.0); }
+    // Intersect the rough ellipsoid with chipped crystal faces. Rotate
+    // their planes about a second axis to reveal fresh facets in flight.
+    var z: f32 = sqrt(max(0.0,1.0-d*d));
+    var n: vec3f = vec3f(v/edge,z);
+    var facet: vec3f = n;
+    var exposed: f32 = 0.0;
+    if (aa<0.41) {
+        var tumble: f32 = phase*(1.0+floor(2.0*id))+31.1*id;
+        var a: vec2f = vec2f(cos(tumble),sin(tumble));
+        var lower: f32 = -z;
+        var cap: f32 = z;
+        var rimCut: f32 = d;
+        for (var j: i32 = 0; j<11; j++) {
+            var k: f32 = f32(j);
+            var h: f32 = hashCell(vec2f(floor(777.0*id),k));
+            var bearing: f32 = k*2.39996+0.57*h;
+            var slope: f32 = (0.5+k)/5.5-1.0;
+            var cut: vec2f = vec2f(cos(bearing),sin(bearing))*sqrt(max(0.0,1.0-slope*slope));
+            var plane: vec3f = vec3f(cut.x,a.x*cut.y-a.y*slope,a.y*cut.y+a.x*slope);
+            var boundary: f32 = 0.669+0.277*h+0.071*(edge-0.911);
+            var gap: f32 = boundary-dot(v/edge,plane.xy);
+            var height: f32 = gap/max(0.0001,abs(plane.z));
+            if (plane.z>=0.0 && height<cap) {
+                cap = height;
+                facet = plane;
+            }
+            if (plane.z<0.0) { lower = max(lower,-height); }
+            rimCut = max(rimCut,1.0-gap-abs(plane.z)*z);
+        }
+        var taper: f32 = 1.0-smoothstep(0.14,0.41,aa);
+        exposed = smoothstep(0.0,0.17,z-cap)*taper;
+        d = mix(d,max(rimCut,1.0+(lower-cap)*0.37),taper);
+        n = normalize(mix(n,facet,exposed)+vec3f(0.000001));
+        z = mix(z,cap,taper);
+    }
+    if (d>1.0+aa) { return vec4f(0.0); }
+    var uv: vec2f = v/edge*4.2+vec2f(z*1.7+id*33.0,0.0);
     // Filter subpixel relief toward the mean instead of letting tiny
     // ice chips flicker between full daylight and deep shadow.
     var medium: f32 = 0.53*(1.0-smoothstep(0.036,0.145,aa));
@@ -131,9 +167,23 @@ fn chip(q: vec2f, id: f32, lightDir: vec2f, phase: f32, aa: f32) -> vec4f {
     var iceCap: f32 = smoothstep(0.73,1.32,surface)*smoothstep(-0.56,0.42,n.y+0.61-id);
     var spec: f32 = pow(max(0.0,1.0-abs(face-0.46)),9.0);
     radiance *= 1.0-0.63*cavity*chips;
-    radiance += vec3f(1.23,1.41,1.64)*iceCap*chips*(0.11*crescent+0.73*spec);
+    radiance += mix(vec3f(1.37,1.44,1.49),vec3f(1.23,1.41,1.64),smoothstep(0.051,0.17,aa))*iceCap*chips*(0.11*crescent+0.73*spec);
     var rim: f32 = max(0.0,dot(dir,l))*smoothstep(0.77,1.0,d);
     radiance += vec3f(2.18,1.14,0.61)*rim*(0.51+0.51*surface);
+    var grain: f32 = noise2(uv*5.17+vec2f(2.17*surface));
+    var ore: f32 = smoothstep(0.49,0.83,id*0.41+0.61*noise2(uv*0.731)+0.21*grain);
+    var salt: f32 = smoothstep(0.27,0.77,0.77*surface-0.31*ore);
+    var split: f32 = exp(-43.0*abs(grain-0.49))*chips;
+    var glint: f32 = pow(max(0.0,dot(facet,normalize(vec3f(l,0.63)))),47.0);
+    var bounce: f32 = smoothstep(-0.23,0.73,-dot(n.xy,l));
+    var iron: vec3f = vec3f(1.21,0.327,0.066)*(0.21+1.09*crescent);
+    var frozen: vec3f = vec3f(0.87,0.99,1.21)*(0.14+0.57*crescent);
+    radiance *= mix(vec3f(1.0),vec3f(0.671,0.493,0.431),ore*chips);
+    radiance += (0.19+0.81*exposed)*(0.31+0.69*grain)*mix(frozen*salt,iron,ore)*chips;
+    radiance += vec3f(0.029,0.069,0.141)*bounce*(0.21+0.77*salt)*(0.33+0.67*exposed);
+    var solarTint: vec3f = mix(vec3f(1.0),vec3f(1.11,1.023,0.91),1.0-smoothstep(0.051,0.17,aa));
+    radiance += solarTint*vec3f(2.61,2.81,3.13)*glint*exposed*(0.33+0.67*salt);
+    radiance *= 1.0-0.49*split;
     return vec4f(radiance,1.0-smoothstep(1.0-aa,1.0+aa,d));
 }
 
@@ -189,7 +239,8 @@ fn draw(pixel: vec2f) -> vec4f {
         } else {
             // Use a rotated footprint only for resolved solids. Average
             // premultiplied radiance so sunlight stays inside the silhouette.
-            var w: f32 = min(0.83,blur/size);
+            var resolved: f32 = smoothstep(0.013,0.051,size*pitch);
+            var w: f32 = min(0.83,max(0.57*px/(size*pitch),blur/size*(1.0-0.59*resolved)));
             var axis: vec2f = vec2f(0.42,0.17)*w;
             var other: vec2f = vec2f(-axis.y,axis.x);
             var q: vec2f = delta/size;

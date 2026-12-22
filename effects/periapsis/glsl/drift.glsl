@@ -82,7 +82,7 @@ vec3 relay(vec3 behind, vec2 p, float phase, float aa, vec2 sun) {
     float interference = cos(26.0*uv.x-2.0*rot+5.0*sy);
     vec3 plate = mix(vec3(0.007,0.024,0.051),vec3(0.038,0.12,0.27),0.5+0.43*interference);
     float reflectance = 0.17+0.63*pow(1.0-abs(sin(rot)),3.0);
-    float busShadow = smoothstep(0.0,0.38,sy/span+0.29*normLight.y*sign(uv.y)-0.15);
+    float busShadow = smoothstep(0.0,0.38,sy/span+0.29*normLight.y*mix(-1.0,1.0,step(0.0,uv.y))-0.15);
     vec3 foil = mix(plate*(0.19+0.81*busShadow)+solarWhite*glint*reflectance,body,ribs);
     float trace = abs(fract((uv.x+0.109)*18.24)-0.5);
     foil += vec3(0.13,0.34,0.63)*smoothstep(0.44,0.5,trace)*(1.0-smoothstep(0.017,0.042,aa))*busShadow;
@@ -108,8 +108,44 @@ vec4 chip(vec2 q, float id, vec2 lightDir, float phase, float aa) {
     float chips = 1.0-smoothstep(0.045,0.21,aa);
     float edge = 0.71+0.28*noise2(dir*3.1+vec2(id*21.0))+0.089*mix(0.5,noise2(dir*12.0),chips);
     float d = r/edge;
-    vec3 n = vec3(v/edge,sqrt(max(0.0,1.0-d*d)));
-    vec2 uv = n.xy*4.2+vec2(n.z*1.7+id*33.0,0.0);
+    if (d>1.0+aa) { return vec4(0.0); }
+    // Intersect the rough ellipsoid with chipped crystal faces. Rotate
+    // their planes about a second axis to reveal fresh facets in flight.
+    float z = sqrt(max(0.0,1.0-d*d));
+    vec3 n = vec3(v/edge,z);
+    vec3 facet = n;
+    float exposed = 0.0;
+    if (aa<0.41) {
+        float tumble = phase*(1.0+floor(2.0*id))+31.1*id;
+        vec2 a = vec2(cos(tumble),sin(tumble));
+        float lower = -z;
+        float cap = z;
+        float rimCut = d;
+        for (int j = 0; j<11; j++) {
+            float k = float(j);
+            float h = hashCell(vec2(floor(777.0*id),k));
+            float bearing = k*2.39996+0.57*h;
+            float slope = (0.5+k)/5.5-1.0;
+            vec2 cut = vec2(cos(bearing),sin(bearing))*sqrt(max(0.0,1.0-slope*slope));
+            vec3 plane = vec3(cut.x,a.x*cut.y-a.y*slope,a.y*cut.y+a.x*slope);
+            float boundary = 0.669+0.277*h+0.071*(edge-0.911);
+            float gap = boundary-dot(v/edge,plane.xy);
+            float height = gap/max(0.0001,abs(plane.z));
+            if (plane.z>=0.0 && height<cap) {
+                cap = height;
+                facet = plane;
+            }
+            if (plane.z<0.0) { lower = max(lower,-height); }
+            rimCut = max(rimCut,1.0-gap-abs(plane.z)*z);
+        }
+        float taper = 1.0-smoothstep(0.14,0.41,aa);
+        exposed = smoothstep(0.0,0.17,z-cap)*taper;
+        d = mix(d,max(rimCut,1.0+(lower-cap)*0.37),taper);
+        n = normalize(mix(n,facet,exposed)+vec3(0.000001));
+        z = mix(z,cap,taper);
+    }
+    if (d>1.0+aa) { return vec4(0.0); }
+    vec2 uv = v/edge*4.2+vec2(z*1.7+id*33.0,0.0);
     // Filter subpixel relief toward the mean instead of letting tiny
     // ice chips flicker between full daylight and deep shadow.
     float medium = 0.53*(1.0-smoothstep(0.036,0.145,aa));
@@ -132,9 +168,23 @@ vec4 chip(vec2 q, float id, vec2 lightDir, float phase, float aa) {
     float iceCap = smoothstep(0.73,1.32,surface)*smoothstep(-0.56,0.42,n.y+0.61-id);
     float spec = pow(max(0.0,1.0-abs(face-0.46)),9.0);
     radiance *= 1.0-0.63*cavity*chips;
-    radiance += vec3(1.23,1.41,1.64)*iceCap*chips*(0.11*crescent+0.73*spec);
+    radiance += mix(vec3(1.37,1.44,1.49),vec3(1.23,1.41,1.64),smoothstep(0.051,0.17,aa))*iceCap*chips*(0.11*crescent+0.73*spec);
     float rim = max(0.0,dot(dir,l))*smoothstep(0.77,1.0,d);
     radiance += vec3(2.18,1.14,0.61)*rim*(0.51+0.51*surface);
+    float grain = noise2(uv*5.17+vec2(2.17*surface));
+    float ore = smoothstep(0.49,0.83,id*0.41+0.61*noise2(uv*0.731)+0.21*grain);
+    float salt = smoothstep(0.27,0.77,0.77*surface-0.31*ore);
+    float split = exp(-43.0*abs(grain-0.49))*chips;
+    float glint = pow(max(0.0,dot(facet,normalize(vec3(l,0.63)))),47.0);
+    float bounce = smoothstep(-0.23,0.73,-dot(n.xy,l));
+    vec3 iron = vec3(1.21,0.327,0.066)*(0.21+1.09*crescent);
+    vec3 frozen = vec3(0.87,0.99,1.21)*(0.14+0.57*crescent);
+    radiance *= mix(vec3(1.0),vec3(0.671,0.493,0.431),ore*chips);
+    radiance += (0.19+0.81*exposed)*(0.31+0.69*grain)*mix(frozen*salt,iron,ore)*chips;
+    radiance += vec3(0.029,0.069,0.141)*bounce*(0.21+0.77*salt)*(0.33+0.67*exposed);
+    vec3 solarTint = mix(vec3(1.0),vec3(1.11,1.023,0.91),1.0-smoothstep(0.051,0.17,aa));
+    radiance += solarTint*vec3(2.61,2.81,3.13)*glint*exposed*(0.33+0.67*salt);
+    radiance *= 1.0-0.49*split;
     return vec4(radiance,1.0-smoothstep(1.0-aa,1.0+aa,d));
 }
 
@@ -190,7 +240,8 @@ vec4 draw(vec2 pixel) {
         } else {
             // Use a rotated footprint only for resolved solids. Average
             // premultiplied radiance so sunlight stays inside the silhouette.
-            float w = min(0.83,blur/size);
+            float resolved = smoothstep(0.013,0.051,size*pitch);
+            float w = min(0.83,max(0.57*px/(size*pitch),blur/size*(1.0-0.59*resolved)));
             vec2 axis = vec2(0.42,0.17)*w;
             vec2 other = vec2(-axis.y,axis.x);
             vec2 q = delta/size;
