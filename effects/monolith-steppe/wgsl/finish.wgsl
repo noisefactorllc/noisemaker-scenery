@@ -12,36 +12,57 @@ struct Uniforms {
     wind: f32,
     lichen: f32,
     haze: f32,
-    _pad0: f32,
-};
-
+}
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var worldSampler: sampler;
-@group(0) @binding(2) var worldTex: texture_2d<f32>;
-@group(0) @binding(3) var glowSampler: sampler;
-@group(0) @binding(4) var glowTex: texture_2d<f32>;
+@group(0) @binding(1) var grassTex: texture_2d<f32>;
+@group(0) @binding(2) var glowTex: texture_2d<f32>;
 
-fn acesFilm(x: vec3f) -> vec3f {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+fn hashCell(p: vec2f) -> f32 {
+    var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
+}
+
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
+fn sq(a: f32) -> f32 { return a*a; }
+fn turn(p: vec2f, a: f32) -> vec2f {
+    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+}
+
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn cp(q: f32) -> f32 { return 6.28318530718*fract(q/24.0); }
+fn tile(p: vec2f, count: vec2f) -> f32 {
+    var l: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f *= f*(vec2f(3.0)-2.0*f);
+    var a: vec2f = l-count*floor(l/count);
+    var b: vec2f = a+vec2f(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2f(b.x,a.y)),f.x),
+               mix(hashCell(vec2f(a.x,b.y)),hashCell(b),f.x),f.y);
+}
+
+fn expose(c: vec3f) -> vec3f {
+    var light: vec3f = max(c,vec3f(0.0));
+    var peak: f32 = max(light.r,max(light.g,light.b));
+    var y: f32 = dot(light,vec3f(0.24,0.68,0.08));
+    var hot: f32 = smoothstep(1.2,6.0,y);
+    var x: vec3f = mix(light,vec3f(y),0.26*hot);
+    var film: vec3f = x*(x+vec3f(0.046))/(x*(x+vec3f(0.25))+vec3f(0.32));
+    var colorGain: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
+    return sqrt(mix(film,colorGain,0.22-0.17*hot));
+}
+
+fn draw(uv: vec2f) -> vec4f {
+    var scene: vec3f = textureLoad(grassTex,vec2i(uv*vec2f(textureDimensions(grassTex,0))),0).rgb;
+    var bloom: vec3f = textureLoad(glowTex,vec2i(uv*vec2f(textureDimensions(glowTex,0))),0).rgb;
+    var light: vec3f = scene+0.117*min(bloom,vec3f(3.13));
+    var grain: f32 = hashCell(floor(uv*uniforms.resolution))-0.5;
+    return vec4f(clamp(expose(light*1.093)+vec3f(0.011*grain),vec3f(0.0),vec3f(1.0)),1.0);
 }
 
 @fragment
-fn main(@location(0) uvIn: vec2f) -> @location(0) vec4f {
-    let uv = vec2f(uvIn.x, 1.0 - uvIn.y);
-    let px = 1.0 / max(uniforms.resolution * 0.5, vec2f(1.0));
-    var col = textureSample(worldTex, worldSampler, uv).rgb;
-    let g0 = textureSample(glowTex, glowSampler, uv).rgb;
-    let g1 = 0.25 * (
-        textureSample(glowTex, glowSampler, clamp(uv + vec2f(px.x * 2.4, 0.0), vec2f(0.001), vec2f(0.999))).rgb +
-        textureSample(glowTex, glowSampler, clamp(uv - vec2f(px.x * 2.4, 0.0), vec2f(0.001), vec2f(0.999))).rgb +
-        textureSample(glowTex, glowSampler, clamp(uv + vec2f(0.0, px.y * 2.4), vec2f(0.001), vec2f(0.999))).rgb +
-        textureSample(glowTex, glowSampler, clamp(uv - vec2f(0.0, px.y * 2.4), vec2f(0.001), vec2f(0.999))).rgb
-    );
-    col += (0.55 * g0 + 0.45 * g1) * mix(0.16, 0.28, clamp(uniforms.sunlight, 0.0, 1.0));
-    col = acesFilm(col * 0.96);
-    col = pow(max(col, vec3f(0.0)), vec3f(1.0 / 2.2));
-    let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
-    let tint = mix(vec3f(0.95, 0.97, 1.05), vec3f(1.06, 1.00, 0.90), smoothstep(0.18, 0.80, luma));
-    col = clamp(col * mix(vec3f(1.0), tint, 0.35 + 0.30 * clamp(uniforms.clouds, 0.0, 1.0)), vec3f(0.0), vec3f(1.0));
-    return vec4f(col, 1.0);
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }

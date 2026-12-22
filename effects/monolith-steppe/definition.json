@@ -77,47 +77,262 @@
   },
   "defaultProgram": "search user, filter, render\n\nlet steppeGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet ridgeWeave = osc(type: oscKind.sine, min: 0.30, max: 0.70, speed: 1, offset: 0.0)\nlet grassHover = osc(type: oscKind.sine, min: 0.42, max: 0.62, speed: 2, offset: 0.25)\nlet amberBreak = osc(type: oscKind.sine, min: 0.68, max: 0.88, speed: 1, offset: 0.14)\nlet stormRoll = osc(type: oscKind.sine, min: 0.64, max: 0.84, speed: 1, offset: 0.36)\nlet steppeGust = osc(type: oscKind.sine, min: 0.50, max: 0.80, speed: 2, offset: 0.18)\n\nmonolithSteppe(\n  travel: steppeGlide,\n  drift: ridgeWeave,\n  altitude: grassHover,\n  sunlight: amberBreak,\n  clouds: stormRoll,\n  wind: steppeGust,\n  lichen: 0.66,\n  haze: 0.48\n)\n  .subchain(name: \"optics\", id: \"mnst\") {\n    .fxaa(strength: 0.54, sharpness: 1.04)\n    .bloom(threshold: 0.72, softKnee: 0.18, radius: 18, intensity: 0.20, taps: 15)\n    .grade(vibrance: 0.09, vignetteAmount: 0.20, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
-    "resolution": { "slot": 0, "components": "xy" },
-    "time":       { "slot": 0, "components": "z" },
-    "travel":     { "slot": 0, "components": "w" },
-    "drift":      { "slot": 1, "components": "x" },
-    "altitude":   { "slot": 1, "components": "y" },
-    "sunlight":   { "slot": 1, "components": "z" },
-    "clouds":     { "slot": 1, "components": "w" },
-    "wind":       { "slot": 2, "components": "x" },
-    "lichen":     { "slot": 2, "components": "y" },
-    "haze":       { "slot": 2, "components": "z" }
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "drift": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "sunlight": {
+      "slot": 1,
+      "components": "z"
+    },
+    "clouds": {
+      "slot": 1,
+      "components": "w"
+    },
+    "wind": {
+      "slot": 2,
+      "components": "x"
+    },
+    "lichen": {
+      "slot": 2,
+      "components": "y"
+    },
+    "haze": {
+      "slot": 2,
+      "components": "z"
+    }
   },
   "textures": {
     "_world": {
-      "width": { "scale": 1.0 },
-      "height": { "scale": 1.0 },
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
       "format": "rgba16f"
     },
     "_glow": {
-      "width": { "scale": 0.5 },
-      "height": { "scale": 0.5 },
+      "width": {
+        "scale": 0.5
+      },
+      "height": {
+        "scale": 0.5
+      },
+      "format": "rgba16f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_weather": {
+      "width": 896,
+      "height": 288,
+      "format": "rgba16f"
+    },
+    "_land": {
+      "width": 768,
+      "height": 576,
+      "format": "rgba16f"
+    },
+    "_pose": {
+      "width": 42,
+      "height": 2,
+      "format": "rgba32f"
+    },
+    "_roots": {
+      "width": 64,
+      "height": 120,
+      "format": "rgba32f"
+    },
+    "_tops": {
+      "width": 64,
+      "height": 120,
+      "format": "rgba32f"
+    },
+    "_row": {
+      "width": 69,
+      "height": 1,
+      "format": "rgba32f"
+    },
+    "_bins": {
+      "width": 144,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_stone": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
+    },
+    "_grass": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
       "format": "rgba16f"
     }
   },
   "passes": [
     {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "weather",
+      "program": "weather",
+      "inputs": {
+        "vaporTex": "_vapor"
+      },
+      "outputs": {
+        "color": "_weather"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
+      "name": "pose",
+      "program": "pose",
+      "inputs": {},
+      "outputs": {
+        "color": "_pose"
+      }
+    },
+    {
+      "name": "roots",
+      "program": "roots",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_roots"
+      }
+    },
+    {
+      "name": "tops",
+      "program": "tops",
+      "inputs": {
+        "rootsTex": "_roots"
+      },
+      "outputs": {
+        "color": "_tops"
+      }
+    },
+    {
+      "name": "row",
+      "program": "row",
+      "inputs": {},
+      "outputs": {
+        "color": "_row"
+      }
+    },
+    {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "poseTex": "_pose"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
+      "name": "stone",
+      "program": "stone",
+      "inputs": {
+        "poseTex": "_pose",
+        "binsTex": "_bins"
+      },
+      "outputs": {
+        "color": "_stone"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
-      "outputs": { "color": "_world" }
+      "inputs": {
+        "stoneTex": "_stone",
+        "poseTex": "_pose",
+        "weatherTex": "_weather",
+        "landTex": "_land",
+        "vaporTex": "_vapor"
+      },
+      "outputs": {
+        "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "grass",
+      "program": "grass",
+      "inputs": {
+        "worldTex": "_world",
+        "rowTex": "_row",
+        "topsTex": "_tops",
+        "rootsTex": "_roots"
+      },
+      "outputs": {
+        "color": "_grass"
+      }
     },
     {
       "name": "glow",
       "program": "glow",
-      "inputs": { "worldTex": "_world" },
-      "outputs": { "color": "_glow" }
+      "inputs": {
+        "grassTex": "_grass"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
     },
     {
       "name": "finish",
       "program": "finish",
-      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
-      "outputs": { "color": "outputTex" }
+      "inputs": {
+        "grassTex": "_grass",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
     }
   ]
 }

@@ -12,37 +12,27 @@ struct Uniforms {
     wind: f32,
     lichen: f32,
     haze: f32,
-    _pad0: f32,
-};
-
+}
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var worldSampler: sampler;
-@group(0) @binding(2) var worldTex: texture_2d<f32>;
+@group(0) @binding(1) var grassTex: texture_2d<f32>;
 
-fn softThresh(c: vec3f, th: f32) -> vec3f {
-    let l = max(c.r, max(c.g, c.b));
-    return max(c - vec3f(th * 0.72), vec3f(0.0)) * smoothstep(th, th + 0.55, l);
+fn softKey(c: vec3f, th: f32) -> vec3f {
+    var l: f32 = max(c.r, max(c.g, c.b));
+    return max(c - vec3f(th * 0.78), vec3f(0.0)) * smoothstep(th, th + 0.55, l);
+}
+fn draw(uv: vec2f) -> vec4f {
+    var size: vec2i = vec2i(textureDimensions(grassTex,0));
+    var pos: vec2i = vec2i(uv*vec2f(size));
+    var threshold: f32 = 0.913-0.171*uniforms.sunlight;
+    var light: vec3f = vec3f(0.0);
+    for (var i: i32 = 0; i<9; i++) {
+        var p: vec2i = pos+vec2i(i%3-1,i/3-1)*3;
+        light += softKey(textureLoad(grassTex,clamp(p,vec2i(0),size-vec2i(1)),0).rgb,threshold);
+    }
+    return vec4f(light/9.0,1.0);
 }
 
 @fragment
-fn main(@location(0) uvIn: vec2f) -> @location(0) vec4f {
-    let uv = vec2f(uvIn.x, 1.0 - uvIn.y);
-    let px = 1.0 / max(uniforms.resolution, vec2f(1.0));
-    let th = mix(1.08, 0.88, clamp(uniforms.sunlight, 0.0, 1.0));
-    var acc = vec3f(0.0);
-    var wSum = 0.0;
-    for (var j: i32 = -2; j <= 2; j = j + 1) {
-        for (var i: i32 = -2; i <= 2; i = i + 1) {
-            let fi = f32(i);
-            let fj = f32(j);
-            let off = vec2f(fi, fj) * px * 3.0;
-            let w = exp(-0.22 * (fi * fi + fj * fj));
-            let s = textureSample(worldTex, worldSampler, clamp(uv + off, vec2f(0.001), vec2f(0.999))).rgb;
-            acc += softThresh(s, th) * w;
-            wSum += w;
-        }
-    }
-    let glow = acc / max(wSum, 0.0001);
-    let tint = mix(vec3f(1.08, 0.94, 0.74), vec3f(1.16, 0.88, 0.58), clamp(uniforms.haze, 0.0, 1.0) * 0.55);
-    return vec4f(glow * tint, 1.0);
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }

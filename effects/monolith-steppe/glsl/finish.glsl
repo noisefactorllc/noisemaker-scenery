@@ -3,34 +3,65 @@
 // SPDX-License-Identifier: MIT
 
 precision highp float;
-uniform sampler2D worldTex;
-uniform sampler2D glowTex;
+precision highp int;
 uniform vec2 resolution;
+uniform float time;
+uniform float travel;
+uniform float drift;
+uniform float altitude;
 uniform float sunlight;
 uniform float clouds;
+uniform float wind;
+uniform float lichen;
+uniform float haze;
+uniform highp sampler2D grassTex;
+uniform highp sampler2D glowTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-vec3 acesFilm(vec3 x) {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+float hashCell(vec2 p) {
+    uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-void main() {
-    vec2 uv = v_texCoord;
-    vec2 px = 1.0 / max(resolution * 0.5, vec2(1.0));
-    vec3 col = texture(worldTex, uv).rgb;
-    vec3 g0 = texture(glowTex, uv).rgb;
-    vec3 g1 = 0.25 * (
-        texture(glowTex, clamp(uv + vec2(px.x * 2.4, 0.0), vec2(0.001), vec2(0.999))).rgb +
-        texture(glowTex, clamp(uv - vec2(px.x * 2.4, 0.0), vec2(0.001), vec2(0.999))).rgb +
-        texture(glowTex, clamp(uv + vec2(0.0, px.y * 2.4), vec2(0.001), vec2(0.999))).rgb +
-        texture(glowTex, clamp(uv - vec2(0.0, px.y * 2.4), vec2(0.001), vec2(0.999))).rgb
-    );
-    col += (0.55 * g0 + 0.45 * g1) * mix(0.16, 0.28, clamp(sunlight, 0.0, 1.0));
-    col = acesFilm(col * 0.96);
-    col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
-    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    vec3 tint = mix(vec3(0.95, 0.97, 1.05), vec3(1.06, 1.00, 0.90), smoothstep(0.18, 0.80, luma));
-    col = clamp(col * mix(vec3(1.0), tint, 0.35 + 0.30 * clamp(clouds, 0.0, 1.0)), 0.0, 1.0);
-    fragColor = vec4(col, 1.0);
+float sat(float a) { return clamp(a,0.0,1.0); }
+float sq(float a) { return a*a; }
+vec2 turn(vec2 p, float a) {
+    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
+
+float bell(float x) { return exp(-x*x); }
+float cp(float q) { return 6.28318530718*fract(q/24.0); }
+float tile(vec2 p, vec2 count) {
+    vec2 l = floor(p);
+    vec2 f = fract(p);
+    f *= f*(vec2(3.0)-2.0*f);
+    vec2 a = l-count*floor(l/count);
+    vec2 b = a+vec2(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2(b.x,a.y)),f.x),
+               mix(hashCell(vec2(a.x,b.y)),hashCell(b),f.x),f.y);
+}
+
+vec3 expose(vec3 c) {
+    vec3 light = max(c,vec3(0.0));
+    float peak = max(light.r,max(light.g,light.b));
+    float y = dot(light,vec3(0.24,0.68,0.08));
+    float hot = smoothstep(1.2,6.0,y);
+    vec3 x = mix(light,vec3(y),0.26*hot);
+    vec3 film = x*(x+vec3(0.046))/(x*(x+vec3(0.25))+vec3(0.32));
+    vec3 colorGain = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
+    return sqrt(mix(film,colorGain,0.22-0.17*hot));
+}
+
+vec4 draw(vec2 uv) {
+    vec3 scene = texelFetch(grassTex,ivec2(uv*vec2(textureSize(grassTex,0))),0).rgb;
+    vec3 bloom = texelFetch(glowTex,ivec2(uv*vec2(textureSize(glowTex,0))),0).rgb;
+    vec3 light = scene+0.117*min(bloom,vec3(3.13));
+    float grain = hashCell(floor(uv*resolution))-0.5;
+    return vec4(clamp(expose(light*1.093)+vec3(0.011*grain),vec3(0.0),vec3(1.0)),1.0);
+}
+
+void main() { fragColor = draw(v_texCoord); }

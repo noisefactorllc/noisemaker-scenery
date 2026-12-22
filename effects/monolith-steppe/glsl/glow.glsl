@@ -3,34 +3,35 @@
 // SPDX-License-Identifier: MIT
 
 precision highp float;
-uniform sampler2D worldTex;
+precision highp int;
 uniform vec2 resolution;
+uniform float time;
+uniform float travel;
+uniform float drift;
+uniform float altitude;
 uniform float sunlight;
+uniform float clouds;
+uniform float wind;
+uniform float lichen;
 uniform float haze;
+uniform highp sampler2D grassTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-vec3 softThresh(vec3 c, float th) {
+vec3 softKey(vec3 c, float th) {
     float l = max(c.r, max(c.g, c.b));
-    return max(c - vec3(th * 0.72), vec3(0.0)) * smoothstep(th, th + 0.55, l);
+    return max(c - vec3(th * 0.78), vec3(0.0)) * smoothstep(th, th + 0.55, l);
+}
+vec4 draw(vec2 uv) {
+    ivec2 size = ivec2(textureSize(grassTex,0));
+    ivec2 pos = ivec2(uv*vec2(size));
+    float threshold = 0.913-0.171*sunlight;
+    vec3 light = vec3(0.0);
+    for (int i = 0; i<9; i++) {
+        ivec2 p = pos+ivec2(i%3-1,i/3-1)*3;
+        light += softKey(texelFetch(grassTex,clamp(p,ivec2(0),size-ivec2(1)),0).rgb,threshold);
+    }
+    return vec4(light/9.0,1.0);
 }
 
-void main() {
-    vec2 uv = v_texCoord;
-    vec2 px = 1.0 / max(resolution, vec2(1.0));
-    float th = mix(1.08, 0.88, clamp(sunlight, 0.0, 1.0));
-    vec3 acc = vec3(0.0);
-    float wSum = 0.0;
-    for (int j = -2; j <= 2; j++) {
-        for (int i = -2; i <= 2; i++) {
-            vec2 off = vec2(float(i), float(j)) * px * 3.0;
-            float w = exp(-0.22 * float(i * i + j * j));
-            vec3 s = texture(worldTex, clamp(uv + off, vec2(0.001), vec2(0.999))).rgb;
-            acc += softThresh(s, th) * w;
-            wSum += w;
-        }
-    }
-    vec3 glow = acc / max(wSum, 0.0001);
-    vec3 tint = mix(vec3(1.08, 0.94, 0.74), vec3(1.16, 0.88, 0.58), clamp(haze, 0.0, 1.0) * 0.55);
-    fragColor = vec4(glow * tint, 1.0);
-}
+void main() { fragColor = draw(v_texCoord); }
