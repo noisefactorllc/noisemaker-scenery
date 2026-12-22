@@ -631,16 +631,17 @@ fn shadeSand(p: vec3f, nIn: vec3f, ray: vec3f, zScroll: f32, t: f32, breakDir: v
     col += (0.001 + 0.008 * grazing) * shards * (1.0 - footprint) * vec3f(0.82, 0.86, 0.96);
     col += vec3f(1.08, 0.80, 0.46) * (sandGlint + film * radiance * 0.317 * pow(sat(dot(n, hVec)), 64.0));
 
-    // Delicate lacy white swash web filaments curving along the dark wet sand tide margin
+    // Shear the two wrapping noise fields in opposite directions. Sand grains
+    // break up aligned rows at grazing views without moving the wet film.
     var swashZone: f32 = exp(-sq((waterEdge - 0.032) * 26.0)) * smoothstep(-1.6, 0.45, dx);
-    var laceA: f32 = fbm3Z(vec2f(p.x * 3.8 + 0.16 * sin(t), pzLin * 3.5), 84.0);
-    var laceB: f32 = noise2Z(vec2f(p.x * 11.5 + laceA * 2.4, pzLin * 11.0), 264.0);
+    var laceA: f32 = fbm3Z(vec2f(p.x * 3.8 + 0.16 * sin(t), pzLin * 3.5 + 1.76 * p.x + 0.38 * pebble), 84.0);
+    var laceB: f32 = noise2Z(vec2f(p.x * 11.5 + laceA * 2.4, pzLin * 11.0 - 4.73 * p.x + 0.62 * sandFine), 264.0);
     var cell: vec2f = vec2f(p.x*0.413+0.059*sin(2.0*t),pzLin*0.375)+vec2f(laceA,laceB)*0.071;
     var bubbles: vec4f = mineral(cell);
     var dust: vec4f = mineral(2.0*cell+vec2f(laceB*0.109,laceA*0.044));
     var thread: f32 = max(1.0-bubbles.z,0.81*(1.0-dust.z));
     var laceWeb: f32 = sat(0.14+0.76*thread+0.15*bubbles.y+0.53*sat(1.0-73.0*waterEdge));
-    var loss: f32 = smoothstep(-0.002,0.011,waterEdge-0.022*(laceA-0.52)-0.013*(laceB-0.5));
+    var loss: f32 = smoothstep(-0.008,0.019,waterEdge-0.020*(laceA-0.52)-0.010*(laceB-0.5)-0.006*(thread-0.37));
     laceWeb *= (0.52+0.39*fAmt)*((1.0-loss)+0.52*loss*thread*swashZone*sat(3.7*(laceB-0.48)));
     var line: f32 = exp(-sq(129.0*(drawdown-0.091-0.009*laceA)));
     var schist: f32 = (0.496+0.31*silica.g+0.67*shoreGrain);

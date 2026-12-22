@@ -633,16 +633,17 @@ vec3 shadeSand(vec3 p, vec3 nIn, vec3 ray, float zScroll, float t, vec3 breakDir
     col += (0.001 + 0.008 * grazing) * shards * (1.0 - footprint) * vec3(0.82, 0.86, 0.96);
     col += vec3(1.08, 0.80, 0.46) * (sandGlint + film * radiance * 0.317 * pow(sat(dot(n, hVec)), 64.0));
 
-    // Delicate lacy white swash web filaments curving along the dark wet sand tide margin
+    // Shear the two wrapping noise fields in opposite directions. Sand grains
+    // break up aligned rows at grazing views without moving the wet film.
     float swashZone = exp(-sq((waterEdge - 0.032) * 26.0)) * smoothstep(-1.6, 0.45, dx);
-    float laceA = fbm3Z(vec2(p.x * 3.8 + 0.16 * sin(t), pzLin * 3.5), 84.0);
-    float laceB = noise2Z(vec2(p.x * 11.5 + laceA * 2.4, pzLin * 11.0), 264.0);
+    float laceA = fbm3Z(vec2(p.x * 3.8 + 0.16 * sin(t), pzLin * 3.5 + 1.76 * p.x + 0.38 * pebble), 84.0);
+    float laceB = noise2Z(vec2(p.x * 11.5 + laceA * 2.4, pzLin * 11.0 - 4.73 * p.x + 0.62 * sandFine), 264.0);
     vec2 cell = vec2(p.x*0.413+0.059*sin(2.0*t),pzLin*0.375)+vec2(laceA,laceB)*0.071;
     vec4 bubbles = mineral(cell);
     vec4 dust = mineral(2.0*cell+vec2(laceB*0.109,laceA*0.044));
     float thread = max(1.0-bubbles.z,0.81*(1.0-dust.z));
     float laceWeb = sat(0.14+0.76*thread+0.15*bubbles.y+0.53*sat(1.0-73.0*waterEdge));
-    float loss = smoothstep(-0.002,0.011,waterEdge-0.022*(laceA-0.52)-0.013*(laceB-0.5));
+    float loss = smoothstep(-0.008,0.019,waterEdge-0.020*(laceA-0.52)-0.010*(laceB-0.5)-0.006*(thread-0.37));
     laceWeb *= (0.52+0.39*fAmt)*((1.0-loss)+0.52*loss*thread*swashZone*sat(3.7*(laceB-0.48)));
     float line = exp(-sq(129.0*(drawdown-0.091-0.009*laceA)));
     float schist = (0.496+0.31*silica.g+0.67*shoreGrain);
