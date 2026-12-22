@@ -36,53 +36,40 @@ float noise2(vec2 p) {
                mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
 }
 
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
 float phase() { return 6.28318530718*fract(time); }
-float bell(float x) { return exp(-x*x); }
 
 float curl(float a, float t) {
-    return 0.127*sin(5.0*a+0.331*sin(t))+0.091*cos(8.0*a-0.471)+0.061*cos(13.0*a+0.31*sin(2.0*t))+0.043*sin(21.0*a);
+    float lobe = 0.261*sin(3.0*a+0.313*sin(t)+0.71)+0.213*cos(5.0*a+0.57);
+    float wave = 0.111*sin(9.0*a-0.41)+0.083*cos(14.0*a+0.31*sin(2.0*t));
+    return lobe+wave+0.037*sin(23.0*a)+0.019*cos(41.0*a);
 }
 float border(float a) {
-    return 2.24+0.171*sin(3.0*a-0.971)+0.089*cos(7.0*a-1.31)+0.071*sin(13.0*a+1.0);
+    return 2.451+0.163*sin(3.0*a-0.971)+0.119*cos(7.0*a-1.31)+0.071*sin(13.0*a+1.0)+0.033*cos(21.0*a);
 }
-float azimuth(vec2 v) { return atan(v.y,v.x+0.0000001); }
 
-// Each primary ridge forks gradually along the arc from stalk to cap.
-// Work around a closed cylinder so the angular seam has matching relief.
+// Each parent sends two shorter ribs out along the moist underside.
+// The fork emerges from its own parent, then thins to a vein.
 vec4 draw(vec2 pixel) {
     float a = pixel.x*(6.28318530718/1536.0);
     float u = pixel.y/256.0;
     vec2 ring = vec2(cos(a),sin(a));
-    float bend = noise2(7.171*ring+vec2(u*2.71,0.371*u));
-    float warp = noise2(21.1*ring+vec2(6.71*u));
-    float f = 37.0*a+2.81*bend+0.491*sin(13.0*a+u*3.11)+0.431*warp;
-    float branch = smoothstep(0.29,0.809,u+0.471*(bend-0.511)+0.23*(warp-0.47));
-    float fork = 0.631+0.237*sin(23.0*a+0.417);
-    float major = 1.0-smoothstep(0.017,0.381,abs(fract(f/6.28318530718)-0.5));
-    float minor = 1.0-smoothstep(0.021,0.231,abs(fract(f/6.28318530718+branch*fork)-0.5));
-    float gill = max(major,minor*branch);
-    float vein = pow(max(0.0,cos(3.0*f+warp*3.71)),4.0);
-    float width = smoothstep(0.131,0.481,u)*(1.0-smoothstep(0.931,1.0,u));
-    float ridge = (0.039*gill+0.0047*vein)*width*(0.391+0.917*fluting);
-    return vec4(ridge,gill,curl(a,phase()),border(a));
+    float bend = noise2(4.37*ring+vec2(u*2.71,0.71*u));
+    float warp = noise2(17.9*ring+vec2(4.31*u));
+    float f = 6.52535267*a+0.797*bend+0.193*sin(13.0*a+u*3.11)+0.149*warp;
+    float seed = noise2(6.9*ring+vec2(31.0));
+    float branch = smoothstep(0.239,0.639,u+0.371*(bend-0.511)+0.151*(warp-0.47));
+    float split = smoothstep(0.437,0.829,u+0.331*(seed-0.47));
+    float major = abs(fract(f)-0.5);
+    float minor = abs(fract(f+branch*(0.369+0.143*seed))-0.5);
+    float twig = abs(fract(f-split*(0.237+0.061*warp))-0.5);
+    float ridge = min(major,min(minor+0.121*(1.0-branch),twig+0.119*(1.0-split)));
+    float gill = exp(-sq(ridge*(6.71+6.3*u)));
+    float vein = pow(max(0.0,cos(37.69911*f+warp*4.71)),6.0);
+    float fibre = smoothstep(0.121,0.431,u)*(1.0-smoothstep(0.691,0.963,u));
+    float rib = fibre*(0.051*gill+0.0057*vein)*(0.391+0.911*fluting);
+    return vec4(rib,gill,curl(a,phase()),border(a));
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

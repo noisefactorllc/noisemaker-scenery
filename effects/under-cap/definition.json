@@ -188,12 +188,12 @@
       "format": "rgba32f"
     },
     "_beads": {
-      "width": 112,
+      "width": 168,
       "height": 1,
       "format": "rgba32f"
     },
     "_bins": {
-      "width": 192,
+      "width": 288,
       "height": 88,
       "format": "rgba32f"
     },
@@ -205,6 +205,26 @@
         "scale": 0.89
       },
       "format": "rgba16f"
+    },
+    "_bark": {
+      "width": 960,
+      "height": 640,
+      "format": "rgba16f"
+    },
+    "_frame": {
+      "width": 448,
+      "height": 288,
+      "format": "rgba16f"
+    },
+    "_relief": {
+      "width": 1538,
+      "height": 256,
+      "format": "rgba32f"
+    },
+    "_links": {
+      "width": 64,
+      "height": 17,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -243,11 +263,53 @@
       }
     },
     {
+      "name": "bark",
+      "program": "bark",
+      "inputs": {},
+      "outputs": {
+        "color": "_bark"
+      }
+    },
+    {
+      "name": "frame",
+      "program": "frame",
+      "inputs": {
+        "barkTex": "_bark"
+      },
+      "outputs": {
+        "color": "_frame"
+      }
+    },
+    {
+      "name": "relief",
+      "program": "relief",
+      "inputs": {
+        "tissueTex": "_tissue"
+      },
+      "outputs": {
+        "color": "_relief"
+      }
+    },
+    {
+      "name": "links",
+      "program": "links",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_links"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "tissueTex": "_tissue",
-        "bedTex": "_bed"
+        "bedTex": "_bed",
+        "barkTex": "_bark",
+        "frameTex": "_frame",
+        "reliefTex": "_relief",
+        "linksTex": "_links"
       },
       "outputs": {
         "color": "_world"

@@ -40,7 +40,7 @@ float fbm(vec2 q) {
     vec2 p = q;
     float a = 0.51;
     float v = 0.0;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         v += a*noise2(p);
         p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
         a *= 0.5;
@@ -48,23 +48,56 @@ float fbm(vec2 q) {
     return v;
 }
 
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
+float bell(float x) { return exp(-x*x); }
+float runnel(float z) {
+    return -0.67+0.331*sin(z*1.471-2.311)+0.159*cos(z*3.319+0.197)+0.151*sin(z*0.473);
+}
+float brook(vec2 p) {
+    float side = abs(p.x-runnel(p.y));
+    return side-0.093-0.077*sin(3.137*p.y)-0.091*cos(1.731*p.y);
+}
+// Variable-radius moss hummocks. Model each dome before adding the
+// shorter pile so that their rims step in front of one another.
+vec2 cushion(vec2 q) {
+    vec2 c = floor(q);
+    float high = 0.0;
+    float age = 0.0;
+    for (int j = 0; j<9; j++) {
+        vec2 k = c+vec2(float(j%3),float(j/3))-vec2(1.0);
+        float v = hashCell(k);
+        float u = hashCell(k+vec2(17.0,11.0));
+        float w = hashCell(k+vec2(31.0,19.0));
+        vec2 x = q-k-vec2(0.211)-0.57*vec2(v,u);
+        x.y *= 0.711+0.591*u;
+        float r = 0.331+0.437*w;
+        float d = (r*r-dot(x,x))*(0.491+0.811*v);
+        if (d>high) { high=d; age=w; }
+    }
+    return vec2(sqrt(high),age);
+}
 vec4 draw(vec2 pixel) {
     vec2 p = vec2((pixel.x-448.0)*0.0167,pixel.y*0.0247-1.07);
-    float fine = fbm(p*5.83);
-    float patchy = fbm(p*vec2(1.13,1.73));
-    float chips = noise2(37.11*p);
-    float channel = abs(p.x+0.411+0.29*sin(p.y*1.11));
-    float rise = smoothstep(0.091,2.971,channel);
-    float h = -0.091+0.73*rise+0.571*(patchy-0.5)+0.261*(fine-0.377)+0.069*(chips-0.47);
-    h += 0.21*sin(p.y*1.17)*rise;
-    h -= 0.421*(1.0-smoothstep(0.0,2.11,p.y))*exp(-sq(p.x*1.317));
-    return vec4(h,patchy,fine,chips);
+    float fine = fbm(p*7.83);
+    float patchy = fbm(p*vec2(1.97,1.317));
+    float chips = noise2(39.11*p);
+    vec2 warp = vec2(patchy-0.471,fine-0.431);
+    float channel = brook(p)+warp.x*0.211+0.071*warp.y;
+    float bank = smoothstep(-0.17,0.81,channel);
+    float rise = smoothstep(-0.131,1.711,channel);
+    vec2 m = cushion(vec2(2.491*p.x+0.731*p.y,2.197*p.y-0.491*p.x)+0.371*warp);
+    float hollow = bell((p.x-1.61)*1.091)*bell((p.y-4.43)*1.37);
+    float rock = (0.191+0.211*patchy)*m.x+0.139*(fine-0.477)+0.037*(chips-0.5);
+    float h = 0.023+0.311*rise+0.187*bank;
+    h += (0.147*sin(p.y*1.317)+0.379*(patchy-0.517))*rise;
+    h += rock*(0.341+0.659*bank);
+    h += 0.079*bank*sq(sin(p.y*2.13+p.x));
+    h += 0.107*bell((p.x-0.73)*2.17)*bell((p.y-3.47)*1.631);
+    h += 0.19*hollow;
+    h -= 0.471*(1.0-smoothstep(0.93,2.47,p.y));
+    h -= 0.059*bell((p.x+0.597)*1.17)*bell((p.y-2.97)*1.37);
+    return vec4(h,patchy,m.x,bank);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

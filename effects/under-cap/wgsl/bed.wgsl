@@ -39,7 +39,7 @@ fn fbm(q: vec2f) -> f32 {
     var p: vec2f = q;
     var a: f32 = 0.51;
     var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 5; i++) {
+    for (var i: i32 = 0; i < 6; i++) {
         v += a*noise2(p);
         p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
         a *= 0.5;
@@ -47,23 +47,56 @@ fn fbm(q: vec2f) -> f32 {
     return v;
 }
 
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
 
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn runnel(z: f32) -> f32 {
+    return -0.67+0.331*sin(z*1.471-2.311)+0.159*cos(z*3.319+0.197)+0.151*sin(z*0.473);
+}
+fn brook(p: vec2f) -> f32 {
+    var side: f32 = abs(p.x-runnel(p.y));
+    return side-0.093-0.077*sin(3.137*p.y)-0.091*cos(1.731*p.y);
+}
+// Variable-radius moss hummocks. Model each dome before adding the
+// shorter pile so that their rims step in front of one another.
+fn cushion(q: vec2f) -> vec2f {
+    var c: vec2f = floor(q);
+    var high: f32 = 0.0;
+    var age: f32 = 0.0;
+    for (var j: i32 = 0; j<9; j++) {
+        var k: vec2f = c+vec2f(f32(j%3),f32(j/3))-vec2f(1.0);
+        var v: f32 = hashCell(k);
+        var u: f32 = hashCell(k+vec2f(17.0,11.0));
+        var w: f32 = hashCell(k+vec2f(31.0,19.0));
+        var x: vec2f = q-k-vec2f(0.211)-0.57*vec2f(v,u);
+        x.y *= 0.711+0.591*u;
+        var r: f32 = 0.331+0.437*w;
+        var d: f32 = (r*r-dot(x,x))*(0.491+0.811*v);
+        if (d>high) { high=d; age=w; }
+    }
+    return vec2f(sqrt(high),age);
+}
 fn draw(pixel: vec2f) -> vec4f {
     var p: vec2f = vec2f((pixel.x-448.0)*0.0167,pixel.y*0.0247-1.07);
-    var fine: f32 = fbm(p*5.83);
-    var patchy: f32 = fbm(p*vec2f(1.13,1.73));
-    var chips: f32 = noise2(37.11*p);
-    var channel: f32 = abs(p.x+0.411+0.29*sin(p.y*1.11));
-    var rise: f32 = smoothstep(0.091,2.971,channel);
-    var h: f32 = -0.091+0.73*rise+0.571*(patchy-0.5)+0.261*(fine-0.377)+0.069*(chips-0.47);
-    h += 0.21*sin(p.y*1.17)*rise;
-    h -= 0.421*(1.0-smoothstep(0.0,2.11,p.y))*exp(-sq(p.x*1.317));
-    return vec4f(h,patchy,fine,chips);
+    var fine: f32 = fbm(p*7.83);
+    var patchy: f32 = fbm(p*vec2f(1.97,1.317));
+    var chips: f32 = noise2(39.11*p);
+    var warp: vec2f = vec2f(patchy-0.471,fine-0.431);
+    var channel: f32 = brook(p)+warp.x*0.211+0.071*warp.y;
+    var bank: f32 = smoothstep(-0.17,0.81,channel);
+    var rise: f32 = smoothstep(-0.131,1.711,channel);
+    var m: vec2f = cushion(vec2f(2.491*p.x+0.731*p.y,2.197*p.y-0.491*p.x)+0.371*warp);
+    var hollow: f32 = bell((p.x-1.61)*1.091)*bell((p.y-4.43)*1.37);
+    var rock: f32 = (0.191+0.211*patchy)*m.x+0.139*(fine-0.477)+0.037*(chips-0.5);
+    var h: f32 = 0.023+0.311*rise+0.187*bank;
+    h += (0.147*sin(p.y*1.317)+0.379*(patchy-0.517))*rise;
+    h += rock*(0.341+0.659*bank);
+    h += 0.079*bank*sq(sin(p.y*2.13+p.x));
+    h += 0.107*bell((p.x-0.73)*2.17)*bell((p.y-3.47)*1.631);
+    h += 0.19*hollow;
+    h -= 0.471*(1.0-smoothstep(0.93,2.47,p.y));
+    h -= 0.059*bell((p.x+0.597)*1.17)*bell((p.y-2.97)*1.37);
+    return vec4f(h,patchy,m.x,bank);
 }
 
 @fragment

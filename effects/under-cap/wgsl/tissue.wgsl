@@ -35,53 +35,40 @@ fn noise2(p: vec2f) -> f32 {
                mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
 }
 
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
 
 fn phase() -> f32 { return 6.28318530718*fract(uniforms.time); }
-fn bell(x: f32) -> f32 { return exp(-x*x); }
 
 fn curl(a: f32, t: f32) -> f32 {
-    return 0.127*sin(5.0*a+0.331*sin(t))+0.091*cos(8.0*a-0.471)+0.061*cos(13.0*a+0.31*sin(2.0*t))+0.043*sin(21.0*a);
+    var lobe: f32 = 0.261*sin(3.0*a+0.313*sin(t)+0.71)+0.213*cos(5.0*a+0.57);
+    var wave: f32 = 0.111*sin(9.0*a-0.41)+0.083*cos(14.0*a+0.31*sin(2.0*t));
+    return lobe+wave+0.037*sin(23.0*a)+0.019*cos(41.0*a);
 }
 fn border(a: f32) -> f32 {
-    return 2.24+0.171*sin(3.0*a-0.971)+0.089*cos(7.0*a-1.31)+0.071*sin(13.0*a+1.0);
+    return 2.451+0.163*sin(3.0*a-0.971)+0.119*cos(7.0*a-1.31)+0.071*sin(13.0*a+1.0)+0.033*cos(21.0*a);
 }
-fn azimuth(v: vec2f) -> f32 { return atan2(v.y,v.x+0.0000001); }
 
-// Each primary ridge forks gradually along the arc from stalk to cap.
-// Work around a closed cylinder so the angular seam has matching relief.
+// Each parent sends two shorter ribs out along the moist underside.
+// The fork emerges from its own parent, then thins to a vein.
 fn draw(pixel: vec2f) -> vec4f {
     var a: f32 = pixel.x*(6.28318530718/1536.0);
     var u: f32 = pixel.y/256.0;
     var ring: vec2f = vec2f(cos(a),sin(a));
-    var bend: f32 = noise2(7.171*ring+vec2f(u*2.71,0.371*u));
-    var warp: f32 = noise2(21.1*ring+vec2f(6.71*u));
-    var f: f32 = 37.0*a+2.81*bend+0.491*sin(13.0*a+u*3.11)+0.431*warp;
-    var branch: f32 = smoothstep(0.29,0.809,u+0.471*(bend-0.511)+0.23*(warp-0.47));
-    var fork: f32 = 0.631+0.237*sin(23.0*a+0.417);
-    var major: f32 = 1.0-smoothstep(0.017,0.381,abs(fract(f/6.28318530718)-0.5));
-    var minor: f32 = 1.0-smoothstep(0.021,0.231,abs(fract(f/6.28318530718+branch*fork)-0.5));
-    var gill: f32 = max(major,minor*branch);
-    var vein: f32 = pow(max(0.0,cos(3.0*f+warp*3.71)),4.0);
-    var width: f32 = smoothstep(0.131,0.481,u)*(1.0-smoothstep(0.931,1.0,u));
-    var ridge: f32 = (0.039*gill+0.0047*vein)*width*(0.391+0.917*uniforms.fluting);
-    return vec4f(ridge,gill,curl(a,phase()),border(a));
+    var bend: f32 = noise2(4.37*ring+vec2f(u*2.71,0.71*u));
+    var warp: f32 = noise2(17.9*ring+vec2f(4.31*u));
+    var f: f32 = 6.52535267*a+0.797*bend+0.193*sin(13.0*a+u*3.11)+0.149*warp;
+    var seed: f32 = noise2(6.9*ring+vec2f(31.0));
+    var branch: f32 = smoothstep(0.239,0.639,u+0.371*(bend-0.511)+0.151*(warp-0.47));
+    var split: f32 = smoothstep(0.437,0.829,u+0.331*(seed-0.47));
+    var major: f32 = abs(fract(f)-0.5);
+    var minor: f32 = abs(fract(f+branch*(0.369+0.143*seed))-0.5);
+    var twig: f32 = abs(fract(f-split*(0.237+0.061*warp))-0.5);
+    var ridge: f32 = min(major,min(minor+0.121*(1.0-branch),twig+0.119*(1.0-split)));
+    var gill: f32 = exp(-sq(ridge*(6.71+6.3*u)));
+    var vein: f32 = pow(max(0.0,cos(37.69911*f+warp*4.71)),6.0);
+    var fibre: f32 = smoothstep(0.121,0.431,u)*(1.0-smoothstep(0.691,0.963,u));
+    var rib: f32 = fibre*(0.051*gill+0.0057*vein)*(0.391+0.911*uniforms.fluting);
+    return vec4f(rib,gill,curl(a,phase()),border(a));
 }
 
 @fragment

@@ -28,58 +28,39 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
 float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
 float phase() { return 6.28318530718*fract(time); }
 float bell(float x) { return exp(-x*x); }
-
 float curl(float a, float t) {
-    return 0.127*sin(5.0*a+0.331*sin(t))+0.091*cos(8.0*a-0.471)+0.061*cos(13.0*a+0.31*sin(2.0*t))+0.043*sin(21.0*a);
+    float lobe = 0.261*sin(3.0*a+0.313*sin(t)+0.71)+0.213*cos(5.0*a+0.57);
+    float wave = 0.111*sin(9.0*a-0.41)+0.083*cos(14.0*a+0.31*sin(2.0*t));
+    return lobe+wave+0.037*sin(23.0*a)+0.019*cos(41.0*a);
 }
 float border(float a) {
-    return 2.24+0.171*sin(3.0*a-0.971)+0.089*cos(7.0*a-1.31)+0.071*sin(13.0*a+1.0);
+    return 2.451+0.163*sin(3.0*a-0.971)+0.119*cos(7.0*a-1.31)+0.071*sin(13.0*a+1.0)+0.033*cos(21.0*a);
 }
-float azimuth(vec2 v) { return atan(v.y,v.x+0.0000001); }
 
+float rise(float r, float radius, float wave) {
+    float s = sat((r-0.43)/(radius-0.43));
+    return s*(0.19+0.81*s)*wave+0.091*bell((s-0.889)*11.1)-0.139*bell((s-1.017)*15.11);
+}
 vec4 cluster(int i) {
-    if (i == 0) { return vec4(1.391,0.0,4.071,1.0); }
-    if (i == 1) { return vec4(-4.391,0.361,7.81,0.721); }
-    if (i == 2) { return vec4(-3.117,0.071,9.711,0.61); }
+    if (i == 0) { return vec4(1.591,0.0,4.371,1.0); }
+    if (i == 1) { return vec4(-4.871,0.417,8.511,0.751); }
+    if (i == 2) { return vec4(-2.771,0.131,9.971,0.651); }
     if (i == 3) { return vec4(-1.61,0.0,13.761,0.391); }
-    if (i == 4) { return vec4(1.91,0.0,16.671,0.741); }
-    return vec4(5.171,0.0,9.11,0.631);
+    if (i == 4) { return vec4(1.91,0.0,16.671,0.681); }
+    return vec4(5.131,0.0,11.11,0.561);
 }
 vec3 curved(vec3 p, float id, float t) {
-    float u = smoothstep(0.0,3.31,p.y);
+    float u = smoothstep(0.0,2.53,p.y);
     float s = 1.0-2.0*step(0.5,id);
-    float lean = u*(0.27*s+0.139*sin(t+id)+0.139*sin(2.117*p.y+id));
+    float lean = u*(0.039*s+0.107*sin(t+id)+0.173*sin(2.117*p.y+id));
+    lean += step(0.5,id)*0.417*sin(1.831*id)*u;
     return vec3(p.x+lean,p.y,p.z-0.111*u*sin(t+id));
 }
-
 vec4 draw(vec2 pixel) {
     float t = phase();
     float idx = floor(pixel.x);
@@ -87,18 +68,26 @@ vec4 draw(vec2 pixel) {
     float u = idx-56.0*id;
     vec4 seed = cluster(int(id));
     float rand = hashCell(vec2(idx,17.0));
-    float size = 0.013+0.073*sq(rand);
+    float size = 0.011+0.077*sq(rand);
     float a = 6.28318530718*(u+0.53*hashCell(vec2(idx,8.0)))/56.0;
+    if (id>1.5) {
+        id=0.0;
+        if (u>36.0) { id=1.0; }
+        seed=cluster(int(id));
+        float arc = u-37.0*id;
+        a = 2.731+(arc+0.171*rand)*(0.091+0.017*id)+id*2.13;
+        size *= 0.641;
+    }
     float phi = a-2.13*id;
-    float r = border(a)*(0.851+0.257*spread)-0.027+0.191*size;
-    float y = 2.891+curl(a,t)*(0.47+0.81*undulation)+0.137*cos(a+1.13)-0.41*size;
-    if (id > 0.5) {
+    float r = border(a)*(0.851+0.257*spread)-0.011+0.41*size;
+    float y = 2.442+rise(r,border(a)*(0.851+0.257*spread),curl(a,t)*(0.47+0.81*undulation)+0.151*cos(a+1.13))-0.371*size;
+    if (idx>=56.0 && idx<112.0) {
         id = 0.0;
         seed = cluster(0);
         phi = -0.071-3.117*(u+rand)/56.0;
         y = 0.419+1.111*hashCell(vec2(idx,14.0));
-        size *= 0.571;
-        r = 0.421+0.083*sq(sat(1.0-y))+0.019*sin(6.0*phi+2.0*y)+size*0.41;
+        size *= 0.33;
+        r = 0.441+0.217*sq(sat(1.19-y))+0.017*sin(6.0*phi+2.0*y)+size*0.41;
     }
     vec3 pos = vec3(r*cos(phi),y,r*sin(phi));
     vec3 rest = 2.0*pos-curved(pos,id,t);

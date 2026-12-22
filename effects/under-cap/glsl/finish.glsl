@@ -32,32 +32,14 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
 float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
+float phase() { return 6.28318530718*fract(time); }
+float bell(float x) { return exp(-x*x); }
 vec3 expose(vec3 c) {
     vec3 light = max(c,vec3(0.0));
     float peak = max(light.r,max(light.g,light.b));
@@ -69,20 +51,18 @@ vec3 expose(vec3 c) {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
-float phase() { return 6.28318530718*fract(time); }
-float bell(float x) { return exp(-x*x); }
 vec3 camera() {
     float t = phase();
-    float z = (approach-0.5)*1.571;
-    return vec3(-0.133+0.89*(travel-0.5)+0.117*sin(2.0*t),0.611+0.381*altitude-0.091*cos(t),z);
+    float z = (approach-0.5)*1.131;
+    return vec3(-0.133+0.761*(travel-0.5)+0.117*sin(2.0*t),0.611+0.381*altitude-0.091*cos(t),z);
 }
 vec3 viewRay(vec2 uv) {
     float t = phase();
     float tall = 1.0-smoothstep(0.67,1.439,resolution.x/resolution.y);
     vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,1.271*resolution.x);
     p = turn(p,0.033*sin(t+0.171)+0.013*cos(2.0*t));
-    vec2 yz = turn(vec2(p.y,0.91-0.211*tall),-0.249+0.117*(altitude-0.5)-0.041*cos(t));
-    vec2 xz = turn(vec2(p.x,yz.y),-0.039-0.171*tall-0.091*(0.5-travel));
+    vec2 yz = turn(vec2(p.y,0.891-0.151*tall),-0.177+0.077*(altitude-0.5)-0.041*cos(t));
+    vec2 xz = turn(vec2(p.x,yz.y),-0.043-0.171*tall-0.091*(0.5-travel));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -118,28 +98,34 @@ vec4 reconstruct(vec2 uv) {
 // measuring the individual pinnae and integrate their edges over the pupil.
 vec3 frond(vec3 light, vec2 pos, float t, float layer) {
     vec2 p = pos;
-    float reach = 0.821+0.09*sin(t+layer);
+    float reach = 0.891+0.041*sin(t+layer);
     p.y -= 0.114*sin(p.x*3.371+layer*0.43)+0.045*sin(t*2.0+p.x*1.871);
     float x = p.x-0.62*abs(p.y)-0.31*p.y*p.y;
     if (x < -0.51 || x > reach+0.09 || abs(p.y)>0.371) { return light; }
-    float k = x*11.71+0.31*sign(p.y);
+    float k = x*11.71+0.31*(2.0*step(0.0,p.y)-1.0);
     float row = floor(k);
-    float rand = hashCell(vec2(row+11.0,23.0+2.0*layer+sign(p.y)));
+    float rand = hashCell(vec2(row+11.0,23.0+2.0*layer+2.0*step(0.0,p.y)-1.0));
     float width = 1.0-smoothstep(0.19,reach,x);
-    float span = (0.211+0.131*rand)*width+0.006;
+    float span = (0.237+0.147*rand)*width+0.006;
     float u = abs(p.y)/span;
     float offset = fract(k)-0.5+0.077*sin(11.71*u+row);
     float blade = 0.379*(1.0-u*u)*(0.83+0.17*rand);
-    float coc = 0.004+0.027*aperture;
+    float coc = 0.004+0.021*aperture;
     float d = max((abs(offset)-blade)*0.081,abs(p.y)-span);
-    float spine = abs(p.y)-0.011*width;
+    float spine = abs(p.y)-0.007*width;
     float mask = 1.0-smoothstep(-coc,coc,min(d,spine));
     mask *= (1.0-smoothstep(0.31,0.371,abs(p.y)))*(1.0-smoothstep(reach-0.041,reach,x))*smoothstep(-0.51,-0.25,x);
     float speck = bell(6.0*offset)*bell((u-0.53)*9.0)*dew;
     float gold = (0.23+0.77*rand)*sat(u)*sat(0.53+offset);
-    vec3 col = mix(vec3(0.007,0.011,0.001),vec3(0.391,0.331,0.041),gold);
+    vec3 col = mix(vec3(0.007,0.011,0.001),vec3(0.311,0.307,0.047),gold);
     col += vec3(0.61,0.479,0.133)*speck;
-    return mix(light,col,0.977*mask);
+    float rim = bell(d*57.11)*width;
+    col += vec3(0.271,0.217,0.051)*rim*rand;
+    float bead = length(vec2(offset*0.071,(u-0.31-0.317*rand)*span));
+    float radius = (0.011+0.013*aperture)*sqrt(width);
+    float disc = (1.0-smoothstep(0.491*radius,0.003+radius,bead))*sq(rand);
+    col += vec3(1.71,1.311,0.71)*disc*dew;
+    return mix(light,col,0.997*mask);
 }
 
 // Trace both refractions through the bead. The ray leaving the rear
@@ -150,7 +136,7 @@ vec4 pearl(vec3 eye, vec3 ray, vec4 field, vec2 uv) {
     float size = 0.0;
     ivec2 tile = ivec2(floor(24.0*ray.xy/max(ray.z,0.01)+vec2(48.0,16.0)));
     if (tile.x < 0 || tile.x >= 96 || tile.y < 0 || tile.y >= 88) { return field; }
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < 3; k++) {
         vec4 words = texelFetch(binsTex,tile+ivec2(96*k,0),0);
         if (dot(words,vec4(1.0)) < 0.5) { continue; }
         for (int c = 0; c < 4; c++) {
@@ -176,7 +162,7 @@ vec4 pearl(vec3 eye, vec3 ray, vec4 field, vec2 uv) {
         }
     }
     if (size <= 0.0 || dew <= 0.001) { return field; }
-    vec3 sun = normalize(vec3(-0.571,0.589,0.997));
+    vec3 sun = normalize(vec3(-0.617,0.641,0.997));
     vec3 inside = refract(ray,n,0.751);
     vec3 back = n-2.0*dot(n,inside)*inside;
     vec3 outRay = refract(inside,-back,1.33156);
@@ -203,18 +189,18 @@ vec3 spores(vec3 eye, vec3 ray, float depth, float t) {
         vec2 q = eye.xy+d*ray.xy;
         float bank = q.y+q.x*0.53+0.147*sin(1.97*q.x+z+t);
         float stream = bell(2.19*(bank-1.591-0.33*sin(t+z)));
-        float size = 0.083+0.117*hashCell(vec2(id,7.0));
+        float size = 0.063+0.103*hashCell(vec2(id,7.0));
         vec2 p = (q+vec2(0.671*cos(t+id),0.29*sin(t+id)+0.071*cos(t+q.x)))/size;
         vec2 cell = floor(p);
         float a = hashCell(cell);
         float b = hashCell(cell+vec2(7.0,31.0));
         vec2 delta = fract(p)-vec2(0.131)-vec2(a,b)*0.741;
         float blur = min(0.061,0.0047*abs(d-2.1-4.71*focus));
-        float radius = 0.0017+0.0017*a+blur*0.53;
+        float radius = 0.00139+0.00153*a+blur*0.37;
         float r = length(delta)*size/radius;
         float fade = smoothstep(0.17,0.691,d)*smoothstep(0.0,0.127,depth-d);
         float flicker = 0.461+0.53*sin(4.0*t+71.0*b);
-        float weight = (0.047+stream*1.37)*fade*sq(flicker)/(1.0+blur*91.71);
+        float weight = (0.019+stream*2.319*bell((ray.x+0.319)*3.71))*fade*sq(flicker)/(1.0+blur*91.71);
         light += mix(vec3(0.761,0.671,1.73),vec3(2.711,1.169,0.31),a)*weight*bell(r);
     }
     return light*drift;
@@ -225,7 +211,7 @@ vec4 draw(vec2 uv) {
     vec4 drop = pearl(camera(),viewRay(uv),src,uv);
     vec3 light = drop.rgb;
     float plane = 2.1+4.71*focus;
-    float coc = min(9.0,abs(1.0/max(0.171,src.a)-1.0/plane)*23.71)*aperture;
+    float coc = min(9.0,abs(1.0/max(0.171,src.a)-1.0/plane)*mix(23.71,14.91,smoothstep(9.0,21.0,src.a)))*aperture;
     float w = 1.0;
     ivec2 edge = ivec2(textureSize(worldTex,0))-ivec2(1);
     if (coc > 0.59 && drop.a >= src.a) {
@@ -234,6 +220,7 @@ vec4 draw(vec2 uv) {
             vec2 uv2 = vec2(cos(k*2.399963),sin(k*2.399963))*coc*sqrt(k/17.0);
             vec4 nearC = texelFetch(worldTex,clamp(pixel+ivec2(round(uv2)),ivec2(0),edge),0);
             float trust = smoothstep(-0.147,0.0,(nearC.a-src.a)/max(src.a,0.13));
+            trust *= 1.0+smoothstep(0.731,2.311,nearC.r)*sat(3.711-src.a);
             light += trust*nearC.rgb;
             w += trust;
         }
@@ -242,8 +229,8 @@ vec4 draw(vec2 uv) {
     vec3 ray = viewRay(uv);
     vec2 q = ray.xy/max(0.07,ray.z)+0.197*(camera().xy-vec2(-0.13,0.81));
     q *= 1.0-0.09*camera().z;
-    if (q.x < 0.13 && q.y > 0.109) { col = frond(col,turn(q-vec2(-1.13,0.861),0.171),phase(),0.0); }
-    if (q.x > -0.13 && q.y < 0.53) { col = frond(col,turn(vec2(1.127,-0.071)-q,-0.27),phase(),1.0); }
+    if (q.x < 0.13 && q.y > 0.109) { col = frond(col,turn(q-vec2(-1.171,0.737),0.041),phase(),0.0); }
+    if (q.x > -0.13 && q.y < 0.53) { col = frond(col,turn(vec2(1.091,-0.229)-q,0.091),phase(),1.0); }
     return vec4(expose(col),1.0);
 }
 
