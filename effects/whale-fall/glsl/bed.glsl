@@ -45,11 +45,7 @@ float fbm(vec2 q) {
     return v;
 }
 
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
 float spine(float z) {
     return 3.931*cos(0.143*z+0.271)-2.031;
@@ -57,9 +53,20 @@ float spine(float z) {
 float trench(float z) {
     return -0.024*z+0.127*sin(1.237*z);
 }
-float smoothMin(float a, float b, float r) {
-    float h = max(r-abs(a-b),0.0);
-    return min(a,b)-0.25*h*h/r;
+
+// An intertidal colony, indexed on a staggered and sheared lattice.
+// The hinge lifts one end out of the sand. Keep each valve inside its cell.
+vec4 valve(vec2 q) {
+    vec2 pos = vec2(7.31*q.x+1.93*q.y,4.139*q.y-0.531*q.x);
+    pos.x += 0.5*floor(pos.y);
+    vec2 id = floor(pos);
+    float seed = hashCell(id);
+    float s = hashCell(id+vec2(31.0,171.0));
+    vec2 f = fract(pos)-vec2(0.5);
+    float v = (f.y-0.047*(s-0.5))*2.13;
+    float u = (f.x+0.103*v*(seed-0.5)+0.111*(s-0.5))/(0.247+0.121*seed+0.053*v);
+    float h = max(0.0,1.0-u*u-v*v);
+    return vec4(u,v,seed,sqrt(h)*(0.517+0.43*seed+0.237*v));
 }
 
 vec4 draw(vec2 pixel) {
@@ -73,10 +80,23 @@ vec4 draw(vec2 pixel) {
     float rock = 0.847*sq(bed)+0.102*rubble+0.061*sq(grit);
     float stone = 1.0-smoothstep(0.131,0.452,abs(x-spine(z)));
     float h = trench(z)+0.105*(bed-0.5)+0.007*grit+0.034*rubble;
-    h += (0.227+1.296*shelf)*(1.0-0.87*stone)*rock-0.117;
-    float shoal = smoothstep(0.381,0.679,noise2(q*2.731))*(0.059+0.089*rubble);
+    h += (0.177+1.021*shelf)*(1.0-0.87*stone)*rock-0.117;
+    float shoal = smoothstep(0.381,0.679,noise2(q*2.731))*(0.037+0.057*rubble);
     h += shoal*(1.0-stone);
-    return vec4(h,rock+0.371*shoal,rubble,grit);
+    float ribField = abs(x-spine(z));
+    float coast = abs(x+0.217*z-0.071);
+    float bank = smoothstep(1.357,2.217,coast+0.437*(bed-0.51));
+    float patchwork = noise2(q*1.97+vec2(17.1));
+    float shoalZone = max(bank,0.971*smoothstep(0.371,0.87,ribField)*smoothstep(0.417,0.931,patchwork));
+    float gathered = shoalZone*(1.0-smoothstep(5.41,8.31,z))*smoothstep(0.137,0.397,patchwork);
+    float ripples = sin(31.411*z+7.911*bed+1.91*x+2.7*sin(2.1*x+0.81*z));
+    h += 0.017*ripples*(1.0-shoalZone);
+    h += 0.161*bank*patchwork;
+    if (gathered>0.001) {
+        vec4 pod = valve(q);
+        h += gathered*(0.121*pod.w+0.031*grit);
+    }
+    return vec4(h,rock+0.371*shoal,gathered,grit);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

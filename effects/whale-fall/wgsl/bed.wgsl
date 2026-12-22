@@ -44,11 +44,7 @@ fn fbm(q: vec2f) -> f32 {
     return v;
 }
 
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
 
 fn spine(z: f32) -> f32 {
     return 3.931*cos(0.143*z+0.271)-2.031;
@@ -56,9 +52,20 @@ fn spine(z: f32) -> f32 {
 fn trench(z: f32) -> f32 {
     return -0.024*z+0.127*sin(1.237*z);
 }
-fn smoothMin(a: f32, b: f32, r: f32) -> f32 {
-    var h: f32 = max(r-abs(a-b),0.0);
-    return min(a,b)-0.25*h*h/r;
+
+// An intertidal colony, indexed on a staggered and sheared lattice.
+// The hinge lifts one end out of the sand. Keep each valve inside its cell.
+fn valve(q: vec2f) -> vec4f {
+    var pos: vec2f = vec2f(7.31*q.x+1.93*q.y,4.139*q.y-0.531*q.x);
+    pos.x += 0.5*floor(pos.y);
+    var id: vec2f = floor(pos);
+    var seed: f32 = hashCell(id);
+    var s: f32 = hashCell(id+vec2f(31.0,171.0));
+    var f: vec2f = fract(pos)-vec2f(0.5);
+    var v: f32 = (f.y-0.047*(s-0.5))*2.13;
+    var u: f32 = (f.x+0.103*v*(seed-0.5)+0.111*(s-0.5))/(0.247+0.121*seed+0.053*v);
+    var h: f32 = max(0.0,1.0-u*u-v*v);
+    return vec4f(u,v,seed,sqrt(h)*(0.517+0.43*seed+0.237*v));
 }
 
 fn draw(pixel: vec2f) -> vec4f {
@@ -72,10 +79,23 @@ fn draw(pixel: vec2f) -> vec4f {
     var rock: f32 = 0.847*sq(bed)+0.102*rubble+0.061*sq(grit);
     var stone: f32 = 1.0-smoothstep(0.131,0.452,abs(x-spine(z)));
     var h: f32 = trench(z)+0.105*(bed-0.5)+0.007*grit+0.034*rubble;
-    h += (0.227+1.296*shelf)*(1.0-0.87*stone)*rock-0.117;
-    var shoal: f32 = smoothstep(0.381,0.679,noise2(q*2.731))*(0.059+0.089*rubble);
+    h += (0.177+1.021*shelf)*(1.0-0.87*stone)*rock-0.117;
+    var shoal: f32 = smoothstep(0.381,0.679,noise2(q*2.731))*(0.037+0.057*rubble);
     h += shoal*(1.0-stone);
-    return vec4f(h,rock+0.371*shoal,rubble,grit);
+    var ribField: f32 = abs(x-spine(z));
+    var coast: f32 = abs(x+0.217*z-0.071);
+    var bank: f32 = smoothstep(1.357,2.217,coast+0.437*(bed-0.51));
+    var patchwork: f32 = noise2(q*1.97+vec2f(17.1));
+    var shoalZone: f32 = max(bank,0.971*smoothstep(0.371,0.87,ribField)*smoothstep(0.417,0.931,patchwork));
+    var gathered: f32 = shoalZone*(1.0-smoothstep(5.41,8.31,z))*smoothstep(0.137,0.397,patchwork);
+    var ripples: f32 = sin(31.411*z+7.911*bed+1.91*x+2.7*sin(2.1*x+0.81*z));
+    h += 0.017*ripples*(1.0-shoalZone);
+    h += 0.161*bank*patchwork;
+    if (gathered>0.001) {
+        var pod: vec4f = valve(q);
+        h += gathered*(0.121*pod.w+0.031*grit);
+    }
+    return vec4f(h,rock+0.371*shoal,gathered,grit);
 }
 
 @fragment
