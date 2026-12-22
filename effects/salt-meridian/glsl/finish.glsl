@@ -27,27 +27,6 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
@@ -64,10 +43,9 @@ vec3 expose(vec3 c) {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
-
 vec3 camera() {
     float phase = 6.28318530718*fract(time);
-    return vec3(2.86*(travel-0.5)+1.04*sin(phase*2.0),0.36+0.83*altitude+0.32*sq(sin(phase)),5.47*(approach-0.5));
+    return vec3(2.32*(travel-0.5)+0.62*sin(phase*2.0),0.54+0.88*altitude+0.32*sq(sin(phase)),4.22*(approach-0.5));
 
 }
 
@@ -75,11 +53,10 @@ vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
     float phase = 6.28318530718*fract(time);
     film = turn(film,0.036*sin(2.0*phase+0.41));
-    vec2 yz = turn(vec2(film.y,0.88),-(0.086+0.067*fan));
-    vec2 xz = turn(vec2(film.x,yz.y),-(-0.23*(travel-0.5)+0.079*sin(phase)));
+    vec2 yz = turn(vec2(film.y,0.88),-(0.013+0.062*fan));
+    vec2 xz = turn(vec2(film.x,yz.y),-(-0.47*(travel-0.5)+0.107*sin(phase)));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
-
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
@@ -118,7 +95,7 @@ vec4 draw(vec2 uv) {
         vec3 spill = texelFetch(worldTex,clamp(pixel+ivec2(round(delta)),ivec2(0),hi),0).rgb;
         halo += max(spill-vec3(0.54),vec3(0.0));
     }
-    radiance += halo*0.043;
+    radiance += halo*0.017;
     float grain = (hashCell(vec2(pixel))-0.5)*0.007;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }

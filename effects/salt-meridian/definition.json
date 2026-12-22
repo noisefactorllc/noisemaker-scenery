@@ -143,12 +143,12 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 312,
+      "height": 384,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 26,
+      "height": 384,
       "format": "rgba32f"
     },
     "_solar": {
@@ -164,6 +164,21 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_bins": {
+      "width": 384,
+      "height": 160,
+      "format": "rgba32f"
+    },
+    "_soil": {
+      "width": 640,
+      "height": 704,
+      "format": "rgba32f"
+    },
+    "_peak": {
+      "width": 80,
+      "height": 88,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -186,14 +201,43 @@
       }
     },
     {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
       "name": "solar",
       "program": "solar",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds"
+        "boundsTex": "_bounds",
+        "binsTex": "_bins"
       },
       "outputs": {
         "color": "_solar"
+      }
+    },
+    {
+      "name": "soil",
+      "program": "soil",
+      "inputs": {},
+      "outputs": {
+        "color": "_soil"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "soilTex": "_soil"
+      },
+      "outputs": {
+        "color": "_peak"
       }
     },
     {
@@ -202,7 +246,10 @@
       "inputs": {
         "poseTex": "_pose",
         "boundsTex": "_bounds",
-        "solarTex": "_solar"
+        "solarTex": "_solar",
+        "binsTex": "_bins",
+        "soilTex": "_soil",
+        "peakTex": "_peak"
       },
       "outputs": {
         "color": "_world"

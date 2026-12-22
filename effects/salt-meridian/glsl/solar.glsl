@@ -18,61 +18,72 @@ uniform float motes;
 uniform float focus;
 uniform highp sampler2D poseTex;
 uniform highp sampler2D boundsTex;
+uniform highp sampler2D binsTex;
 out vec4 fragColor;
 
-vec3 sun() { return normalize(vec3(0.052,0.078+0.103*sunrise,1.0)); }
+vec3 sun() { return normalize(vec3(0.234,0.042+0.137*sunrise,1.0)); }
+vec3 reciprocal(vec3 d) {
+    return (2.0*step(vec3(0.0),d)-vec3(1.0))/max(abs(d),vec3(0.000001));
+}
+vec2 clipSlabs(vec3 o, vec3 d, vec3 ext, vec2 span) {
+    vec3 inv = reciprocal(d);
+    vec3 a = (-ext-o)*inv;
+    vec3 b = (ext-o)*inv;
+    vec3 enter = min(a,b);
+    vec3 leave = max(a,b);
+    return vec2(max(max(enter.x,enter.y),max(enter.z,span.x)),min(min(leave.x,leave.y),min(leave.z,span.y)));
+}
 
-
-vec3 trace(vec3 eye, vec3 ray, float limit) {
+vec2 cutCrystal(vec3 o, vec3 d, vec3 ext) {
+    vec2 span = clipSlabs(o,d,ext,vec2(-4096.0,4096.0));
+    if (span.y<=max(span.x,0.0)) { return span; }
+    vec3 face = vec3(0.74*o.x+o.z,0.74*o.x-o.z,o.y+o.x*0.64+o.z*0.46);
+    vec3 rate = vec3(0.74*d.x+d.z,0.74*d.x-d.z,d.y+d.x*0.64+d.z*0.46);
+    vec3 halfSize = vec3(vec2(0.55*ext.x+0.74*ext.z),ext.y-0.31*ext.x);
+    return clipSlabs(face,rate,halfSize,span);
+}
+vec3 trace(vec3 eye, vec3 ray, int row, float start, float limit, ivec2 sunCell) {
     vec3 best = vec3(limit,-1.0,0.0);
-    vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 26; g++) {
-        vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
-        vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
-        vec3 t0g = (lo.xyz-eye)*inv;
-        vec3 t1g = (hi.xyz-eye)*inv;
-        vec3 entry = min(t0g,t1g);
-        vec3 exitT = max(t0g,t1g);
-        float start = max(0.0,max(entry.x,max(entry.y,entry.z)));
-        if (start >= best.x || start > min(exitT.x,min(exitT.y,exitT.z))) { continue; }
-        for (int i = int(lo.w); i < int(hi.w); i++) {
-            vec3 rel = eye-texelFetch(poseTex,ivec2(0,i),0).xyz;
-            vec4 u = texelFetch(poseTex,ivec2(1,i),0);
-            vec4 v = texelFetch(poseTex,ivec2(2,i),0);
-            vec4 w = texelFetch(poseTex,ivec2(3,i),0);
-            vec3 o = vec3(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
-            vec3 d = vec3(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
-            vec3 extent = vec3(u.w,v.w,w.w);
-            vec3 invLocal = vec3(1.0)/(d+vec3(1e-8));
-            vec3 m = -o*invLocal;
-            vec3 r = abs(invLocal)*extent;
-            vec3 a = m-r;
-            vec3 b = m+r;
-            float nearT = max(a.x,max(a.y,a.z));
-            float farT = min(b.x,min(b.y,b.z));
-            // Clip the two bevel families and the sloping termination.
-            vec3 face = vec3(0.74*o.x+o.z,0.74*o.x-o.z,o.y+o.x*0.64+o.z*0.46);
-            vec3 rate = vec3(0.74*d.x+d.z,0.74*d.x-d.z,d.y+d.x*0.64+d.z*0.46);
-            vec3 halfSize = vec3(vec2(0.55*extent.x+0.74*extent.z),extent.y-0.31*extent.x);
-            vec3 t0 = (-halfSize-face)/(rate+vec3(1e-8));
-            vec3 t1 = (halfSize-face)/(rate+vec3(1e-8));
-            vec3 ins = min(t0,t1);
-            vec3 outs = max(t0,t1);
-            nearT = max(nearT,max(ins.x,max(ins.y,ins.z)));
-            farT = min(farT,min(outs.x,min(outs.y,outs.z)));
-            if (nearT > 0.0 && nearT < min(farT,best.x)) {
-                best = vec3(nearT,float(i),farT-nearT);
+    vec3 dir = ray;
+    vec2 slope = dir.xy/max(vec2(0.000001),abs(dir.xy)+vec2(max(dir.z,0.0)));
+    ivec2 cell = clamp(ivec2((slope+vec2(1.0))*vec2(48.0,32.0)),ivec2(0),ivec2(95,63));
+    if (row == 128) { cell = sunCell; }
+    for (int g = 0; g<4; g++) {
+        vec4 bits = texelFetch(binsTex,cell+ivec2(96*g,row),0);
+        if (dir.z<=0.0 && row<128) { bits = vec4(16777215.0); }
+        if (dot(bits,vec4(1.0))<0.5) { continue; }
+        for (int lane = 0; lane<4; lane++) {
+            uint mask = uint(bits[lane]);
+            for (int j = 0; j<24; j++) {
+                if (mask==0u) { break; }
+                uint first = mask & (~mask+1u);
+                mask = mask & (mask-1u);
+                int i = 96*g+24*lane+int(floatBitsToUint(float(first))>>23u)-127;
+                vec4 center = texelFetch(boundsTex,ivec2(0,i),0);
+                vec3 rel = eye-center.xyz;
+                vec3 box = texelFetch(boundsTex,ivec2(1,i),0).xyz;
+                vec2 test = clipSlabs(rel,ray,box,vec2(start,best.x));
+                if (test.y<=test.x) { continue; }
+                vec4 u = texelFetch(poseTex,ivec2(1,i),0);
+                vec4 v = texelFetch(poseTex,ivec2(2,i),0);
+                vec4 w = texelFetch(poseTex,ivec2(3,i),0);
+                vec3 o = vec3(dot(rel,u.xyz),dot(rel,v.xyz),dot(rel,w.xyz));
+                vec3 d = vec3(dot(ray,u.xyz),dot(ray,v.xyz),dot(ray,w.xyz));
+                vec2 slab = cutCrystal(o,d,vec3(u.w,v.w,w.w));
+                if (slab.x>start && slab.x<min(slab.y,best.x)) {
+                    best = vec3(slab.x,float(i),slab.y-slab.x);
+                }
             }
         }
     }
     return best;
 }
 
-// Parallel solar rays through an orthographic slice shared by water and prisms.
+// Parallel rays captured in the sun frame.
 vec4 draw(vec2 pixel) {
     vec3 axis = sun()/sun().z;
     vec3 start = vec3((pixel-vec2(256.0,128.0))*0.077,0.0)+axis*142.0;
-    vec3 hit = trace(start,-axis,150.0);
+    vec3 hit = trace(start,-axis,128,0.0,150.0,ivec2(pixel/8.0));
     return vec4(142.0-hit.x,hit.z,0.0,1.0);
 }
 

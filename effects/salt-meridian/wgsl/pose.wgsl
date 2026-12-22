@@ -24,32 +24,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
 // Store the local frame and the surface key once per solid.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
@@ -80,11 +54,42 @@ fn draw(pixel: vec2f) -> vec4f {
     var lengthY: f32 = height*(1.0-spread*0.8)*(0.68+b*0.38);
     var foot: vec3f = vec3f(x+cos(angle)*spread*scale*2.1,-width-0.3,z+sin(angle)*spread*scale*2.8);
     var direction: vec3f = vec3f(-side*0.094+lean+0.71*(seed-0.5),1.0,0.53*(c-0.5));
-    var reach: f32 = max(0.0,(abs(foot.x-0.052*z)-0.073*z-width*1.4)/lengthY);
+    if (g == 1.0 || g == 0.0 || g == 3.0) {
+        var nearZ: f32 = 3.86;
+        var base: f32 = -3.28;
+        if (g == 0.0) { base = 5.81; nearZ = 6.16; }
+        if (g == 3.0) { base = -4.3; nearZ = 8.51; }
+        width = (0.53+0.32*c)*(1.0-0.86*spread);
+        lengthY = (5.43+2.91*a)*(1.0-0.74*spread);
+        foot = vec3f(base+cos(angle)*spread*1.61,-width-0.17,nearZ+sin(angle)*spread*1.19);
+        direction = vec3f(-side*(0.25+0.12*uniforms.fan)+lean,1.0,0.43*(c-0.5));
+    }
+    if (row >= 2.0) {
+        foot.x = side*(2.01+z*(0.087+0.511*seed))+0.234*z+cos(angle)*spread*scale*1.37;
+        lengthY *= 0.65;
+        if (row>9.0) {
+            foot.z = 21.0+seed*42.0+1.4*cos(angle);
+            foot.x = 0.234*foot.z+side*(3.15+(row-10.0)*4.15)+1.8*sin(angle)*spread;
+            lengthY = (2.1+4.38*seed)*(1.0-spread*0.81);
+            width = (0.25+0.35*c)*(1.1-0.91*spread);
+        }
+    }
+    if (g<4.0 && j>=8.0) {
+        lengthY *= 0.23+0.53*a;
+        width *= 0.81;
+        direction.x -= side*(0.51*c);
+        foot.y = -0.07;
+    }
+    var reach: f32 = max(0.0,(abs(foot.x-0.234*foot.z)-0.042*foot.z-width*1.1)/lengthY);
     direction.x = side*max(direction.x*side,-reach);
     var extent: vec3f = vec3f(width,lengthY*0.5,width*(0.37+c*0.42));
+    // Reserve the entire camera corridor, even at full manual dolly.
+    // The projected cross section cannot exceed its diagonal. Bound
+    // forward lean before normalization so the foot stays still in wind.
+    var reserve: f32 = length(extent.xz)+max(0.0,-direction.z)*lengthY;
+    foot.z = max(foot.z,3.62+reserve);
     var center: vec3f = foot+normalize(direction)*extent.y;
-    var yaw: f32 = angle+0.34*sin(t+seed*7.0)*uniforms.fan;
+    var yaw: f32 = angle+0.21*sin(t+seed*7.0)*uniforms.fan;
 
     var axis: vec3f = normalize(direction);
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
