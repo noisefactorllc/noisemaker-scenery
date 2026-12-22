@@ -30,29 +30,11 @@ fn noise2(p: vec2f) -> f32 {
                mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
 }
 
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
 fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
 
 fn wrapMod(x: f32, m: f32) -> f32 { return x-m*floor(x/m); }
-fn bell(x: f32) -> f32 { return exp(-x*x); }
-fn course() -> f32 {
-    return 48.0*fract(uniforms.travel)-3.2*sin(6.28318530718*fract(uniforms.travel));
-}
+
 fn noise2Z(p: vec2f, repY: f32) -> f32 {
     var i: vec2f = floor(p);
     var f: vec2f = fract(p);
@@ -66,60 +48,38 @@ fn noise2Z(p: vec2f, repY: f32) -> f32 {
     );
 }
 
-fn fbm3Z(p: vec2f, repY: f32) -> f32 {
-    var v: f32 = 0.0;
-    var a: f32 = 0.52;
-    var q: vec2f = p;
-    var r: f32 = repY;
-    for (var i: i32 = 0; i < 3; i++) {
-        v += a * noise2Z(q, r);
-        q = vec2f(q.x * 2.0 + 7.13, q.y * 2.0);
-        r *= 2.0;
-        a *= 0.48;
-    }
-    return v;
-}
-
 // Sweeping black-sand beach centerline curving gently along the sea-cave arcade
 fn coveCenterX(pzLin: f32) -> f32 {
     var a: f32 = pzLin * (6.28318530718 / 24.0);
     return 0.72 * sin(a) - 0.24 * cos(2.0 * a + 0.4);
 }
 
-// Mirror-wet sloping volcanic black sand shore descending into Atlantic surf on the right
-fn beachHeight(xz: vec2f, zScroll: f32) -> f32 {
-    var pzLin: f32 = xz.y + zScroll;
-    var cx: f32 = coveCenterX(pzLin);
-    var dx: f32 = xz.x - cx;
-    var slope: f32 = -0.062 * clamp(dx,-4.5,6.0) + 0.08 * smoothstep(-3.4, -1.2, -dx);
-    var undul: f32 = (noise2Z(vec2f(xz.x * 0.75, pzLin * 0.5), 12.0) - 0.5) * 0.055;
-    return -0.22 + slope + undul;
-}
-
-// Rolling North Atlantic surf heightfield surging onto the volcanic beach
-fn surfHeight(xz: vec2f, zScroll: f32, t: f32) -> f32 {
-    var pzLin: f32 = xz.y + zScroll;
-    var cx: f32 = coveCenterX(pzLin);
-    var dx: f32 = xz.x - cx;
-    var sAmp: f32 = 0.45 + 0.75 * sat(uniforms.surf);
-    var shoreFade: f32 = smoothstep(-0.2, 2.2, dx);
-    var k1: f32 = 6.28318530718 / 8.0;
-    var k2: f32 = 6.28318530718 / 4.0;
-    var rollA: f32 = sin(dx * 1.45 - pzLin * k1 + t * 5.0);
-    var rollB: f32 = sin(dx * 2.45 - pzLin * k2 + t * 7.0 + 1.2);
-    var swash: f32 = sin(dx * 0.95 + pzLin * (6.28318530718 / 12.0) + t) * 0.055;
-    var crestA: f32 = sq(max(0.0, 0.55 + 0.45 * rollA));
-    var crestB: f32 = sq(max(0.0, 0.50 + 0.50 * rollB));
-    var chop: f32 = (noise2Z(vec2f(xz.x * 2.2 + 0.25 * sin(t), pzLin * 2.0), 48.0) - 0.5) * 0.07;
-    return -0.34 + swash + shoreFade * sAmp * (0.165 * crestA + 0.09 * crestB + chop);
-}
-
-
-// Heights are periodic along the shore. The axes here are beach space.
+// Across the mouth of the arch the protected foreshore spreads into a fan.
+// Further along the walk the beach narrows and sea runs up to the pillars.
 fn draw(pixel: vec2f) -> vec4f {
-    var p: vec2f = (pixel-vec2f(0.5))/16.0-vec2f(9.0,0.0);
+    var xz: vec2f = (pixel-vec2f(0.5))/12.0-vec2f(9.0,0.0);
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    return vec4f(surfHeight(p,0.0,t),beachHeight(p,0.0),0.0,1.0);
+    var s: f32 = xz.y*0.130899694;
+    var dx: f32 = xz.x-coveCenterX(xz.y);
+    var apron: f32 = pow(max(0.0,0.5+0.5*cos(s-0.27)),9.0);
+    var shelf: f32 = 0.742+3.54*apron+0.39*sin(3.0*s+0.71)+0.26*sin(5.0*s-0.34);
+    var dist: f32 = dx-shelf;
+    var runnel: f32 = noise2Z(xz*vec2f(0.41,0.375),18.0)-0.51;
+    var grit: f32 = noise2Z(xz*vec2f(1.26,0.875),42.0)-0.51;
+    var sand: f32 = -0.31-0.046*clamp(dist,-8.0,7.0)+0.048*runnel+0.017*grit;
+    var shoal: f32 = smoothstep(-0.31,2.47,dist);
+    var shallow: f32 = sin(0.71*dx+2.0*s+t+0.41*sin(t+4.0*s));
+    var sea: f32 = -0.329+0.051*shallow+0.023*grit;
+    var wave: f32 = 1.09+xz.x*1.143+5.0*s+5.0*t-0.43*sin(2.0*s)+0.82*runnel+0.73*sin(0.72*dx+3.0*s+t);
+    var second: f32 = xz.x*1.94+2.0*s+7.0*t+1.27+0.46*sin(s*8.0);
+    var cap: f32 = 0.5+0.5*sin(wave+0.361*sin(wave));
+    var eddy: f32 = 0.5+0.5*sin(second);
+    var chop: f32 = noise2Z(vec2f(xz.x*2.1+0.28*sin(t),xz.y*2.0),96.0)-0.5;
+    var groups: f32 = sin(0.74+xz.x*0.49-2.0*s+2.0*t+0.73*runnel);
+    var rail: f32 = (0.203+0.083*groups)*sq(sq(cap));
+    var roll: f32 = rail+0.083*sq(eddy)-0.071+0.089*chop;
+    sea += (0.42+0.79*sat(uniforms.surf))*shoal*roll;
+    return vec4f(sea,sand,0.0,1.0);
 }
 
 @fragment

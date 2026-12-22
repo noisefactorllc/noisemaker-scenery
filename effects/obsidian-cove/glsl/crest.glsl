@@ -18,14 +18,14 @@ uniform highp sampler2D tideTex;
 out vec4 fragColor;
 
 vec2 depths(ivec2 p) {
-    return texelFetch(tideTex,ivec2(p.x,p.y%384),0).xy;
+    return texelFetch(tideTex,ivec2(p.x,p.y%576),0).xy;
 }
 
 // Store adjacent heights together for the intersection search.
 vec4 draw(vec2 pixel) {
     ivec2 p = ivec2(pixel);
-    int band = p.y/384;
-    p = ivec2(p.x,p.y%384);
+    int band = p.y/576;
+    p = ivec2(p.x,p.y%576);
     vec2 a = depths(p);
     vec2 b = depths(p+ivec2(1,0));
     vec2 c = depths(p+ivec2(0,1));

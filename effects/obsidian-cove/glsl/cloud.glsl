@@ -14,7 +14,7 @@ uniform float basalt;
 uniform float horizonGlow;
 uniform float mist;
 uniform float exposure;
-uniform highp sampler2D grainTex;
+uniform highp sampler2D vaporTex;
 out vec4 fragColor;
 
 float hashCell(vec2 p) {
@@ -46,20 +46,29 @@ float fbm(vec2 q) {
 
 float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+
+vec2 volumeAt(vec3 p) {
+    vec3 q = min(fract(p)*64.0,vec3(63.99991));
+    float z = floor(q.z);
+    vec2 tile = vec2(z-8.0*floor(z/8.0),floor(z/8.0));
+    vec2 coord = q.xy+tile*65.0;
+    ivec2 i = ivec2(coord);
+    vec2 u = fract(coord);
+    vec4 a = mix(texelFetch(vaporTex,i,0),texelFetch(vaporTex,i+ivec2(1,0),0),u.x);
+    vec4 b = mix(texelFetch(vaporTex,i+ivec2(0,1),0),texelFetch(vaporTex,i+ivec2(1,1),0),u.x);
+    vec4 f = mix(a,b,u.y);
+    return mix(f.xz,f.yw,fract(q.z));
 }
 
-vec4 mineral(vec2 p) {
-    vec2 q = abs(fract(p*0.5)*2.0-vec2(1.0));
-    return texelFetch(grainTex,ivec2(q*575.99),0);
-}
-
+// Sheared cellular folds in the lower deck and a faster ragged underlayer.
 float deck(vec3 p) {
-    vec2 q = vec2(0.58,0.29)+p.xz*0.092+vec2(-0.13,0.31)*p.y;
-    float warp = mineral(q).x;
-    float d = mineral(q*2.93+vec2(0.0,0.71*warp)).x;
-    return sat(3.21*(0.68*warp+0.32*d-0.401)+0.23-1.17*sq(p.y-1.49));
+    vec3 uv = p*vec3(0.076,0.139,0.083)+vec3(0.579,0.413,0.769);
+    vec2 base = volumeAt(uv+vec3(0.171,0.0,-0.117)*p.y);
+    vec2 scud = volumeAt(uv*3.27+vec3(0.134*base.x,0.0,-0.091*base.x));
+    float center = 1.49+0.28*(base.x-0.5);
+    float depth = 0.457+0.66*base.x;
+    float loft = 1.0-sq((p.y-center)/depth);
+    return sat(0.71*loft+2.77*(base.x-0.511)+0.81*(scud.x-0.51)+0.021*base.y);
 }
 
 // A storm deck lit from the sea. Advect the density, probe into the sun
@@ -72,11 +81,13 @@ vec4 draw(vec2 pixel) {
     vec3 sun = normalize(vec3(0.639,0.022,1.0));
     float mu = sat(dot(sun,rd));
     float glow = 0.36+0.94*horizonGlow;
-    float slit = exp(-sq((az-0.569)*5.21));
+    float slit = exp(-sq((az-0.569)*5.91));
+    float rift = fbm(vec2(az*9.1+0.27*sin(t),el*157.0-0.51*cos(t)));
+    float fray = fbm(vec2(az*29.1+0.61*sin(t),el*107.0-0.77*cos(t)));
     float rayleigh = 1.0-exp(-5.1*el);
-    vec3 sky = mix(vec3(0.271,0.349,0.486),vec3(0.087,0.148,0.259),rayleigh);
-    sky += glow*vec3(0.988,0.384,0.047)*slit*exp(-el*9.17);
-    sky += glow*vec3(3.371,1.651,0.197)*slit*exp(-sq((el-0.021)*113.0));
+    vec3 sky = mix(vec3(0.292,0.387,0.472),vec3(0.087,0.148,0.259),rayleigh);
+    sky += glow*vec3(0.852,0.371,0.021)*slit*exp(-el*9.17);
+    sky += glow*vec3(8.51,3.31,0.339)*slit*(0.014+1.91*smoothstep(0.32,0.64,rift))*exp(-sq((el-0.041)*122.0));
     float tau = 1.0;
     vec3 clouds = vec3(0.0);
     float range = 1.68/(0.101+el);
@@ -92,15 +103,17 @@ vec4 draw(vec2 pixel) {
         float d = 0.68*deck(q+sun*0.27)+0.32*deck(q+sun*0.74);
         float light = exp(-4.21*d-0.73*rho);
         float stepA = 1.0-exp(-rho*range*0.43);
-        vec3 ambient = mix(vec3(0.136,0.173,0.24),vec3(0.44,0.559,0.723),sat(0.38+0.77*(q.y-1.21)-0.42*rho));
+        vec3 ambient = mix(vec3(0.123,0.191,0.263),vec3(0.413,0.588,0.795),sat(0.38+0.77*(q.y-1.21)-0.42*rho));
         vec3 gold = glow*vec3(1.0,0.549,0.216)*(0.019+0.32*phase)*light*(0.183+slit);
         vec3 local = ambient+gold+vec3(0.081,0.122,0.197)*light;
         clouds += tau*stepA*local;
         tau *= 1.0-stepA;
         if (tau<0.01) { break; }
     }
-    float cloudMask = smoothstep(0.008,0.016+0.034*slit,el);
-    return vec4(mix(sky,clouds+tau*sky,cloudMask),1.0);
+    float cloudMask = smoothstep(0.001,0.029+0.051*slit,el+0.039*(rift-0.5));
+    float rim = exp(-sq((el-0.056)*77.0))*slit;
+    vec3 storm = (clouds+tau*sky)*(0.563+0.478*fray+0.129*rift);
+    return vec4(mix(sky,storm,cloudMask)+vec3(4.11,1.97,0.24)*rim*glow*rift,1.0);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

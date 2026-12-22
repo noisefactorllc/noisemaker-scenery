@@ -17,14 +17,14 @@ struct Uniforms {
 @group(0) @binding(1) var tideTex: texture_2d<f32>;
 
 fn depths(p: vec2i) -> vec2f {
-    return textureLoad(tideTex,vec2i(p.x,p.y%384),0).xy;
+    return textureLoad(tideTex,vec2i(p.x,p.y%576),0).xy;
 }
 
 // Store adjacent heights together for the intersection search.
 fn draw(pixel: vec2f) -> vec4f {
     var p: vec2i = vec2i(pixel);
-    var band: i32 = p.y/384;
-    p = vec2i(p.x,p.y%384);
+    var band: i32 = p.y/576;
+    p = vec2i(p.x,p.y%576);
     var a: vec2f = depths(p);
     var b: vec2f = depths(p+vec2i(1,0));
     var c: vec2f = depths(p+vec2i(0,1));

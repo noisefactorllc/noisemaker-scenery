@@ -14,7 +14,8 @@ struct Uniforms {
     exposure: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var grainTex: texture_2d<f32>;
+@group(0) @binding(1) var fieldSampler: sampler;
+@group(0) @binding(2) var vaporTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -45,20 +46,25 @@ fn fbm(q: vec2f) -> f32 {
 
 fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+
+fn volumeAt(p: vec3f) -> vec2f {
+    var q: vec3f = min(fract(p)*64.0,vec3f(63.99991));
+    var z: f32 = floor(q.z);
+    var tile: vec2f = vec2f(z-8.0*floor(z/8.0),floor(z/8.0));
+    var coord: vec2f = q.xy+tile*65.0;
+    let f = textureSampleLevel(vaporTex,fieldSampler,(coord+vec2f(0.5))/520.0,0.0);
+    return mix(f.xz,f.yw,fract(q.z));
 }
 
-fn mineral(p: vec2f) -> vec4f {
-    var q: vec2f = abs(fract(p*0.5)*2.0-vec2f(1.0));
-    return textureLoad(grainTex,vec2i(q*575.99),0);
-}
-
+// Sheared cellular folds in the lower deck and a faster ragged underlayer.
 fn deck(p: vec3f) -> f32 {
-    var q: vec2f = vec2f(0.58,0.29)+p.xz*0.092+vec2f(-0.13,0.31)*p.y;
-    var warp: f32 = mineral(q).x;
-    var d: f32 = mineral(q*2.93+vec2f(0.0,0.71*warp)).x;
-    return sat(3.21*(0.68*warp+0.32*d-0.401)+0.23-1.17*sq(p.y-1.49));
+    var uv: vec3f = p*vec3f(0.076,0.139,0.083)+vec3f(0.579,0.413,0.769);
+    var base: vec2f = volumeAt(uv+vec3f(0.171,0.0,-0.117)*p.y);
+    var scud: vec2f = volumeAt(uv*3.27+vec3f(0.134*base.x,0.0,-0.091*base.x));
+    var center: f32 = 1.49+0.28*(base.x-0.5);
+    var depth: f32 = 0.457+0.66*base.x;
+    var loft: f32 = 1.0-sq((p.y-center)/depth);
+    return sat(0.71*loft+2.77*(base.x-0.511)+0.81*(scud.x-0.51)+0.021*base.y);
 }
 
 // A storm deck lit from the sea. Advect the density, probe into the sun
@@ -71,11 +77,13 @@ fn draw(pixel: vec2f) -> vec4f {
     var sun: vec3f = normalize(vec3f(0.639,0.022,1.0));
     var mu: f32 = sat(dot(sun,rd));
     var glow: f32 = 0.36+0.94*uniforms.horizonGlow;
-    var slit: f32 = exp(-sq((az-0.569)*5.21));
+    var slit: f32 = exp(-sq((az-0.569)*5.91));
+    var rift: f32 = fbm(vec2f(az*9.1+0.27*sin(t),el*157.0-0.51*cos(t)));
+    var fray: f32 = fbm(vec2f(az*29.1+0.61*sin(t),el*107.0-0.77*cos(t)));
     var rayleigh: f32 = 1.0-exp(-5.1*el);
-    var sky: vec3f = mix(vec3f(0.271,0.349,0.486),vec3f(0.087,0.148,0.259),rayleigh);
-    sky += glow*vec3f(0.988,0.384,0.047)*slit*exp(-el*9.17);
-    sky += glow*vec3f(3.371,1.651,0.197)*slit*exp(-sq((el-0.021)*113.0));
+    var sky: vec3f = mix(vec3f(0.292,0.387,0.472),vec3f(0.087,0.148,0.259),rayleigh);
+    sky += glow*vec3f(0.852,0.371,0.021)*slit*exp(-el*9.17);
+    sky += glow*vec3f(8.51,3.31,0.339)*slit*(0.014+1.91*smoothstep(0.32,0.64,rift))*exp(-sq((el-0.041)*122.0));
     var tau: f32 = 1.0;
     var clouds: vec3f = vec3f(0.0);
     var range: f32 = 1.68/(0.101+el);
@@ -91,15 +99,17 @@ fn draw(pixel: vec2f) -> vec4f {
         var d: f32 = 0.68*deck(q+sun*0.27)+0.32*deck(q+sun*0.74);
         var light: f32 = exp(-4.21*d-0.73*rho);
         var stepA: f32 = 1.0-exp(-rho*range*0.43);
-        var ambient: vec3f = mix(vec3f(0.136,0.173,0.24),vec3f(0.44,0.559,0.723),sat(0.38+0.77*(q.y-1.21)-0.42*rho));
+        var ambient: vec3f = mix(vec3f(0.123,0.191,0.263),vec3f(0.413,0.588,0.795),sat(0.38+0.77*(q.y-1.21)-0.42*rho));
         var gold: vec3f = glow*vec3f(1.0,0.549,0.216)*(0.019+0.32*phase)*light*(0.183+slit);
         var local: vec3f = ambient+gold+vec3f(0.081,0.122,0.197)*light;
         clouds += tau*stepA*local;
         tau *= 1.0-stepA;
         if (tau<0.01) { break; }
     }
-    var cloudMask: f32 = smoothstep(0.008,0.016+0.034*slit,el);
-    return vec4f(mix(sky,clouds+tau*sky,cloudMask),1.0);
+    var cloudMask: f32 = smoothstep(0.001,0.029+0.051*slit,el+0.039*(rift-0.5));
+    var rim: f32 = exp(-sq((el-0.056)*77.0))*slit;
+    var storm: vec3f = (clouds+tau*sky)*(0.563+0.478*fray+0.129*rift);
+    return vec4f(mix(sky,storm,cloudMask)+vec3f(4.11,1.97,0.24)*rim*glow*rift,1.0);
 }
 
 @fragment

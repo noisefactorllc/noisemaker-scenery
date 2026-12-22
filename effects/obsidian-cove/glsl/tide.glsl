@@ -31,29 +31,11 @@ float noise2(vec2 p) {
                mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
 }
 
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
 float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
 float wrapMod(float x, float m) { return x-m*floor(x/m); }
-float bell(float x) { return exp(-x*x); }
-float course() {
-    return 48.0*fract(travel)-3.2*sin(6.28318530718*fract(travel));
-}
+
 float noise2Z(vec2 p, float repY) {
     vec2 i = floor(p);
     vec2 f = fract(p);
@@ -67,60 +49,38 @@ float noise2Z(vec2 p, float repY) {
     );
 }
 
-float fbm3Z(vec2 p, float repY) {
-    float v = 0.0;
-    float a = 0.52;
-    vec2 q = p;
-    float r = repY;
-    for (int i = 0; i < 3; i++) {
-        v += a * noise2Z(q, r);
-        q = vec2(q.x * 2.0 + 7.13, q.y * 2.0);
-        r *= 2.0;
-        a *= 0.48;
-    }
-    return v;
-}
-
 // Sweeping black-sand beach centerline curving gently along the sea-cave arcade
 float coveCenterX(float pzLin) {
     float a = pzLin * (6.28318530718 / 24.0);
     return 0.72 * sin(a) - 0.24 * cos(2.0 * a + 0.4);
 }
 
-// Mirror-wet sloping volcanic black sand shore descending into Atlantic surf on the right
-float beachHeight(vec2 xz, float zScroll) {
-    float pzLin = xz.y + zScroll;
-    float cx = coveCenterX(pzLin);
-    float dx = xz.x - cx;
-    float slope = -0.062 * clamp(dx,-4.5,6.0) + 0.08 * smoothstep(-3.4, -1.2, -dx);
-    float undul = (noise2Z(vec2(xz.x * 0.75, pzLin * 0.5), 12.0) - 0.5) * 0.055;
-    return -0.22 + slope + undul;
-}
-
-// Rolling North Atlantic surf heightfield surging onto the volcanic beach
-float surfHeight(vec2 xz, float zScroll, float t) {
-    float pzLin = xz.y + zScroll;
-    float cx = coveCenterX(pzLin);
-    float dx = xz.x - cx;
-    float sAmp = 0.45 + 0.75 * sat(surf);
-    float shoreFade = smoothstep(-0.2, 2.2, dx);
-    float k1 = 6.28318530718 / 8.0;
-    float k2 = 6.28318530718 / 4.0;
-    float rollA = sin(dx * 1.45 - pzLin * k1 + t * 5.0);
-    float rollB = sin(dx * 2.45 - pzLin * k2 + t * 7.0 + 1.2);
-    float swash = sin(dx * 0.95 + pzLin * (6.28318530718 / 12.0) + t) * 0.055;
-    float crestA = sq(max(0.0, 0.55 + 0.45 * rollA));
-    float crestB = sq(max(0.0, 0.50 + 0.50 * rollB));
-    float chop = (noise2Z(vec2(xz.x * 2.2 + 0.25 * sin(t), pzLin * 2.0), 48.0) - 0.5) * 0.07;
-    return -0.34 + swash + shoreFade * sAmp * (0.165 * crestA + 0.09 * crestB + chop);
-}
-
-
-// Heights are periodic along the shore. The axes here are beach space.
+// Across the mouth of the arch the protected foreshore spreads into a fan.
+// Further along the walk the beach narrows and sea runs up to the pillars.
 vec4 draw(vec2 pixel) {
-    vec2 p = (pixel-vec2(0.5))/16.0-vec2(9.0,0.0);
+    vec2 xz = (pixel-vec2(0.5))/12.0-vec2(9.0,0.0);
     float t = 6.28318530718*fract(time);
-    return vec4(surfHeight(p,0.0,t),beachHeight(p,0.0),0.0,1.0);
+    float s = xz.y*0.130899694;
+    float dx = xz.x-coveCenterX(xz.y);
+    float apron = pow(max(0.0,0.5+0.5*cos(s-0.27)),9.0);
+    float shelf = 0.742+3.54*apron+0.39*sin(3.0*s+0.71)+0.26*sin(5.0*s-0.34);
+    float dist = dx-shelf;
+    float runnel = noise2Z(xz*vec2(0.41,0.375),18.0)-0.51;
+    float grit = noise2Z(xz*vec2(1.26,0.875),42.0)-0.51;
+    float sand = -0.31-0.046*clamp(dist,-8.0,7.0)+0.048*runnel+0.017*grit;
+    float shoal = smoothstep(-0.31,2.47,dist);
+    float shallow = sin(0.71*dx+2.0*s+t+0.41*sin(t+4.0*s));
+    float sea = -0.329+0.051*shallow+0.023*grit;
+    float wave = 1.09+xz.x*1.143+5.0*s+5.0*t-0.43*sin(2.0*s)+0.82*runnel+0.73*sin(0.72*dx+3.0*s+t);
+    float second = xz.x*1.94+2.0*s+7.0*t+1.27+0.46*sin(s*8.0);
+    float cap = 0.5+0.5*sin(wave+0.361*sin(wave));
+    float eddy = 0.5+0.5*sin(second);
+    float chop = noise2Z(vec2(xz.x*2.1+0.28*sin(t),xz.y*2.0),96.0)-0.5;
+    float groups = sin(0.74+xz.x*0.49-2.0*s+2.0*t+0.73*runnel);
+    float rail = (0.203+0.083*groups)*sq(sq(cap));
+    float roll = rail+0.083*sq(eddy)-0.071+0.089*chop;
+    sea += (0.42+0.79*sat(surf))*shoal*roll;
+    return vec4(sea,sand,0.0,1.0);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

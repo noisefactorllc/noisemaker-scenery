@@ -122,10 +122,10 @@
   "textures": {
     "_world": {
       "width": {
-        "scale": 0.794
+        "scale": 1.0
       },
       "height": {
-        "scale": 0.794
+        "scale": 1.0
       },
       "format": "rgba16f"
     },
@@ -154,13 +154,33 @@
       "format": "rgba32f"
     },
     "_tide": {
-      "width": 641,
-      "height": 384,
+      "width": 513,
+      "height": 576,
       "format": "rgba32f"
     },
     "_crest": {
-      "width": 640,
-      "height": 768,
+      "width": 512,
+      "height": 1152,
+      "format": "rgba32f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_peak": {
+      "width": 64,
+      "height": 72,
+      "format": "rgba32f"
+    },
+    "_ring": {
+      "width": 256,
+      "height": 37,
+      "format": "rgba32f"
+    },
+    "_gate": {
+      "width": 256,
+      "height": 128,
       "format": "rgba32f"
     }
   },
@@ -174,6 +194,26 @@
       }
     },
     {
+      "name": "ring",
+      "program": "ring",
+      "inputs": {
+        "fieldTex": "_field"
+      },
+      "outputs": {
+        "color": "_ring"
+      }
+    },
+    {
+      "name": "gate",
+      "program": "gate",
+      "inputs": {
+        "ringTex": "_ring"
+      },
+      "outputs": {
+        "color": "_gate"
+      }
+    },
+    {
       "name": "grain",
       "program": "grain",
       "inputs": {},
@@ -182,13 +222,24 @@
       }
     },
     {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
       "name": "cloud",
       "program": "cloud",
       "inputs": {
-        "grainTex": "_grain"
+        "vaporTex": "_vapor"
       },
       "outputs": {
         "color": "_cloud"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {
@@ -210,13 +261,25 @@
       }
     },
     {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "tideTex": "_tide"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "fieldTex": "_field",
         "grainTex": "_grain",
         "cloudTex": "_cloud",
-        "crestTex": "_crest"
+        "crestTex": "_crest",
+        "peakTex": "_peak",
+        "gateTex": "_gate"
       },
       "outputs": {
         "color": "_world"
