@@ -22,45 +22,29 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+// Accumulate periodic grains and exact slopes for the trowelled adobe.
+fn mineral(p: vec2f, rate: f32) -> vec3f {
+    var g: vec2f = fract(p)*rate;
+    var i: vec2f = floor(g);
+    var j: vec2f = i+vec2f(1.0);
+    j -= rate*floor(j/rate);
+    var f: vec2f = fract(g);
+    var u: vec2f = f*f*(vec2f(3.0)-2.0*f);
+    var slope: vec2f = 6.0*f*(vec2f(1.0)-f)*rate;
+    var a: f32 = hashCell(i);
+    var b: f32 = hashCell(vec2f(j.x,i.y));
+    var c: f32 = hashCell(vec2f(i.x,j.y));
+    var d: f32 = hashCell(j);
+    var x: f32 = mix(a,b,u.x);
+    var y: f32 = mix(c,d,u.x);
+    return vec3f(mix(x,y,u.y),slope.x*mix(b-a,d-c,u.y),slope.y*(y-x));
 }
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
-fn heightAt(p: vec2f, t: f32) -> f32 {
-
-    var cut: f32 = p.x-1.46*sin(p.y*0.25);
-    var climb: f32 = floor(max(0.0,p.y-1.4)*2.21)*0.124;
-    return 0.17+climb+0.67*smoothstep(1.78,1.93,abs(cut))+0.051*fbm(p*5.0);
-}
-
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
-    var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
-    var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    var uv: vec2f = floor(pixel)/512.0;
+    var f: vec3f = 0.499*mineral(uv,23.0)+0.263*mineral(uv+vec2f(0.37),47.0);
+    f += 0.137*mineral(uv+vec2f(0.51),97.0)+0.071*mineral(uv+vec2f(0.73),197.0);
+    f += 0.03*mineral(uv+vec2f(0.62),389.0);
+    return vec4f(f.x,f.yz*0.0169,hashCell(pixel));
 }
 
 @fragment
