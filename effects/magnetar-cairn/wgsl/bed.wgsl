@@ -19,6 +19,8 @@ struct Uniforms {
     focus: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var fieldSampler: sampler;
+@group(0) @binding(2) var mistTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -39,7 +41,7 @@ fn fbm(q: vec2f) -> f32 {
     var p: vec2f = q;
     var a: f32 = 0.51;
     var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
+    for (var i: i32 = 0; i < 4; i++) {
         v += a*noise2(p);
         p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
         a *= 0.5;
@@ -53,42 +55,112 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn clockPhase() -> f32 { return 6.28318530718*fract(uniforms.time); }
+fn camera() -> vec3f {
+    var t: f32 = clockPhase();
+    var x: f32 = 2.18*(uniforms.travel-0.5)+0.366*sin(2.0*t);
+    var y: f32 = 1.614+0.761*(uniforms.altitude-0.5)+0.053*sin(t*3.0);
+    var z: f32 = 2.99*(uniforms.approach-0.5);
+    return vec3f(x,y,z);
+}
 
+fn viewRay(uv: vec2f) -> vec3f {
+    var t: f32 = clockPhase();
+    var up: f32 = 1.0-smoothstep(0.62,1.55,uniforms.resolution.x/uniforms.resolution.y);
+    var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.188);
+    p = turn(p,0.032*sin(2.0*t+0.451));
+    var yz: vec2f = turn(vec2f(p.y,0.967-0.437*up-0.061*(uniforms.approach-0.5)),-0.003+0.064*(uniforms.altitude-0.5)+0.024*cos(t+0.17));
+    var xz: vec2f = turn(vec2f(p.x,yz.y),0.127*(uniforms.travel-0.5)+0.079*up+0.056*sin(t));
+    return normalize(vec3f(xz.x,yz.x,xz.y));
+}
+fn ridge(d: f32, w: f32) -> f32 { return exp(-sq(d/w)); }
 
+fn eclipseAxis(t: f32) -> vec3f {
+    return normalize(vec3f(0.342+0.026*cos(t),0.332+0.019*sin(t),1.0));
+}
+
+fn clouds(p: vec2f) -> vec4f {
+    var uv: vec2f = fract(p)*512.0-vec2f(0.5);
+    if (min(uv.x,uv.y)>=0.0 && max(uv.x,uv.y)<511.0) { return textureSampleLevel(mistTex,fieldSampler,fract(p),0.0); }
+    var a: vec2i = (vec2i(floor(uv))+vec2i(512))%vec2i(512);
+    var b: vec2i = (a+vec2i(1))%vec2i(512);
+    var x: vec4f = textureLoad(mistTex,a,0);
+    var y: vec4f = textureLoad(mistTex,vec2i(b.x,a.y),0);
+    var z: vec4f = textureLoad(mistTex,vec2i(a.x,b.y),0);
+    var w: vec4f = textureLoad(mistTex,b,0);
+    var f: vec2f = fract(uv);
+    return mix(mix(x,y,f.x),mix(z,w,f.x),f.y);
+}
+
+fn distanceAt(z: f32) -> f32 { return 0.191+z*(0.0131+0.000241*z); }
 // A meander whose wavelength increases down-valley.
 fn bend(z: f32) -> f32 {
-    var arm: f32 = 1.5-0.68*exp(-sq((z-3.67)*1.35))+0.31*sin(3.05*z);
-    var curve: f32 = 2.08*cos(0.824*z+1.842)+0.949*cos(0.375*z-0.412);
-    return mix(arm,curve,smoothstep(4.39,8.86,z));
+    var arm: f32 = 1.417-0.411*exp(-sq((z-4.79)*1.161))+0.233*sin(2.49*z+0.78);
+    var curve: f32 = 1.579*cos(0.951*z+0.511)+0.973*cos(0.417*z+0.417);
+    return mix(arm,curve,smoothstep(4.879,7.271,z));
 }
 
 fn channel(p: vec2f) -> vec2f {
-    var width: f32 = 0.816+0.16*cos(1.427*p.y)+0.12*sin(p.y*0.43)+0.008*p.y;
+    var width: f32 = 1.011+0.131*cos(1.427*p.y)+0.12*sin(p.y*0.43)+0.022*p.y;
     return vec2f(p.x-bend(p.y),width);
 }
-// Perspective-spaced terrain. The stream and dry banks share one surface,
-// including the travelling magnetic pressure wave down the center.
+
+// Magnetic poles bind the wet basalt pools to their spike clusters.
+fn poleSite(k: i32) -> vec2f {
+    if (k == 1) { return vec2f(4.73,7.17); }
+    if (k == 2) { return vec2f(-6.935,10.754); }
+    if (k == 3) { return vec2f(5.5,15.693); }
+    if (k == 4) { return vec2f(-6.37,6.17); }
+    if (k == 5) { return vec2f(2.613,11.12); }
+    return vec2f(-1.477,5.793);
+}
+
+fn basin(x: vec2f) -> f32 {
+    var depth: f32 = 4.0;
+    for (var i: i32 = 0; i<6; i++) {
+        var q: vec2f = (x-poleSite(i))*vec2f(1.21,1.771);
+        depth = min(depth,dot(q,q));
+    }
+    return depth;
+}
+// Each polar column is a radial cross section of the moving river
+// and its volcanic banks. The section is finer near the viewer.
 fn draw(pixel: vec2f) -> vec4f {
-    var z: f32 = 2.5*exp(0.00561*pixel.y)-4.0;
-    var x: f32 = (pixel.x-384.0)*(0.016+0.0041*z);
-    var p: vec2f = vec2f(x,z);
-    var t: f32 = 6.28318530718*fract(uniforms.time);
+    var theta: f32 = (pixel.x/1536.0-0.5)*2.431;
+    var r: f32 = distanceAt(pixel.y);
+    var eye: vec3f = camera();
+    var p: vec2f = eye.xz+r*vec2f(sin(theta),cos(theta));
     var c: vec2f = channel(p);
-    var foot: f32 = fbm(p*0.514);
-    var chips: f32 = noise2(p*8.375);
-    var grit: f32 = noise2(p*23.24);
-    var ridge: f32 = abs(c.x)-c.y+(chips-0.44)*0.073+(foot-0.5)*0.471;
-    var k: f32 = smoothstep(-0.018,0.231,ridge);
-    var hummock: f32 = 0.067+0.076*sin(x*1.09+0.91*z)+0.56*(foot-0.39);
-    var debris: f32 = 0.042*chips+0.053*sq(grit)+0.063*noise2(p*4.14);
-    var gravel: f32 = max(0.037,hummock*smoothstep(0.0,1.69,ridge))+debris;
-    gravel += 0.19*sq(noise2(p*2.01))*smoothstep(0.14,0.69,ridge);
-    var wave: f32 = sin(1.99*z+0.94*c.x-2.0*t);
-    var wavelet: f32 = sin(5.83*z-3.3*c.x+3.0*t);
-    var surface: f32 = 0.15+(0.033+0.094*uniforms.flux)*sq(0.5+0.5*wave)+0.022*wavelet;
-    surface += 0.048*sq(c.x/max(0.55,c.y))*exp(-sq(ridge*2.8));
-    var level: f32 = mix(surface,gravel,k);
-    return vec4f(level,ridge,c.x,foot);
+    var t: f32 = clockPhase();
+    var shape: vec4f = clouds(p*0.0531);
+    var chips: vec4f = clouds(p*0.131+0.017*shape.xy);
+    var slag: vec4f = clouds(p*0.473+0.031*chips.zw);
+    var ridge: f32 = abs(c.x)-c.y+(shape.z-0.51)*0.321+(chips.w-0.48)*0.043;
+    var cap: f32 = smoothstep(-0.061,0.143,ridge);
+    var swell: f32 = 0.041*sin(1.793*p.y+1.141*c.x-t*2.0);
+    var pressure: f32 = sin(1.711*c.x+1.331*p.y+0.721*shape.w-3.0*t);
+    var meniscus: f32 = 0.047*exp(-abs(ridge)*10.7);
+    var surface: f32 = 0.177+(0.251+uniforms.flux)*(swell+0.027*pressure)+meniscus;
+    var scree: f32 = abs(2.0*chips.x-1.0)*0.039+sq(slag.z)*0.053;
+    var shards: f32 = 0.343*sq(1.0-abs(2.0*shape.z-1.0))*sq(chips.y);
+    var crag: f32 = (0.037+0.079*shape.x+0.073*shape.w+shards)*smoothstep(0.0,1.371,ridge);
+    var height: f32 = 0.181+cap*(scree+crag+0.053*chips.z);
+    height += 0.037*bell((ridge-0.243)*4.1)*chips.w;
+    var swellBank: f32 = smoothstep(2.1,14.0,r)*smoothstep(2.21,11.71,ridge);
+    height += swellBank*(0.107+0.817*sq(shape.y));
+    var ravine: vec4f = clouds(p*0.0179+0.019*shape.xy);
+    var veins: f32 = 1.0-abs(ravine.z*2.0-0.931);
+    var flank: f32 = smoothstep(3.1,19.0,ridge)*smoothstep(7.71,27.17,p.y);
+    var massif: f32 = sq(veins)*(0.791+1.671*ravine.x)+0.311*shape.z;
+    var rocks: f32 = smoothstep(0.481,0.791,chips.z+0.19*chips.w)*smoothstep(0.071,0.39,ridge);
+    height += rocks*(0.037+0.171*sq(slag.x));
+    height += flank*massif;
+    var pool: f32 = basin(p);
+    var ferro: f32 = 0.451+0.033*bell(pool*2.91)+0.019*chips.x;
+    height = mix(height,ferro,1.0-smoothstep(0.451,1.17,pool));
+    var level: f32 = mix(surface,height,cap);
+    return vec4f((level-eye.y)/r,ridge,pool,level);
 }
 
 @fragment

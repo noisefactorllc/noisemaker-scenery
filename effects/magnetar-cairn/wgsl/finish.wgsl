@@ -40,7 +40,7 @@ fn fbm(q: vec2f) -> f32 {
     var p: vec2f = q;
     var a: f32 = 0.51;
     var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
+    for (var i: i32 = 0; i < 4; i++) {
         v += a*noise2(p);
         p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
         a *= 0.5;
@@ -54,23 +54,12 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
-fn expose(c: vec3f) -> vec3f {
-    var light: vec3f = max(c,vec3f(0.0));
-    var peak: f32 = max(light.r,max(light.g,light.b));
-    var y: f32 = dot(light,vec3f(0.24,0.68,0.08));
-    var hot: f32 = smoothstep(1.2,6.0,y);
-    var x: vec3f = mix(light,vec3f(y),0.26*hot);
-    var film: vec3f = x*(x+vec3f(0.046))/(x*(x+vec3f(0.25))+vec3f(0.32));
-    var colorGain: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
-    return sqrt(mix(film,colorGain,0.22-0.17*hot));
-}
-
+fn bell(x: f32) -> f32 { return exp(-x*x); }
 fn clockPhase() -> f32 { return 6.28318530718*fract(uniforms.time); }
-
 fn camera() -> vec3f {
     var t: f32 = clockPhase();
     var x: f32 = 2.18*(uniforms.travel-0.5)+0.366*sin(2.0*t);
-    var y: f32 = 1.465+1.76*(uniforms.altitude-0.5)+0.072*sin(t*3.0);
+    var y: f32 = 1.614+0.761*(uniforms.altitude-0.5)+0.053*sin(t*3.0);
     var z: f32 = 2.99*(uniforms.approach-0.5);
     return vec3f(x,y,z);
 }
@@ -83,6 +72,22 @@ fn viewRay(uv: vec2f) -> vec3f {
     var yz: vec2f = turn(vec2f(p.y,0.967-0.437*up-0.061*(uniforms.approach-0.5)),-0.003+0.064*(uniforms.altitude-0.5)+0.024*cos(t+0.17));
     var xz: vec2f = turn(vec2f(p.x,yz.y),0.127*(uniforms.travel-0.5)+0.079*up+0.056*sin(t));
     return normalize(vec3f(xz.x,yz.x,xz.y));
+}
+fn ridge(d: f32, w: f32) -> f32 { return exp(-sq(d/w)); }
+
+fn eclipseAxis(t: f32) -> vec3f {
+    return normalize(vec3f(0.342+0.026*cos(t),0.332+0.019*sin(t),1.0));
+}
+
+fn expose(c: vec3f) -> vec3f {
+    var light: vec3f = max(c,vec3f(0.0));
+    var peak: f32 = max(light.r,max(light.g,light.b));
+    var y: f32 = dot(light,vec3f(0.24,0.68,0.08));
+    var hot: f32 = smoothstep(1.2,6.0,y);
+    var x: vec3f = mix(light,vec3f(y),0.26*hot);
+    var film: vec3f = x*(x+vec3f(0.046))/(x*(x+vec3f(0.25))+vec3f(0.32));
+    var colorGain: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
+    return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
 // World-aligned sheets, each with its own wind phase and focus distance.
@@ -98,13 +103,14 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var cell: vec2f = floor(flow);
         var id: f32 = hashCell(cell);
         var shift: vec2f = vec2f(id,hashCell(cell+vec2f(3.0,27.0)));
-        var delta: vec2f = fract(flow)-vec2f(0.5)-(shift-vec2f(0.5))*0.65;
+        var delta: vec2f = fract(flow)-vec2f(0.5)-(shift-vec2f(0.5))*0.559;
         delta += vec2f(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
         var blur: f32 = 0.0024*abs(dist-6.0*uniforms.focus-1.2);
         var rad: f32 = (0.0027+0.004*id+blur+dist*0.00074)/span;
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
-        var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
+        var edge: vec2f = abs(fract(flow)-vec2f(0.5));
+        var fade: f32 = (1.0-smoothstep(0.37,0.499,max(edge.x,edge.y)))* smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
         light += vec3f(0.539,0.184,0.141)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*uniforms.dustfall*0.46;

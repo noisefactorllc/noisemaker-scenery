@@ -178,8 +178,8 @@
   },
   "textures": {
     "_bed": {
-      "width": 768,
-      "height": 640,
+      "width": 1536,
+      "height": 512,
       "format": "rgba32f"
     },
     "_debris": {
@@ -200,17 +200,62 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_mist": {
+      "width": 512,
+      "height": 512,
+      "format": "rgba16f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_nebula": {
+      "width": 1024,
+      "height": 384,
+      "format": "rgba16f"
+    },
+    "_range": {
+      "width": 1536,
+      "height": 192,
+      "format": "rgba16f"
+    },
+    "_snow": {
+      "width": 1536,
+      "height": 12,
+      "format": "rgba16f"
+    },
+    "_crest": {
+      "width": 1536,
+      "height": 32,
+      "format": "rgba32f"
+    },
+    "_span": {
+      "width": 1536,
+      "height": 1,
+      "format": "rgba32f"
+    },
+    "_depth": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
+    },
+    "_solids": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
     }
   },
   "passes": [
-    {
-      "name": "bed",
-      "program": "bed",
-      "inputs": {},
-      "outputs": {
-        "color": "_bed"
-      }
-    },
     {
       "name": "debris",
       "program": "debris",
@@ -230,15 +275,133 @@
       }
     },
     {
+      "name": "mist",
+      "program": "mist",
+      "inputs": {},
+      "outputs": {
+        "color": "_mist"
+      }
+    },
+    {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "nebula",
+      "program": "nebula",
+      "inputs": {
+        "mistTex": "_mist",
+        "vaporTex": "_vapor"
+      },
+      "outputs": {
+        "color": "_nebula"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "range",
+      "program": "range",
+      "inputs": {
+        "mistTex": "_mist"
+      },
+      "outputs": {
+        "color": "_range"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "snow",
+      "program": "snow",
+      "inputs": {
+        "rangeTex": "_range"
+      },
+      "outputs": {
+        "color": "_snow"
+      }
+    },
+    {
+      "name": "bed",
+      "program": "bed",
+      "inputs": {
+        "mistTex": "_mist"
+      },
+      "outputs": {
+        "color": "_bed"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "crest",
+      "program": "crest",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_crest"
+      }
+    },
+    {
+      "name": "span",
+      "program": "span",
+      "inputs": {
+        "crestTex": "_crest"
+      },
+      "outputs": {
+        "color": "_span"
+      }
+    },
+    {
+      "name": "depth",
+      "program": "depth",
+      "inputs": {
+        "bedTex": "_bed",
+        "crestTex": "_crest",
+        "spanTex": "_span"
+      },
+      "outputs": {
+        "color": "_depth"
+      }
+    },
+    {
+      "name": "solids",
+      "program": "solids",
+      "inputs": {
+        "depthTex": "_depth",
+        "debrisTex": "_debris",
+        "fieldTex": "_field"
+      },
+      "outputs": {
+        "color": "_solids"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "bedTex": "_bed",
         "debrisTex": "_debris",
-        "fieldTex": "_field"
+        "solidsTex": "_solids",
+        "nebulaTex": "_nebula",
+        "mistTex": "_mist",
+        "rangeTex": "_range",
+        "snowTex": "_snow",
+        "depthTex": "_depth"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {
