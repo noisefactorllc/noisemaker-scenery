@@ -23,32 +23,24 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
 fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
+fn camera() -> vec3f {
+    return vec3f(-0.437+0.73*(uniforms.travel-0.5),1.219+0.581*(uniforms.altitude-0.5),-1.39+2.31*(uniforms.approach-0.5));
+}
 
+fn viewRay(uv: vec2f) -> vec3f {
+    var t: f32 = 6.28318530718*fract(uniforms.time);
+    var tall: f32 = 1.0-smoothstep(0.641,1.47,uniforms.resolution.x/uniforms.resolution.y);
+    var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.327);
+    film = turn(film,0.013*sin(t));
+    var yz: vec2f = turn(vec2f(film.y,0.973-0.127*tall),-0.149+0.061*(uniforms.altitude-0.5)+0.013*sin(t));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.079*(uniforms.travel-0.5)-0.071+0.27*tall);
+    return normalize(vec3f(xz.x,yz.x,xz.y));
+}
 fn expose(c: vec3f) -> vec3f {
     var light: vec3f = max(c,vec3f(0.0));
     var peak: f32 = max(light.r,max(light.g,light.b));
@@ -60,19 +52,6 @@ fn expose(c: vec3f) -> vec3f {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
-
-fn camera() -> vec3f {
-    return vec3f(-0.39+1.51*(uniforms.travel-0.5),0.91+0.37*(uniforms.altitude-0.5),-1.36+3.8*(uniforms.approach-0.5));
-}
-
-fn viewRay(uv: vec2f) -> vec3f {
-    var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
-    var yz: vec2f = turn(vec2f(film.y,0.924),-(0.104));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.094*(uniforms.travel-0.5)-0.052);
-    return normalize(vec3f(xz.x,yz.x,xz.y));
-}
-
-
 // World-aligned sheets, each with its own wind phase and focus distance.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     var light: vec3f = vec3f(0.0);
@@ -82,7 +61,7 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         if (dist <= 0.25 || dist >= depth) { continue; }
         var p: vec2f = eye.xy+ray.xy*dist;
         var span: f32 = 0.56+0.04*z;
-        var flow: vec2f = (p-(vec2f(0.072*sin(t+z),-span*fract(uniforms.time)*9.0)))/span+vec2f(z*17.0);
+        var flow: vec2f = (p-(vec2f(0.072*sin(t+z),-span*fract(uniforms.time)*18.0)))/span+vec2f(z*17.0);
         var cell: vec2f = floor(flow);
         cell.y = fract(cell.y/9.0)*9.0;
         cell.y = floor(cell.y+0.5);
@@ -90,14 +69,17 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var shift: vec2f = vec2f(id,hashCell(cell+vec2f(3.0,27.0)));
         var delta: vec2f = fract(flow)-vec2f(0.5)-(shift-vec2f(0.5))*0.65;
         delta += vec2f(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
-        var blur: f32 = 0.00067*abs(dist-6.0*uniforms.focus-1.2);
-        var rad: f32 = (0.00072+0.0009*id+blur+dist*0.00074)/span;
+        var blur: f32 = 0.00043*abs(dist-6.0*uniforms.focus-1.2);
+        var rad: f32 = (0.00046+0.00073*id+blur+dist*0.00047)/span;
         delta.x += 0.12*delta.y;
         delta.y *= 0.084;
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
-        var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3f(0.12,0.35,0.49)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        var local: vec2f = fract(flow);
+        var boxDist: vec2f = min(local,vec2f(1.0)-local);
+        var windowFade: f32 = smoothstep(0.0,0.079,min(boxDist.x,boxDist.y));
+        var fade: f32 = windowFade*smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
+        light += vec3f(0.144,0.319,0.381)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*uniforms.motes;
 }

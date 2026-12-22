@@ -51,9 +51,8 @@ vec2 turn(vec2 p, float a) {
 
 // Store the local frame and the surface key once per solid.
 vec4 draw(vec2 pixel) {
-    float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/22.0);
-    float j = floor(pixel.y)-g*22.0;
+    float g = floor(pixel.y/24.0);
+    float j = floor(pixel.y)-g*24.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
@@ -70,7 +69,7 @@ vec4 draw(vec2 pixel) {
     float y = 4.21;
     float z = 0.0;
     vec3 direction = vec3(0.0,1.0,0.0);
-    vec3 extent = vec3(4.01,0.14,1.73);
+    vec3 extent = vec3(4.01,0.139,1.77);
     float yaw = -0.844;
     key = 0.1;
     if (j == 1.0) {
@@ -83,13 +82,14 @@ vec4 draw(vec2 pixel) {
         z = -1.58;
         direction = vec3(0.571,0.89,0.642);
         if (fract(localX*0.5) > 0.49) { direction.y = -0.89; }
-        extent = vec3(0.074,0.92,0.099);
+        extent = vec3(0.123,0.946,0.143);
+        key = 15.0;
     } else if (j == 10.0) {
         x -= 3.83;
-        if (g == 2.0) { x -= 1.84; }
+        if (g == 2.0) { x -= 2.731; }
         if (g == 3.0) { x += 4.96; }
         y = 1.93;
-        extent = vec3(0.55,2.42,1.34);
+        extent = vec3(0.46,2.42,1.21);
         key = 2.0+seed;
     } else if (j == 11.0) {
         y = 7.26;
@@ -99,7 +99,7 @@ vec4 draw(vec2 pixel) {
     } else if (j == 12.0) {
         y = 4.02;
         z = -1.47;
-        extent = vec3(1.54,0.078,0.077);
+        extent = vec3(1.32,0.042,0.058);
         key = 6.0;
     } else if (j == 13.0) {
         y = 8.35;
@@ -143,13 +143,25 @@ vec4 draw(vec2 pixel) {
         extent = vec3(0.034,0.79,0.041);
     }
 
+    if (j==22.0) {
+        x += 0.17;
+        y = 6.29;
+        z = -1.61;
+        extent = vec3(4.01,0.031,0.031);
+    }
+    if (j==23.0) {
+        x += 0.13;
+        y = 5.87;
+        z = -1.61;
+        extent = vec3(4.01,0.027,0.031);
+    }
     vec3 center = vec3(0.6645*x-0.7473*z,y,15.1+0.7473*x+0.6645*z);
     if (g >= 11.0) {
         // Platform handrail, crimson obstruction beacons and cable run.
         float d = 3.61+(g-11.0)*6.7;
-        float rail = -1.73;
-        if (g > 16.0) { d -= 40.2; rail = 4.6; }
-        if (g >= 25.0) { d = -3.09; rail = -1.73+6.33*(g-25.0); }
+        float rail = -2.24;
+        if (g > 16.0) { d -= 40.2; rail = 8.51; }
+        if (g >= 25.0) { d = -3.09; rail = -2.24+10.75*(g-25.0); }
         yaw = 0.0;
         key = 0.1;
         direction = vec3(0.0,1.0,0.0);
@@ -184,37 +196,78 @@ vec4 draw(vec2 pixel) {
             }
             if (j >= 19.0) {
                 center = vec3(rail,0.19+0.063*(j-19.0),d);
-                center.x += 0.14*sign(-rail);
+                center.x += 0.14*(2.0*step(0.0,-rail)-1.0);
                 extent = vec3(0.032,0.027,3.353);
             }
         }
     }
-    if (g == 23.0) {
-        // Near abutment, web plates, conduits and inspection light.
-        float lane = j-5.5;
-        center = vec3(-2.78+0.087*lane,3.17,5.83);
-        extent = vec3(0.036,3.75,0.071);
-        key = 2.5;
-        if (j == 12.0) {
-            center = vec3(-2.78,3.21,6.37);
-            extent = vec3(0.61,3.79,0.46);
-        } else if (j == 13.0) {
-            center = vec3(-2.78,0.081,6.31);
-            extent = vec3(0.757,0.63,0.827);
-        } else if (j == 14.0 || j == 15.0) {
-            center = vec3(-2.78+1.11*(j-14.5),3.21,5.76);
-            extent = vec3(0.071,3.79,0.19);
-        } else if (j == 16.0) {
-            center = vec3(-2.215,1.86,5.49);
-            extent = vec3(0.076,0.149,0.072);
-            key = 11.0;
-        } else if (j > 16.0) {
-            center = vec3(-2.215,1.86+0.066*(j-19.0),5.49);
-            extent = vec3(0.092,0.009,0.085);
-            if (j == 17.0 || j == 21.0) { extent = vec3(0.13,0.041,0.127); }
+    if (g==11.0 || g==25.0) {
+        // Low harness and grated drain in front of the inspection pier.
+        center = vec3(-2.541,0.11+0.084*j,3.31);
+        extent = vec3(0.042,0.033,3.34);
+        key = 0.21;
+        if (j>=4.0) {
+            center = vec3(-2.541,0.237,0.14+0.371*(j-4.0));
+            extent = vec3(0.043,0.183,0.023);
+            key = 0.31;
+        }
+        if (g==25.0) {
+            center = vec3(-2.121+0.0351*j,0.053,1.74);
+            extent = vec3(0.011,0.014,0.216);
+            if (j<2.0) {
+                center = vec3(-1.681,0.054,1.741+0.211*(2.0*j-1.0));
+                extent = vec3(0.389,0.017,0.019);
+            }
+            key = 0.21;
         }
     }
-
+    if (g == 23.0) {
+        // Web, stiffening ribs, stone plinth and caged amber lamp.
+        yaw = 0.0;
+        direction = vec3(0.0,1.0,0.0);
+        vec3 anchor = vec3(-3.603,0.0,4.963);
+        center = anchor+vec3(0.0,2.71,0.0);
+        extent = vec3(0.573,3.19,0.486);
+        key = 18.0;
+        if (j>0.0) { key = 2.5; }
+        if (j==1.0) {
+            center = anchor+vec3(0.0,0.221,0.0);
+            extent = vec3(0.811,0.381,0.693);
+            key = 12.0;
+        } else if (j>=2.0 && j<=5.0) {
+            center = anchor+vec3(0.557*(4.0*fract(j*0.5)-1.0),2.71,-0.447+0.873*floor((j-2.0)*0.5));
+            extent = vec3(0.083,2.31,0.097);
+        } else if (j==6.0) {
+            center = anchor+vec3(0.0,0.63,0.0);
+            extent = vec3(0.741,0.059,0.681);
+        } else if (j==7.0 || j==8.0) {
+            center = anchor+vec3(0.727,1.131,-0.27+0.54*(j-7.0));
+            direction = vec3(-0.39,1.0,0.0);
+            extent = vec3(0.09,0.497,0.163);
+        } else if (j==9.0) {
+            center = anchor+vec3(0.0,1.06,-0.444);
+            extent = vec3(0.63,0.121,0.049);
+        } else if (j>=10.0) {
+            vec3 lamp = vec3(-3.361,2.51,4.266);
+            center = lamp;
+            extent = vec3(0.091,0.153,0.083);
+            key = 11.0;
+            if (j>10.0 && j<=15.0) {
+                center.y += 0.083*(j-13.0);
+                extent = vec3(0.117,0.009,0.11);
+                if (j==11.0 || j==15.0) { extent = vec3(0.137,0.036,0.124); }
+                key = 13.0;
+            } else if (j>=16.0 && j<=19.0) {
+                center += vec3((j-17.5)*0.073,0.0,-0.101);
+                extent = vec3(0.006,0.166,0.008);
+                key = 13.0;
+            } else if (j>=20.0) {
+                center += vec3(0.113,0.0,(j-21.5)*0.071);
+                extent = vec3(0.006,0.171,0.007);
+                key = 13.0;
+            }
+        }
+    }
     if (g == 24.0) {
         float ox = 61.7;
         float oz = -1.98;
@@ -249,13 +302,139 @@ vec4 draw(vec2 pixel) {
         center = vec3(-3.79-0.43*j,-0.16+0.31*sin(j*2.77),8.0);
         extent = vec3(0.19,0.18,15.0);
         if (j >= 7.0 && j < 16.0) {
-            center = vec3(-3.56,-0.37+0.22*(j-7.0),8.0);
+            center = vec3(-3.32,-0.67+0.121*(j-7.0),8.0);
             extent = vec3(0.113,0.11,15.0);
         }
         if (j >= 16.0) {
-            center = vec3(-3.56,0.57,(j-16.0)*4.4);
-            extent = vec3(0.165,1.57,0.096);
+            center = vec3(-3.32,0.021,(j-16.0)*4.4);
+            extent = vec3(0.161,0.539,0.096);
             key = 2.16;
+        }
+    }
+    if (g == 28.0) {
+        // Cast shoes beneath rail piers and a braced cap above each shoe.
+        float id = 1.0+floor(j*0.5);
+        float foot = (id-2.0)*8.0-3.83;
+        if (id == 2.0) { foot -= 2.731; }
+        if (id == 3.0) { foot += 4.96; }
+        yaw = -0.844;
+        direction = vec3(0.0,1.0,0.0);
+        key = 12.0;
+        center = vec3(0.6645*foot,0.163,15.1+0.7473*foot);
+        extent = vec3(0.82,0.287,1.611);
+        if (fract(j*0.5)>0.25) {
+            center.y = 3.767;
+            extent = vec3(1.091,0.311,1.587);
+        }
+    }
+    if (g == 29.0) {
+        // Distribution gantry and insulators.
+        float id = floor(j*0.5);
+        float bayX = (id-2.0)*8.0-3.8;
+        float oz = -1.479;
+        yaw = -0.844;
+        key = 0.1;
+        direction = vec3(0.0,1.0,0.0);
+        center = vec3(0.6645*bayX-0.7473*oz,10.149,15.1+0.7473*bayX+0.6645*oz);
+        extent = vec3(0.686,0.054,0.073);
+        if (fract(j*0.5)>0.25) {
+            center += vec3(0.304,0.151,0.342);
+            extent = vec3(0.093,0.198,0.087);
+            key = 13.0;
+        }
+    }
+    if (g == 30.0) {
+        // Illuminated side of the power station.
+        yaw = 0.0;
+        direction = vec3(0.0,1.0,0.0);
+        center = vec3(23.91,4.96,22.0);
+        extent = vec3(1.37,5.91,12.1);
+        key = 14.0;
+        if (j>=1.0 && j<13.0) {
+            float stack = 5.06+0.37*a+0.917*step(0.79,b);
+            center = vec3(21.84,stack,12.891+1.901*(j-1.0));
+            extent = vec3(0.201,stack,0.211);
+            key = 16.0;
+        }
+        if (j>=13.0) {
+            center = vec3(21.97,1.51+0.701*(j-13.0),22.0);
+            extent = vec3(0.107,0.096,12.1);
+            key = 12.0;
+        }
+    }
+    if (g == 31.0) {
+        // Railing stanchions over the plate flanges.
+        float railX = (j-5.0)*3.89;
+        yaw = -0.844;
+        center = vec3(0.6645*railX+1.17,5.991,13.99+0.7473*railX);
+        key = 0.14;
+        direction = vec3(0.0,1.0,0.0);
+        extent = vec3(0.037,0.351,0.053);
+    }
+    if (g==32.0) {
+        float rung = floor(j*0.5);
+        float lx = (rung-2.0)*8.0;
+        float oz = 0.96;
+        float hgt = 9.94;
+        if (fract(j*0.5)>0.1) { hgt = 10.83; oz = -1.981; }
+        center = vec3(0.6645*lx-0.7473*oz,hgt,15.1+0.7473*lx+0.6645*oz);
+        direction = vec3(0.0,1.0,0.0);
+        yaw = -0.844;
+        extent = vec3(4.021,0.016,0.016);
+        key = 0.19;
+    }
+    if (g==33.0) {
+        // Angle plates, struts, voltage box and heavy cable returns.
+        key = 15.0;
+        center = vec3(-4.98,2.417,4.76);
+        extent = vec3(0.094,2.16,0.117);
+        direction = vec3(0.367,1.0,0.0);
+        yaw = 0.0;
+        if (j==1.0) { direction.x = -0.367; }
+        if (j>=2.0 && j<6.0) {
+            direction = vec3(0.0,1.0,0.0);
+            center = vec3(-5.171,0.671+1.111*(j-2.0),4.591);
+            extent = vec3(0.667,0.081,0.103);
+            key = 0.23;
+        }
+        if (j>=6.0 && j<12.0) {
+            direction = vec3(0.0,1.0,0.0);
+            center = vec3(-2.573,1.011,5.23);
+            key = 12.0;
+            extent = vec3(0.189,0.269,0.194);
+            if (j>6.0) {
+                center += vec3(0.0,0.071*(j-9.0),-0.206);
+                extent = vec3(0.14,0.013,0.023);
+                key = 0.26;
+            }
+        }
+        if (j>=12.0) {
+            float slot = floor((j-12.0)*0.25);
+            float a0 = 1.571*fract(j*0.25);
+            float rad = 0.491+slot*0.071;
+            center = vec3(-2.11-rad*cos(a0),0.71-rad*sin(a0),5.13+slot*0.084);
+            direction = vec3(sin(a0),-cos(a0),0.0);
+            extent = vec3(0.034,0.139,0.034);
+            key = 0.18;
+        }
+    }
+    if (g==34.0 || g==35.0) {
+        // A second-level pipe overpass at the industrial skyline.
+        yaw = -0.147;
+        direction = vec3(0.0,1.0,0.0);
+        center = vec3((j-8.271)*2.019,5.1,51.04+0.299*j);
+        extent = vec3(0.071,0.933,0.194);
+        key = 0.12;
+        if (g==34.0) {
+            direction = normalize(vec3(0.97,1.0-4.0*fract(0.5*j),0.143));
+            extent = vec3(0.056,1.411,0.093);
+            center.x += 0.977;
+            key = 15.0;
+        }
+        if (g==35.0 && j<5.0) {
+            center = vec3(6.11,4.173+0.47*j,54.291);
+            extent = vec3(24.19,0.063,0.431);
+            if (j==1.0 || j==2.0 || j==3.0) { extent.y = 0.031; }
         }
     }
     vec3 axis = normalize(direction);

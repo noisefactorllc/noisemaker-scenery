@@ -119,12 +119,12 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 616,
+      "height": 864,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 28,
+      "height": 864,
       "format": "rgba32f"
     },
     "_solar": {
@@ -143,6 +143,34 @@
       },
       "height": {
         "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_bins": {
+      "width": 864,
+      "height": 160,
+      "format": "rgba32f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_cloud": {
+      "width": {
+        "scale": 0.45
+      },
+      "height": {
+        "scale": 0.45
+      },
+      "format": "rgba16f"
+    },
+    "_mirrors": {
+      "width": {
+        "scale": 0.837
+      },
+      "height": {
+        "scale": 0.837
       },
       "format": "rgba16f"
     }
@@ -167,14 +195,33 @@
       }
     },
     {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
       "name": "solar",
       "program": "solar",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds"
+        "boundsTex": "_bounds",
+        "binsTex": "_bins"
       },
       "outputs": {
         "color": "_solar"
+      }
+    },
+    {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
       }
     },
     {
@@ -186,13 +233,43 @@
       }
     },
     {
+      "name": "cloud",
+      "program": "cloud",
+      "inputs": {
+        "vaporTex": "_vapor",
+        "solarTex": "_solar"
+      },
+      "outputs": {
+        "color": "_cloud"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "mirrors",
+      "program": "mirrors",
+      "inputs": {
+        "poseTex": "_pose",
+        "boundsTex": "_bounds",
+        "solarTex": "_solar",
+        "binsTex": "_bins"
+      },
+      "outputs": {
+        "color": "_mirrors"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "binsTex": "_bins",
+        "cloudTex": "_cloud",
+        "mirrorTex": "_mirrors"
       },
       "outputs": {
         "color": "_world"
