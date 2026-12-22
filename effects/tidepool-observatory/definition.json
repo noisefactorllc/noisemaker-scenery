@@ -142,8 +142,8 @@
   },
   "textures": {
     "_dusk": {
-      "width": 1920,
-      "height": 576,
+      "width": 1088,
+      "height": 448,
       "format": "rgba32f"
     },
     "_bed": {
@@ -166,21 +166,41 @@
       "format": "rgba16f"
     },
     "_reef": {
-      "width": 1280,
-      "height": 3,
+      "width": 1120,
+      "height": 4,
       "format": "rgba32f"
     },
     "_mask": {
-      "width": 832,
+      "width": 728,
       "height": 42,
+      "format": "rgba32f"
+    },
+    "_roof": {
+      "width": 96,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_coast": {
+      "width": 1088,
+      "height": 4,
       "format": "rgba32f"
     }
   },
   "passes": [
     {
+      "name": "coast",
+      "program": "coast",
+      "inputs": {},
+      "outputs": {
+        "color": "_coast"
+      }
+    },
+    {
       "name": "dusk",
       "program": "dusk",
-      "inputs": {},
+      "inputs": {
+        "coastTex": "_coast"
+      },
       "outputs": {
         "color": "_dusk"
       }
@@ -191,6 +211,16 @@
       "inputs": {},
       "outputs": {
         "color": "_bed"
+      }
+    },
+    {
+      "name": "roof",
+      "program": "roof",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_roof"
       }
     },
     {
@@ -207,7 +237,8 @@
       "inputs": {
         "duskTex": "_dusk",
         "bedTex": "_bed",
-        "frameTex": "_frame"
+        "frameTex": "_frame",
+        "roofTex": "_roof"
       },
       "outputs": {
         "color": "_world"

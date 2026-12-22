@@ -37,7 +37,6 @@ float noise2(vec2 p) {
                mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
 }
 
-
 float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
@@ -48,20 +47,19 @@ float tauTime() { return 6.28318530718*fract(time); }
 float bell(float x) { return exp(-x*x); }
 vec3 camera() {
     float t = tauTime();
-    return vec3(1.671*(travel-0.5)+0.091*cos(2.0*t),0.461+0.417*altitude+0.037*sin(2.0*t),1.191*(approach-0.5));
+    return vec3(1.671*(travel-0.5)+0.091*cos(2.0*t),0.641+0.417*altitude+0.037*sin(2.0*t),1.191*(approach-0.5));
 }
 vec3 viewRay(vec2 uv) {
     float t = tauTime();
     float narrow = 1.0-smoothstep(0.69,1.47,resolution.x/resolution.y);
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.231);
-    vec2 yz = turn(vec2(film.y,1.091-0.041*narrow),-0.059-0.011*cos(2.0*t)-0.11*narrow);
-    vec2 xz = turn(vec2(film.x,yz.y),0.181*(travel-0.5)-0.133*narrow);
+    vec2 yz = turn(vec2(film.y,1.061-0.071*narrow),0.021+0.067*(altitude-0.371)+0.003*(approach-0.5)-0.079*narrow);
+    vec2 xz = turn(vec2(film.x,yz.y),0.181*(travel-0.5)-0.211*narrow);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
-vec3 center() { return vec3(1.391,2.493,7.931); }
+vec3 center() { return vec3(1.721,2.173,7.293); }
 vec3 solar() { return normalize(vec3(-0.649,0.057,1.0)); }
 float seaLevel() { return 0.079*(tide-0.5)+0.013*sin(tauTime()*2.0); }
-
 vec3 expose(vec3 c) {
     vec3 light = max(c,vec3(0.0));
     float peak = max(light.r,max(light.g,light.b));
@@ -78,9 +76,10 @@ vec3 reef(vec3 eye, vec3 ray, vec4 scene) {
     vec2 slope = ray.xy/(abs(ray.xy)+vec2(max(0.00001,ray.z)));
     ivec2 tile = clamp(ivec2(floor((slope+vec2(1.0))*vec2(26.0,21.0))),ivec2(0),ivec2(51,41));
     int winner = -1;
+    float lateral = 0.0;
     float along = 0.0;
     vec3 n = vec3(0.0);
-    for (int g = 0; g<16; g++) {
+    for (int g = 0; g<14; g++) {
         vec4 words = texelFetch(maskTex,tile+ivec2(g*52,0),0);
         if (dot(words,vec4(1.0))<0.5) { continue; }
         for (int i = 0; i<4; i++) {
@@ -91,6 +90,47 @@ vec3 reef(vec3 eye, vec3 ray, vec4 scene) {
                 bits=bits&(bits-1u);
                 vec4 o = texelFetch(reefTex,ivec2(k,0),0);
                 vec4 a = texelFetch(reefTex,ivec2(k,1),0);
+                if (g==13) {
+                    vec4 roll = texelFetch(reefTex,ivec2(k,3),0);
+                    vec3 up = cross(roll.xyz,a.xyz);
+                    vec3 q = eye-o.xyz;
+                    float u0 = 0.5+dot(q,a.xyz)/o.w;
+                    float du = dot(ray,a.xyz)/o.w;
+                    float sag = 4.0*roll.w;
+                    float aa = sag*du*du;
+                    float bb = dot(ray,up)-du*(a.w+sag-2.0*sag*u0);
+                    float cc = dot(q,up)-u0*(a.w+sag-sag*u0);
+                    float disc = bb*bb-4.0*aa*cc;
+                    if (disc<0.0) { continue; }
+                    float high = -0.5*(bb+(2.0*step(0.0,bb)-1.0)*sqrt(disc));
+                    for (int z = 0; z<2; z++) {
+                        float t = high/max(0.00000001,aa);
+                        if (z==1) {
+                            if (abs(high)<0.00000001) { continue; }
+                            t = cc/high;
+                        }
+                        if (t<0.001 || t>=closest) { continue; }
+                        float s = u0+t*du;
+                        if (s<=0.0 || s>=1.0) { continue; }
+                        float swell = sin(s*3.14159);
+                        float phase = float(k-1040)*1.731+tauTime();
+                        float width = 0.0029*(1.0-s)+0.029*sq(swell)*(0.91+0.071*sin(19.0*s+phase));
+                        float curl = 0.027*sin(6.31*s+phase)*s;
+                        float across = dot(q+ray*t,roll.xyz)-curl;
+                        if (abs(across)>width) { continue; }
+                        float slope = (a.w+sag-2.0*sag*s)/o.w;
+                        vec3 face = normalize(up-a.xyz*slope);
+                        float local = across/width;
+                        float fold = 0.41*local+0.31*cos(9.113*s+phase)+0.211*sin(3.0*local);
+                        n = normalize(face+roll.xyz*fold);
+                        if (dot(n,ray)>0.0) { n = -n; }
+                        lateral = local;
+                        along = s;
+                        closest = t;
+                        winner = k;
+                    }
+                    continue;
+                }
                 if (o.z>eye.z+ray.z*closest+0.17) { continue; }
                 vec3 p = eye-o.xyz;
                 float scale = o.w/a.w-1.0;
@@ -120,13 +160,21 @@ vec3 reef(vec3 eye, vec3 ray, vec4 scene) {
     float lamp = pow(sat(dot(g,r)),29.0);
     float stripe = 0.79+0.21*cos(along*37.3);
     float glow = bell((r.y-0.57)*11.11)*sq(wet);
-    vec3 c = vec3(0.017,0.021,0.057)*stripe+vec3(0.231,0.311,0.491)*glow;
+    vec3 c = vec3(0.017,0.021,0.057)*stripe+vec3(0.179,0.251,0.411)*glow;
+    if (kind==0.0) { c += vec3(0.091,0.077,0.041)*bell((along-0.631)*31.11); }
     if (kind==1.0) {
         float lip = 1.0-smoothstep(0.731,0.911,along);
         c = vec3(0.517,0.419,0.319)*lip*(0.31+0.69*sat(n.y))*stripe*wet;
     }
-    if (kind==2.0) {
-        c = vec3(0.01,0.317,0.71)*sq(sat(along+0.171))*(0.73+0.31*cos(2.0*tauTime()+p.z*4.71));
+    if (kind==3.0) {
+        float light = sat(0.39+0.49*dot(n,g));
+        float trans = sat(-dot(g,n));
+        float midrib = bell(lateral*11.91);
+        float edge = smoothstep(0.711,0.971,abs(lateral));
+        float vein = sq(sat(cos(91.0*along-7.19*abs(lateral))));
+        vec3 leaf = mix(vec3(0.019,0.021,0.003),vec3(0.117,0.091,0.011),light);
+        c = leaf*(0.731+0.31*wet+0.171*vein)+vec3(0.211,0.317,0.419)*glow;
+        c += vec3(0.117,0.073,0.011)*(0.517*midrib+0.619*edge+1.19*trans)*ember;
     }
     c += vec3(2.171,0.719,0.111)*lamp*ember;
     c += vec3(0.311,0.179,0.137)*bell(length(r-solar())*5.11);

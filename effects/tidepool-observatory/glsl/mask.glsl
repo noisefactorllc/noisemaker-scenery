@@ -20,9 +20,10 @@ uniform highp sampler2D reefTex;
 out vec4 fragColor;
 
 float tauTime() { return 6.28318530718*fract(time); }
+
 vec3 camera() {
     float t = tauTime();
-    return vec3(1.671*(travel-0.5)+0.091*cos(2.0*t),0.461+0.417*altitude+0.037*sin(2.0*t),1.191*(approach-0.5));
+    return vec3(1.671*(travel-0.5)+0.091*cos(2.0*t),0.641+0.417*altitude+0.037*sin(2.0*t),1.191*(approach-0.5));
 }
 
 vec4 draw(vec2 pixel) {

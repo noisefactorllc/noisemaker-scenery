@@ -19,9 +19,10 @@ struct Uniforms {
 @group(0) @binding(1) var reefTex: texture_2d<f32>;
 
 fn tauTime() -> f32 { return 6.28318530718*fract(uniforms.time); }
+
 fn camera() -> vec3f {
     var t: f32 = tauTime();
-    return vec3f(1.671*(uniforms.travel-0.5)+0.091*cos(2.0*t),0.461+0.417*uniforms.altitude+0.037*sin(2.0*t),1.191*(uniforms.approach-0.5));
+    return vec3f(1.671*(uniforms.travel-0.5)+0.091*cos(2.0*t),0.641+0.417*uniforms.altitude+0.037*sin(2.0*t),1.191*(uniforms.approach-0.5));
 }
 
 fn draw(pixel: vec2f) -> vec4f {
