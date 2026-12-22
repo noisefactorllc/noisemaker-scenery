@@ -42,25 +42,39 @@ fn fbm(q: vec2f) -> f32 {
     return v;
 }
 
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
 
-fn heightAt(p: vec2f, t: f32) -> f32 {
-
-    var flank: f32 = smoothstep(1.21,4.3,abs(p.x+0.17*p.y));
-    var stone: f32 = sq(fbm(p*0.89)+0.26*noise2(p*4.1));
-    return flank*stone*1.41-0.18;
-}
-
+// Fractured basalt benches rising out of a shallow tidal channel.
+// Pass both surfaces to the same intersection solver.
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
     var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
     var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    var massif: f32 = fbm(p*0.571);
+    var split: f32 = noise2(p*vec2f(2.37,1.31)+vec2f(massif));
+    var chip: f32 = noise2(p*5.71);
+    var rib: f32 = abs(split-0.5);
+    var vein: f32 = smoothstep(0.027,0.113,rib);
+    var bank: f32 = -p.x-1.73-0.247*p.y+1.23*(massif-0.45)+0.43*sin(p.y*1.57);
+    var ridge: f32 = smoothstep(-0.41,2.43,bank)*smoothstep(-0.81,2.51,p.y);
+    var spit: f32 = smoothstep(0.13,0.91,massif+0.23*split);
+    var outcrop: f32 = exp(-sq((p.x-3.71)*0.831)-sq((p.y-3.19)*1.17));
+    outcrop += 0.49*exp(-sq((p.x+0.49)*0.57)-sq((p.y-8.51)*1.23));
+    outcrop += 0.419*exp(-sq((p.x+1.85)*1.39)-sq((p.y-1.46)*1.61));
+    var rock: f32 = 0.19+massif+0.33*vein+0.39*chip;
+    var slab: f32 = 0.19*floor(5.3*massif+2.1*split)+0.11*chip;
+    var sea: f32 = 0.294*smoothstep(1.73,5.71,abs(p.x-0.47))+0.213*smoothstep(7.8,10.1,p.y);
+    var stone: f32 = -0.479+0.39*massif+0.13*vein+0.07*chip+sea*(slab-0.19);
+    stone += 0.23*smoothstep(-0.75,0.21,bank)+ridge*(1.21*slab+rock);
+    stone -= 0.449*smoothstep(0.37,0.97,p.y*-1.0);
+    stone += 0.973*outcrop*spit;
+    stone = min(stone,3.94);
+    var eddy: vec2f = vec2f(cos(2.0*t),sin(2.0*t));
+    var ripple: f32 = noise2(p*vec2f(2.7,6.1)+0.9*eddy);
+    var breakers: f32 = smoothstep(7.1,23.1,p.y);
+    var wave: f32 = 0.065+(0.57+uniforms.swell)*(0.012*sin(dot(p,vec2f(0.9,4.1))+3.0*t)
+       +0.0047*cos(dot(p,vec2f(-4.1,9.5))+5.0*t)+0.006*ripple
+       +breakers*(0.093*sin(p.y*2.71+0.82*sin(p.x)+6.0*t)+0.13*massif));
+    return vec4f(stone,wave,ripple,massif);
 }
 
 @fragment

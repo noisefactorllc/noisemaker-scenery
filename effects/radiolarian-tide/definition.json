@@ -145,13 +145,42 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_crown": {
+      "width": 768,
+      "height": 384,
+      "format": "rgba16f"
+    },
+    "_peak": {
+      "width": 80,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_mirror": {
+      "width": {
+        "scale": 0.661
+      },
+      "height": {
+        "scale": 0.661
+      },
+      "format": "rgba16f"
     }
   },
   "passes": [
     {
+      "name": "crown",
+      "program": "crown",
+      "inputs": {},
+      "outputs": {
+        "color": "_crown"
+      }
+    },
+    {
       "name": "pose",
       "program": "pose",
-      "inputs": {},
+      "inputs": {
+        "crownTex": "_crown"
+      },
       "outputs": {
         "color": "_pose"
       }
@@ -171,7 +200,8 @@
       "program": "solar",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds"
+        "boundsTex": "_bounds",
+        "crownTex": "_crown"
       },
       "outputs": {
         "color": "_solar"
@@ -186,13 +216,41 @@
       }
     },
     {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
+      "name": "mirror",
+      "program": "mirror",
+      "inputs": {
+        "poseTex": "_pose",
+        "boundsTex": "_bounds",
+        "solarTex": "_solar",
+        "landTex": "_land",
+        "crownTex": "_crown",
+        "peakTex": "_peak"
+      },
+      "outputs": {
+        "color": "_mirror"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "crownTex": "_crown",
+        "peakTex": "_peak",
+        "mirrorTex": "_mirror"
       },
       "outputs": {
         "color": "_world"
