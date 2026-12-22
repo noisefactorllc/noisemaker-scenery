@@ -22,30 +22,15 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+
+fn passage(z: f32) -> f32 {
+    var a: f32 = 0.25*z+6.28318530718*fract(uniforms.time);
+    return 0.611*sin(2.0*a)+0.321*sin(3.0*a+0.713)+0.157*sin(5.0*a-0.617);
+}
+
+fn shaftBase() -> vec2f {
+    return vec2f(passage(5.37)+0.923,5.37);
 }
 
 // Store the local frame and the surface key once per solid.
@@ -64,11 +49,26 @@ fn draw(pixel: vec2f) -> vec4f {
     var z: f32 = -2.0+25.13274123*fract((g+0.89*a)/7.0-fract(uniforms.time));
     var x: f32 = 1.33*sin(0.5*z+2.0*t)+side*(1.01+0.41*b);
     var y: f32 = 0.49+c*3.26+(uniforms.suspension-0.45)*1.6+0.28*sin(t+6.3*a);
-    var yaw: f32 = b*5.9+0.43*sin(t+3.4*b);
+    var alive: f32 = 1.0;
+    var roll: f32 = 0.0;
+    if (j<5.0) {
+        // Tumble down the shaft. The chip disappears into the sand
+        // before it cycles back through the high opening.
+        var level: f32 = fract((g*5.0+j+0.47)/35.0-fract(uniforms.time));
+        alive = smoothstep(0.001,0.089,level)*(1.0-smoothstep(0.889,0.999,level));
+        roll = t*side;
+        y = 0.37+4.73*level+0.051*sin(2.0*t+71.0*b)+(uniforms.suspension-0.51)*(0.79+0.21*sin(6.0*a));
+        var axisB: vec2f = shaftBase()+y*vec2f(0.197,-0.137);
+        x = axisB.x+0.391*(c-0.5)+0.173*sin(3.0*t+18.3*a);
+        z = axisB.y+0.511*sin(7.13*a+t)+0.11*sin(t*2.0+17.0*b);
+    } else {
+        x = passage(z)+0.91*side;
+    }
+    var yaw: f32 = b*5.9+0.43*sin(t+3.4*b)+roll;
     var center: vec3f = vec3f(x,y,z);
-    var r: f32 = 0.024+0.17*sq(b);
-    var extent: vec3f = vec3f(r,r*0.16,r*0.57);
-    var direction: vec3f = vec3f(a-0.5,1.0,c-0.6);
+    var r: f32 = (0.018+0.11*sq(sq(b)))*alive;
+    var extent: vec3f = vec3f(r,r*0.107,r*0.57);
+    var direction: vec3f = vec3f(a-0.5,1.0,c-0.6)+vec3f(0.73*sin(2.0*roll),0.0,0.37*sin(roll));
 
     extent *= 0.012+0.988*(1.0-smoothstep(15.0,23.0,z));
     var axis: vec3f = normalize(direction);

@@ -23,30 +23,15 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+
+float passage(float z) {
+    float a = 0.25*z+6.28318530718*fract(time);
+    return 0.611*sin(2.0*a)+0.321*sin(3.0*a+0.713)+0.157*sin(5.0*a-0.617);
+}
+
+vec2 shaftBase() {
+    return vec2(passage(5.37)+0.923,5.37);
 }
 
 // Store the local frame and the surface key once per solid.
@@ -65,11 +50,26 @@ vec4 draw(vec2 pixel) {
     float z = -2.0+25.13274123*fract((g+0.89*a)/7.0-fract(time));
     float x = 1.33*sin(0.5*z+2.0*t)+side*(1.01+0.41*b);
     float y = 0.49+c*3.26+(suspension-0.45)*1.6+0.28*sin(t+6.3*a);
-    float yaw = b*5.9+0.43*sin(t+3.4*b);
+    float alive = 1.0;
+    float roll = 0.0;
+    if (j<5.0) {
+        // Tumble down the shaft. The chip disappears into the sand
+        // before it cycles back through the high opening.
+        float level = fract((g*5.0+j+0.47)/35.0-fract(time));
+        alive = smoothstep(0.001,0.089,level)*(1.0-smoothstep(0.889,0.999,level));
+        roll = t*side;
+        y = 0.37+4.73*level+0.051*sin(2.0*t+71.0*b)+(suspension-0.51)*(0.79+0.21*sin(6.0*a));
+        vec2 axisB = shaftBase()+y*vec2(0.197,-0.137);
+        x = axisB.x+0.391*(c-0.5)+0.173*sin(3.0*t+18.3*a);
+        z = axisB.y+0.511*sin(7.13*a+t)+0.11*sin(t*2.0+17.0*b);
+    } else {
+        x = passage(z)+0.91*side;
+    }
+    float yaw = b*5.9+0.43*sin(t+3.4*b)+roll;
     vec3 center = vec3(x,y,z);
-    float r = 0.024+0.17*sq(b);
-    vec3 extent = vec3(r,r*0.16,r*0.57);
-    vec3 direction = vec3(a-0.5,1.0,c-0.6);
+    float r = (0.018+0.11*sq(sq(b)))*alive;
+    vec3 extent = vec3(r,r*0.107,r*0.57);
+    vec3 direction = vec3(a-0.5,1.0,c-0.6)+vec3(0.73*sin(2.0*roll),0.0,0.37*sin(roll));
 
     extent *= 0.012+0.988*(1.0-smoothstep(15.0,23.0,z));
     vec3 axis = normalize(direction);

@@ -145,6 +145,16 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_walls": {
+      "width": 641,
+      "height": 193,
+      "format": "rgba32f"
+    },
+    "_ribs": {
+      "width": 80,
+      "height": 24,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -186,13 +196,33 @@
       }
     },
     {
+      "name": "walls",
+      "program": "walls",
+      "inputs": {},
+      "outputs": {
+        "color": "_walls"
+      }
+    },
+    {
+      "name": "ribs",
+      "program": "ribs",
+      "inputs": {
+        "wallsTex": "_walls"
+      },
+      "outputs": {
+        "color": "_ribs"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "wallsTex": "_walls",
+        "ribsTex": "_ribs"
       },
       "outputs": {
         "color": "_world"

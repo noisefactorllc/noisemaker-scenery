@@ -17,11 +17,31 @@ struct Uniforms {
 @group(0) @binding(1) var poseTex: texture_2d<f32>;
 @group(0) @binding(2) var boundsTex: texture_2d<f32>;
 
-fn sun() -> vec3f { return normalize(vec3f(0.024,0.29,1.0)); }
+fn sun() -> vec3f { return normalize(vec3f(0.197,1.0,-0.137)); }
+fn reciprocal(d: vec3f) -> vec3f {
+    return (2.0*step(vec3f(0.0),d)-vec3f(1.0))/max(abs(d),vec3f(0.000001));
+}
+fn clipSlabs(o: vec3f, d: vec3f, ext: vec3f, span: vec2f) -> vec2f {
+    var inv: vec3f = reciprocal(d);
+    var a: vec3f = (-ext-o)*inv;
+    var b: vec3f = (ext-o)*inv;
+    var enter: vec3f = min(a,b);
+    var leave: vec3f = max(a,b);
+    return vec2f(max(max(enter.x,enter.y),max(enter.z,span.x)),min(min(leave.x,leave.y),min(leave.z,span.y)));
+}
+
+fn cutCrystal(o: vec3f, d: vec3f, ext: vec3f) -> vec2f {
+    var span: vec2f = clipSlabs(o,d,ext,vec2f(-4096.0,4096.0));
+    if (span.y<=max(span.x,0.0)) { return span; }
+    var face: vec3f = vec3f(0.74*o.x+o.z,0.74*o.x-o.z,o.y+o.x*0.042+o.z*0.028);
+    var rate: vec3f = vec3f(0.74*d.x+d.z,0.74*d.x-d.z,d.y+d.x*0.042+d.z*0.028);
+    var halfSize: vec3f = vec3f(vec2f(0.55*ext.x+0.74*ext.z),ext.y-0.12*ext.y);
+    return clipSlabs(face,rate,halfSize,span);
+}
 
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
-    var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
+    var inv: vec3f = reciprocal(ray);
     for (var g: i32 = 0; g < 7; g++) {
         var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
         var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
@@ -34,28 +54,15 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
         for (var i: i32 = i32(lo.w); i < i32(hi.w); i++) {
             var rel: vec3f = eye-textureLoad(poseTex,vec2i(0,i),0).xyz;
             var u: vec4f = textureLoad(poseTex,vec2i(1,i),0);
+            if (u.w<0.00001) { continue; }
             var v: vec4f = textureLoad(poseTex,vec2i(2,i),0);
             var w: vec4f = textureLoad(poseTex,vec2i(3,i),0);
             var o: vec3f = vec3f(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
             var d: vec3f = vec3f(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
             var extent: vec3f = vec3f(u.w,v.w,w.w);
-            var invLocal: vec3f = vec3f(1.0)/(d+vec3f(1e-8));
-            var m: vec3f = -o*invLocal;
-            var r: vec3f = abs(invLocal)*extent;
-            var a: vec3f = m-r;
-            var b: vec3f = m+r;
-            var nearT: f32 = max(a.x,max(a.y,a.z));
-            var farT: f32 = min(b.x,min(b.y,b.z));
-            // Clip the two bevel families and the sloping termination.
-            var face: vec3f = vec3f(0.74*o.x+o.z,0.74*o.x-o.z,o.y+o.x*0.042+o.z*0.028);
-            var rate: vec3f = vec3f(0.74*d.x+d.z,0.74*d.x-d.z,d.y+d.x*0.042+d.z*0.028);
-            var halfSize: vec3f = vec3f(vec2f(0.55*extent.x+0.74*extent.z),extent.y-0.12*extent.y);
-            var t0: vec3f = (-halfSize-face)/(rate+vec3f(1e-8));
-            var t1: vec3f = (halfSize-face)/(rate+vec3f(1e-8));
-            var ins: vec3f = min(t0,t1);
-            var outs: vec3f = max(t0,t1);
-            nearT = max(nearT,max(ins.x,max(ins.y,ins.z)));
-            farT = min(farT,min(outs.x,min(outs.y,outs.z)));
+            var span: vec2f = cutCrystal(o,d,extent);
+            var nearT: f32 = span.x;
+            var farT: f32 = span.y;
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
                 best = vec3f(nearT,f32(i),farT-nearT);
             }
@@ -63,13 +70,12 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     }
     return best;
 }
-
-// Parallel solar rays through an orthographic slice shared by surfaces and mist.
 fn draw(pixel: vec2f) -> vec4f {
-    var axis: vec3f = sun()/sun().z;
-    var start: vec3f = vec3f((pixel-vec2f(256.0,128.0))*0.077,0.0)+axis*142.0;
-    var hit: vec3f = trace(start,-axis,150.0);
-    return vec4f(142.0-hit.x,hit.z,0.0,1.0);
+    var p: vec2f = (pixel-vec2f(256.0,32.0))*0.037;
+    var axis: vec3f = sun()/sun().y;
+    var start: vec3f = vec3f(p.x,0.0,p.y)+axis*9.7;
+    var hit: vec3f = trace(start,-axis,11.0);
+    return vec4f(9.7-hit.x,hit.z,0.0,1.0);
 }
 
 @fragment

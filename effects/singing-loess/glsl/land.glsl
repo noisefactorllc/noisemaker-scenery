@@ -31,28 +31,10 @@ float noise2(vec2 p) {
                mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
 }
 
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
-float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
-
 float heightAt(vec2 p, float t) {
     float u = p.y*0.25+t;
     vec2 uv = vec2(p.x+1.71*cos(u),4.0*sin(u));
-    return 0.41*fbm(uv*0.79)+0.11*noise2(uv*4.1);
+    return 0.091+0.121*noise2(uv*0.71)+0.029*noise2(uv*1.61)+0.007*sin(9.0*p.x+0.91*sin(17.0*u));
 }
 
 vec4 draw(vec2 pixel) {

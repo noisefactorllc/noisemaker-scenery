@@ -25,27 +25,6 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
@@ -62,22 +41,28 @@ vec3 expose(vec3 c) {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
+float passage(float z) {
+    float a = 0.25*z+6.28318530718*fract(time);
+    return 0.611*sin(2.0*a)+0.321*sin(3.0*a+0.713)+0.157*sin(5.0*a-0.617);
+}
 
 vec3 camera() {
     float phase = 6.28318530718*fract(time);
-    return vec3(0.92*sin(2.0*phase)+0.31*(travel-0.5),1.41+0.71*altitude+0.097*cos(3.0*phase),0.86*(approach-0.5));
-
+    float z = 0.571+0.397*(approach-0.5);
+    float x = mix(passage(z),passage(5.37),0.433)+0.25*(travel-0.5)+0.109*sin(3.0*phase);
+    return vec3(x,1.041+0.56*altitude+0.079*cos(3.0*phase),z);
 }
 
 vec3 viewRay(vec2 uv) {
-    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
+    vec3 eye = camera();
+    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.31);
     float phase = 6.28318530718*fract(time);
-    film = turn(film,-0.076*sin(2.0*phase+0.58));
-    vec2 yz = turn(vec2(film.y,0.81),-(0.126+0.063*sin(3.0*phase)));
-    vec2 xz = turn(vec2(film.x,yz.y),-(0.33*cos(2.0*phase+0.78)));
+    film = turn(film,-0.029*sin(2.0*phase+0.58));
+    vec2 yz = turn(vec2(film.y,0.937),-0.013-0.041*sin(3.0*phase));
+    float turnAngle = 0.201*(passage(5.37)-eye.x)-0.047+0.019*sin(phase);
+    vec2 xz = turn(vec2(film.x,yz.y),turnAngle);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
-
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
@@ -104,10 +89,32 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     return light*motes;
 }
 
+float intensity(vec3 c) { return dot(c,vec3(0.299,0.587,0.114)); }
+
+vec3 resolve(ivec2 p) {
+    ivec2 hi = ivec2(textureSize(worldTex,0))-ivec2(1);
+    vec4 c = texelFetch(worldTex,p,0);
+    vec4 l = texelFetch(worldTex,max(p-ivec2(1,0),ivec2(0)),0);
+    vec4 r = texelFetch(worldTex,min(p+ivec2(1,0),hi),0);
+    vec4 b = texelFetch(worldTex,max(p-ivec2(0,1),ivec2(0)),0);
+    vec4 t = texelFetch(worldTex,min(p+ivec2(0,1),hi),0);
+    vec2 jump = abs(vec2(r.a-l.a,t.a-b.a))/max(0.1,c.a);
+    vec2 silhouette = smoothstep(vec2(0.04),vec2(0.32),jump);
+    float gx = abs(intensity(r.rgb-l.rgb))+0.34*silhouette.x;
+    float gy = abs(intensity(t.rgb-b.rgb))+0.34*silhouette.y;
+    float contrast = abs(intensity(4.0*c.rgb-l.rgb-r.rgb-b.rgb-t.rgb));
+    float detail = contrast/(0.10+contrast+gx+gy);
+    float edge = max(silhouette.x,silhouette.y);
+    float direction = (gx+0.023)/(gx+gy+0.046);
+    vec3 along = mix(l.rgb+r.rgb,t.rgb+b.rgb,mix(direction,0.5,edge*0.28));
+    float blend = mix(0.041+0.079*detail,0.51,edge);
+    return mix(c.rgb,0.5*along,blend);
+}
+
 vec4 draw(vec2 uv) {
     ivec2 pixel = ivec2(uv*vec2(textureSize(worldTex,0)));
     vec4 sampleColor = texelFetch(worldTex,pixel,0);
-    vec3 radiance = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
+    vec3 radiance = resolve(pixel)+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(time));
     float grain = (hashCell(vec2(pixel))-0.5)*0.007;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }

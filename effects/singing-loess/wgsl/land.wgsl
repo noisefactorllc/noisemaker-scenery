@@ -30,28 +30,10 @@ fn noise2(p: vec2f) -> f32 {
                mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
 }
 
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
 fn heightAt(p: vec2f, t: f32) -> f32 {
     var u: f32 = p.y*0.25+t;
     var uv: vec2f = vec2f(p.x+1.71*cos(u),4.0*sin(u));
-    return 0.41*fbm(uv*0.79)+0.11*noise2(uv*4.1);
+    return 0.091+0.121*noise2(uv*0.71)+0.029*noise2(uv*1.61)+0.007*sin(9.0*p.x+0.91*sin(17.0*u));
 }
 
 fn draw(pixel: vec2f) -> vec4f {

@@ -23,27 +23,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
@@ -60,22 +39,28 @@ fn expose(c: vec3f) -> vec3f {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
+fn passage(z: f32) -> f32 {
+    var a: f32 = 0.25*z+6.28318530718*fract(uniforms.time);
+    return 0.611*sin(2.0*a)+0.321*sin(3.0*a+0.713)+0.157*sin(5.0*a-0.617);
+}
 
 fn camera() -> vec3f {
     var phase: f32 = 6.28318530718*fract(uniforms.time);
-    return vec3f(0.92*sin(2.0*phase)+0.31*(uniforms.travel-0.5),1.41+0.71*uniforms.altitude+0.097*cos(3.0*phase),0.86*(uniforms.approach-0.5));
-
+    var z: f32 = 0.571+0.397*(uniforms.approach-0.5);
+    var x: f32 = mix(passage(z),passage(5.37),0.433)+0.25*(uniforms.travel-0.5)+0.109*sin(3.0*phase);
+    return vec3f(x,1.041+0.56*uniforms.altitude+0.079*cos(3.0*phase),z);
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
-    var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
+    var eye: vec3f = camera();
+    var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.31);
     var phase: f32 = 6.28318530718*fract(uniforms.time);
-    film = turn(film,-0.076*sin(2.0*phase+0.58));
-    var yz: vec2f = turn(vec2f(film.y,0.81),-(0.126+0.063*sin(3.0*phase)));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),-(0.33*cos(2.0*phase+0.78)));
+    film = turn(film,-0.029*sin(2.0*phase+0.58));
+    var yz: vec2f = turn(vec2f(film.y,0.937),-0.013-0.041*sin(3.0*phase));
+    var turnAngle: f32 = 0.201*(passage(5.37)-eye.x)-0.047+0.019*sin(phase);
+    var xz: vec2f = turn(vec2f(film.x,yz.y),turnAngle);
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
-
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
@@ -102,10 +87,32 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     return light*uniforms.motes;
 }
 
+fn intensity(c: vec3f) -> f32 { return dot(c,vec3f(0.299,0.587,0.114)); }
+
+fn resolve(p: vec2i) -> vec3f {
+    var hi: vec2i = vec2i(textureDimensions(worldTex,0))-vec2i(1);
+    var c: vec4f = textureLoad(worldTex,p,0);
+    var l: vec4f = textureLoad(worldTex,max(p-vec2i(1,0),vec2i(0)),0);
+    var r: vec4f = textureLoad(worldTex,min(p+vec2i(1,0),hi),0);
+    var b: vec4f = textureLoad(worldTex,max(p-vec2i(0,1),vec2i(0)),0);
+    var t: vec4f = textureLoad(worldTex,min(p+vec2i(0,1),hi),0);
+    var jump: vec2f = abs(vec2f(r.a-l.a,t.a-b.a))/max(0.1,c.a);
+    var silhouette: vec2f = smoothstep(vec2f(0.04),vec2f(0.32),jump);
+    var gx: f32 = abs(intensity(r.rgb-l.rgb))+0.34*silhouette.x;
+    var gy: f32 = abs(intensity(t.rgb-b.rgb))+0.34*silhouette.y;
+    var contrast: f32 = abs(intensity(4.0*c.rgb-l.rgb-r.rgb-b.rgb-t.rgb));
+    var detail: f32 = contrast/(0.10+contrast+gx+gy);
+    var edge: f32 = max(silhouette.x,silhouette.y);
+    var direction: f32 = (gx+0.023)/(gx+gy+0.046);
+    var along: vec3f = mix(l.rgb+r.rgb,t.rgb+b.rgb,mix(direction,0.5,edge*0.28));
+    var blend: f32 = mix(0.041+0.079*detail,0.51,edge);
+    return mix(c.rgb,0.5*along,blend);
+}
+
 fn draw(uv: vec2f) -> vec4f {
     var pixel: vec2i = vec2i(uv*vec2f(textureDimensions(worldTex,0)));
     var sampleColor: vec4f = textureLoad(worldTex,pixel,0);
-    var radiance: vec3f = sampleColor.rgb+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(uniforms.time));
+    var radiance: vec3f = resolve(pixel)+scatter(camera(),viewRay(uv),sampleColor.a,6.28318530718*fract(uniforms.time));
     var grain: f32 = (hashCell(vec2f(pixel))-0.5)*0.007;
     return vec4f(clamp(expose(radiance)+vec3f(grain),vec3f(0.0),vec3f(1.0)),1.0);
 }
