@@ -60,7 +60,6 @@ fn sight(uv: vec2f, phase: f32) -> vec3f {
 // A black crystal is the intersection of four pairs of diagonal planes.
 // Defer the optical work until the nearest facet is known.
 struct Hit { t: f32, index: i32, }
-
 fn diagonals(p: vec3f) -> vec4f {
     return vec4f(p.x+p.y,p.x-p.y,-p.x+p.y,-p.x-p.y)+vec4f(p.z);
 }
@@ -78,9 +77,10 @@ fn crystal(best: Hit, eye: vec3f, ray: vec3f, index: i32) -> Hit {
     var d: vec3f = vec3f(dot(ray,U.xyz),dot(ray,V.xyz),dot(ray,W.xyz));
     var a: vec4f = diagonals(o);
     var b: vec4f = diagonals(d);
-    var ib: vec4f = vec4f(1.0)/(b+vec4f(0.00000001));
-    var nearT: vec4f = (-sign(b)-a)*ib;
-    var farT: vec4f = (sign(b)-a)*ib;
+    var side: vec4f = 2.0*step(vec4f(0.0),b)-vec4f(1.0);
+    var ib: vec4f = side/max(abs(b),vec4f(0.0000001));
+    var nearT: vec4f = (-side-a)*ib;
+    var farT: vec4f = (side-a)*ib;
     var t: f32 = max(max(nearT.x,nearT.y),max(nearT.z,nearT.w));
     if (t<0.001 || t>=best.t || t>min(min(farT.x,farT.y),min(farT.z,farT.w))) { return best; }
     return Hit(t,index);
@@ -96,7 +96,7 @@ fn intersectsBranch(eye: vec3f, inv: vec3f, limit: f32, row: i32) -> bool {
 
 fn garden(eye: vec3f, ray: vec3f, limit: f32) -> Hit {
     var best: Hit = Hit(limit,-1);
-    var inv: vec3f = vec3f(1.0)/(ray+vec3f(0.00000001));
+    var inv: vec3f = (2.0*step(vec3f(0.0),ray)-vec3f(1.0))/max(abs(ray),vec3f(0.0000001));
     // Near root clusters can mask most of a crown. Resolve them first
     // so the remaining bounds tests can reject the occluded branches.
     for (var group: i32 = 0; group < 6; group++) {
@@ -162,6 +162,60 @@ fn reflectedBed(p: vec3f, r: vec3f, origin: vec2f, phase: f32) -> vec3f {
     return tint*uniforms.power*fade*(0.14+0.92*uniforms.fissure)*light*(0.32+2.1*light);
 }
 
+// Evaluate a pair of opposing polished fractures in each facet's tangent
+// frame. Their glints are convolved with the footprint before exposure.
+fn fractureLight(q: vec3f, r: vec3f, face: vec3f, seed: f32, phase: f32, cone: f32, pulse: f32, tint: vec3f) -> vec3f {
+    if (cone>=0.18) { return vec3f(0.0); }
+    var st: vec2f = vec2f(q.x-0.69*q.z,q.y+0.27*q.x);
+    var uv: vec2f = st*vec2f(4.31,5.41)+vec2f(seed*121.0);
+    var stepA: f32 = noise2(uv*vec2f(1.71,0.349));
+    var stepB: f32 = noise2(uv+vec2f(0.217*stepA));
+    var fine: f32 = noise2(st*13.71+vec2f(0.19*stepB));
+    var wave: f32 = st.y-0.171*st.x+0.063*stepA+0.041*stepB;
+    var a: f32 = abs(fract(wave*1.71+seed*47.0)-0.5);
+    var b: f32 = abs(fract(1.79*st.x-0.37*wave+0.071*stepB+seed*9.17)-0.5);
+    var fault: f32 = stripLight(a,0.013,cone*1.97)+0.47*stripLight(b,0.009,cone*1.57);
+    var spark: f32 = smoothstep(0.56,0.891,fine)*smoothstep(0.391,0.791,stepA);
+    var incident: f32 = abs(r.y-0.34*face.x+0.61*r.z+0.37*sin(phase)-0.37*stepB);
+    var light: f32 = 0.091+1.21*exp(-4.31*incident);
+    var body: vec3f = mix(vec3f(0.041,0.271,1.11),tint,0.47);
+    var scatter: vec3f = body*stepB*stepB*pulse*uniforms.power;
+    scatter += (tint+vec3f(0.11,0.27,0.47))*fault*stepA;
+    scatter += vec3f(0.26,0.37,0.71)*spark*uniforms.gloss*fault;
+    return scatter*light*(1.0-smoothstep(0.019,0.18,cone));
+}
+
+// Integrate a confined vein along the transmitted chord. Its local scale
+// follows the parent shard. A second, sheared lattice breaks the vein
+// into slivers, fading back to the transmitted core in the distance.
+fn coreLight(q: vec3f, exitPoint: vec3f, phase: f32, seed: f32, cone: f32, pulse: f32, tint: vec3f, absorption: vec3f) -> vec3f {
+    var chord: vec3f = exitPoint-q;
+    var len: f32 = length(chord);
+    var stretch: vec3f = vec3f(1.14,0.71,1.23);
+    var v: vec3f = stretch*chord;
+    var delta: vec3f = stretch*(q-vec3f(0.051*sin(seed*7.1),-0.23,0.039*cos(phase+seed*11.0)));
+    var u: f32 = clamp(-dot(delta,v)/max(0.000001,dot(v,v)),0.0,1.0);
+    var mid: vec3f = q+u*chord;
+    var offset: vec3f = delta+u*v;
+    var falloff: f32 = exp(-10.31*dot(offset,offset));
+    var transmission: f32 = exp(-1.91*len*u);
+    var field: f32 = falloff*transmission*(1.0-exp(-2.91*len));
+    var deep: vec3f = mix(tint,vec3f(0.017,0.161,1.41),0.62);
+    var color: vec3f = deep*field*uniforms.power*(0.099+0.97*pulse*pulse);
+    if (cone<0.37 && len>0.011) {
+        var streak: f32 = mid.y+0.41*mid.z-0.27*mid.x;
+        var plate: vec2f = vec2f(mid.x+0.73*mid.z,streak)*vec2f(3.17,4.73)+vec2f(seed*71.19);
+        var growth: f32 = noise2(plate);
+        var grain: f32 = noise2(plate*2.91+vec2f(growth));
+        var fade: f32 = 1.0-smoothstep(0.073,0.37,cone);
+        var seam: f32 = abs(fract(2.31*streak+0.29*growth+seed)-0.5);
+        var hair: f32 = stripLight(seam,0.021,1.71*cone);
+        var wet: vec3f = mix(deep,vec3f(0.041,0.611,1.31),smoothstep(0.331,0.79,growth));
+        color += wet*(1.91+5.07*hair)*field*fade*uniforms.power*grain*grain;
+    }
+    return color*(vec3f(0.59)+0.41*absorption);
+}
+
 // Follow the refracted ray to its first exit plane in the same octahedron.
 // Its optical thickness sets absorption. The back facet returns a second,
 // colour-separated image of the light strips when it reaches the critical angle.
@@ -173,14 +227,15 @@ fn glass(hit: Hit, ray: vec3f, p: vec3f, phase: f32, footprint: f32, secondary: 
     var q: vec3f = vec3f(dot(delta,U.xyz),dot(delta,V.xyz),dot(delta,W.xyz));
     var f: vec3f = abs(q)*vec3f(W.w,V.w,W.w*0.71);
     var bevel: f32 = max(0.026*W.w,0.48*footprint);
-    var facets: vec3f = sign(q)*smoothstep(vec3f(0.0),vec3f(bevel),f);
+    var facets: vec3f = (2.0*step(vec3f(0.0),q)-vec3f(1.0))*smoothstep(vec3f(0.0),vec3f(bevel),f);
     var n: vec3f = normalize(U.xyz*facets.x+V.xyz*facets.y+W.xyz*facets.z);
     var cosine: f32 = clamp(-dot(ray,n),0.0,1.0);
-    var fresnel: f32 = 0.048+0.952*pow(1.0-cosine,5.0);
+    var fresnel: f32 = 0.051+0.949*pow(1.0-cosine,5.0);
     var edge: f32 = min(f.x,min(f.y,f.z))*max(0.16,cosine);
     var width: f32 = max(0.005,footprint*0.57);
     var line: f32 = exp(-edge/width)*min(1.0,0.016/width);
     var tint: vec3f = spectrum(0.35+0.31*sin(p.x*0.22+phase)+0.15*U.w);
+    tint = mix(tint,vec3f(0.091,0.161,1.13),0.19+0.19*U.w);
     var pulse: f32 = 0.5+0.5*cos(phase*2.0-p.y*0.91+U.w*6.28);
     var r: vec3f = normalize(reflect(ray,n)+0.046*vec3f(3.1*sin(0.31*p.x),p.y-4.0,sin(p.z)));
     var origin: vec2f = floor(camera(phase).xz*12.0)/12.0;
@@ -188,11 +243,11 @@ fn glass(hit: Hit, ray: vec3f, p: vec3f, phase: f32, footprint: f32, secondary: 
     var shoulder: f32 = 1.0-smoothstep(0.0,bevel+footprint,facetDistance);
     var spread: f32 = 0.105*shoulder*footprint/bevel+0.015*min(1.0,footprint/W.w);
     var environment: vec3f = studio(r,phase,spread)+reflectedBed(p,r,origin,phase);
-    var col: vec3f = vec3f(0.001,0.001,0.003)+environment*(0.22+uniforms.gloss*(0.72+2.1*fresnel));
+    var col: vec3f = vec3f(0.0003,0.0003,0.0019)+environment*(0.22+uniforms.gloss*(0.72+2.1*fresnel));
     var rimLight: f32 = 0.42+0.58*smoothstep(-0.7,0.82,r.y-r.x*0.54);
     var coat: vec3f = vec3f(0.82)+0.18*cos(vec3f(17.1,20.3,24.5)*(0.8+0.2*U.w-0.32*cosine));
     col *= mix(vec3f(1.0),coat,fresnel);
-    col += tint*(0.033*fresnel+uniforms.power*(0.134+2.54*pulse*pulse)*line*rimLight);
+    col += tint*(0.033*fresnel+uniforms.power*(0.067+1.54*pulse*pulse)*line*rimLight);
     var lobe: f32 = 1.0+145.0*spread*spread;
     col += vec3f(0.37,0.72,1.0)*pow(max(0.0,dot(r,normalize(vec3f(-0.3,0.72,-0.6)))),145.0/lobe)*6.0*uniforms.gloss/lobe;
 
@@ -202,10 +257,11 @@ fn glass(hit: Hit, ray: vec3f, p: vec3f, phase: f32, footprint: f32, secondary: 
     var inside: vec3f = refract(ray,n,0.641);
     var d: vec3f = vec3f(dot(inside,U.xyz),dot(inside,V.xyz),dot(inside,W.xyz));
     var planes: vec4f = diagonals(d);
-    var exitT: vec4f = (vec4f(1.0)-diagonals(q)*sign(planes))/max(abs(planes),vec4f(0.000001));
+    var exitT: vec4f = (vec4f(1.0)-diagonals(q)*(2.0*step(vec4f(0.0),planes)-vec4f(1.0)))/max(abs(planes),vec4f(0.000001));
     var lengthInGlass: f32 = max(0.0,min(min(exitT.x,exitT.y),min(exitT.z,exitT.w)));
     var exitPoint: vec3f = q+lengthInGlass*d;
-    var back: vec3f = normalize(U.xyz*sign(exitPoint.x)+V.xyz*sign(exitPoint.y)+W.xyz*sign(exitPoint.z));
+    var side: vec3f = 2.0*step(vec3f(0.0),exitPoint)-vec3f(1.0);
+    var back: vec3f = normalize(U.xyz*side.x+V.xyz*side.y+W.xyz*side.z);
     var bounce: vec3f = reflect(inside,back);
     var critical: f32 = 1.0-smoothstep(0.735,0.80,dot(inside,back));
     var distanceInRadii: f32 = lengthInGlass/max(W.w,0.001);
@@ -253,7 +309,64 @@ fn glass(hit: Hit, ray: vec3f, p: vec3f, phase: f32, footprint: f32, secondary: 
         light += inclusion*uniforms.power*density*(0.23+3.41*needle)*(0.47+pulse);
     }
     col += (1.0-fresnel)*throughput*light;
+    col += fractureLight(q,r,n,U.w,phase,cone,pulse,tint);
+    col += (1.0-fresnel)*coreLight(q,exitPoint,phase,U.w,cone,pulse,tint,throughput);
     return col;
+}
+
+// Fine forks below the polished surface, anchored to the plate. Break
+// the caustic up at the incision wall and filter it by the pixel cone.
+fn mineral(p: vec3f, ray: vec3f, tile: vec4f, aa: f32, phase: f32, wave: f32, width: f32, tint: vec3f) -> vec3f {
+    var s: vec2f = p.xz;
+    var seed: f32 = tile.w;
+    var u: vec2f = spin(s,seed*41.131);
+    var locality: f32 = noise2(u*3.11+vec2f(seed*11.0));
+    var flake: f32 = noise2(u*vec2f(8.71,6.49)+vec2f(locality));
+    var chip: f32 = noise2(u*vec2f(12.31,21.13)+vec2f(0.72*flake));
+    var line: f32 = abs(locality+0.27*flake+0.11*chip-0.671);
+    var vein: f32 = stripLight(line,0.0067,aa*3.11);
+    var prox: f32 = exp(-9.71*tile.z);
+    var spark: f32 = smoothstep(0.61,0.841,chip)*smoothstep(0.31,0.611,flake);
+    var glare: f32 = 0.5+0.5*sin(phase*2.0+7.39*p.x+9.71*p.z+seed*7.31);
+    var gilt: vec3f = mix(vec3f(0.47,0.171,0.079),vec3f(0.39,0.61,1.13),flake);
+    var slivers: vec3f = gilt*vein*(0.047+0.47*prox)*(0.21+0.71*glare);
+    var wet: f32 = pow(chip,11.0)*uniforms.gloss;
+    slivers += vec3f(0.37,0.57,0.93)*wet*vein*(0.11+0.83*glare);
+    if (tile.z<0.131) {
+        var across: vec2f = tile.xy;
+        var incidence: f32 = dot(ray.xz,across);
+        var depth: f32 = (width+tile.z)/max(0.071,abs(incidence)*0.43);
+        var wall: vec2f = s+ray.xz*min(0.291,depth);
+        var facet: f32 = noise2(wall*vec2f(23.01,19.17)+vec2f(seed*11.39));
+        var cut: f32 = stripLight(tile.z-width*1.83+0.016*(facet-0.5),0.004,aa);
+        var under: vec3f = mix(vec3f(0.17,0.045,0.79),tint,0.61);
+        slivers += under*(0.31+0.93*uniforms.power)*wave*wave*cut*(0.23+1.51*facet);
+        slivers += vec3f(1.71,0.919,0.37)*spark*prox*glare*wave*min(1.0,vein+cut);
+    }
+    return slivers*(1.0-smoothstep(0.038,0.117,aa));
+}
+
+// Intersect a descending ray with the far wall of a recessed joint.
+// tile.xy points from the current slab to the other, so the ray travels
+// across the full cut on the near half and only the remainder beyond it.
+fn joint(top: vec3f, p: vec3f, ray: vec3f, tile: vec4f, aa: f32, width: f32, wave: f32, tint: vec3f) -> vec3f {
+    var incidence: f32 = dot(tile.xy,ray.xz);
+    var travelToWall: f32 = (width+tile.z*(2.0*step(0.0,incidence)-1.0))/max(0.001,abs(incidence));
+    var depth: f32 = max(0.0,-ray.y*travelToWall);
+    var wall: vec2f = p.xz+ray.xz*min(0.61,travelToWall);
+    var rain: f32 = mix(noise2(wall*vec2f(9.1,13.9)),0.5,smoothstep(0.007,0.041,aa));
+    var split: f32 = noise2(wall*4.7+vec2f(0.27*rain));
+    var base: f32 = 0.023+0.039*split;
+    var light: f32 = smoothstep(0.0,base,depth);
+    var hot: f32 = exp(-abs(depth-base)*49.0);
+    var lip: f32 = stripLight(tile.z-width,0.0027,0.53*aa);
+    var ore: vec3f = mix(vec3f(0.061,0.004,0.47),tint,0.391);
+    var glow: vec3f = ore*(0.311+0.57*rain)*(0.031+2.71*light*light*light+1.09*hot);
+    glow += vec3f(0.69,0.27,1.47)*(0.091+0.71*split)*hot;
+    var reveal: f32 = 1.0-smoothstep(width-aa,width+aa,tile.z);
+    var pulse: f32 = (0.29+1.71*wave*wave)*uniforms.power;
+    var cut: vec3f = mix(top,glow*pulse,reveal);
+    return cut+vec3f(0.59,0.33,1.031)*lip*(0.671+0.93*split)*pulse;
 }
 
 // The two nearest nuclei define a bisector. Each plate has its own tilted
@@ -338,6 +451,44 @@ fn ridge(x: f32, seed: f32) -> f32 {
     return mix(hashCell(vec2f(i,seed)),hashCell(vec2f(i+1.0,seed)),fract(x));
 }
 
+// Box-filter the signed slope across a pixel footprint.
+fn ridgeSlope(x: f32, seed: f32, spread: f32) -> f32 {
+    var w: f32 = clamp(spread,0.001,0.62);
+    return (ridge(x+w,seed)-ridge(x-w,seed))*(0.5/w)*(1.0-smoothstep(0.33,0.87,spread));
+}
+
+// Triangulated ridges. Each sample carries height and the two
+// partial derivatives on its facet. Fold at a contour to cut a gully.
+fn escarpment(p: vec2f, seed: f32, footprint: f32) -> vec3f {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    var flip: f32 = step(1.0,f.x+f.y);
+    var origin: vec2f = i+vec2f(flip,flip+seed);
+    var face: f32 = 1.0-2.0*flip;
+    var local: vec2f = (f-vec2f(flip))*face;
+    var h: f32 = hashCell(origin);
+    var g: vec2f = vec2f(hashCell(origin+vec2f(face,0.0)),hashCell(origin+vec2f(0.0,face)))-vec2f(h);
+    var altitudeHere: f32 = h+dot(g,local)-0.471;
+    var signFade: f32 = 1.0-2.0*smoothstep(-footprint,footprint,altitudeHere);
+    // Extend the adjacent plane across the nearest edge and blend
+    // their gradients over the pixel footprint. Shared edges carry
+    // the same lighting when approached from either triangle.
+    var diag: f32 = 1.0-local.x-local.y;
+    var boundary: f32 = min(min(local.x,local.y),diag);
+    var slope: vec2f = g;
+    if (boundary<footprint) {
+        var opposite: vec2f = vec2f(1.0);
+        if (boundary==local.x) { opposite.x = -1.0; }
+        else if (boundary==local.y) { opposite.y = -1.0; }
+        var adj: f32 = hashCell(origin+face*opposite)-h;
+        var neighbor: vec2f = vec2f(adj)-g.yx;
+        if (opposite.x<0.0) { neighbor = vec2f(g.y-adj,g.y); }
+        else if (opposite.y<0.0) { neighbor = vec2f(g.x,g.x-adj); }
+        slope = mix(neighbor,g,0.5+0.5*smoothstep(0.0,footprint,boundary));
+    }
+    return vec3f(1.0-abs(altitudeHere)*1.91,slope*face*signFade);
+}
+
 // Each range occupies a fixed world plane. Project from the moving eye
 // so the nearer crest can slide across the distant citadels.
 fn skyline(rgb: vec3f, depth: f32, eye: vec3f, ray: vec3f, phase: f32, px: f32) -> vec4f {
@@ -352,8 +503,10 @@ fn skyline(rgb: vec3f, depth: f32, eye: vec3f, ray: vec3f, phase: f32, px: f32) 
         var x: f32 = q.x+2.73*k;
         var aa: f32 = px*t*ray.z/z;
         var mass: f32 = ridge(x*4.7,17.0);
+        var shoulderLine: f32 = ridge(x*9.7,34.0);
+
         var crag: f32 = ridge(x*18.0,21.0);
-        var crest: f32 = 0.027+0.019*k+0.143*mass*mass+0.046*crag+0.014*ridge(x*73.0,32.0);
+        var crest: f32 = 0.027+0.019*k+0.13*mass*mass+0.033*shoulderLine+0.051*crag+0.017*ridge(x*73.0,32.0)+0.011*mix(ridge(x*187.0,131.0),0.5,smoothstep(0.29,0.89,aa*187.0));
         var h: f32 = q.y-crest;
         if (h > 0.16) { continue; }
         var tint: vec3f = spectrum(0.44+0.19*sin(4.1*x+phase)+0.12*k);
@@ -377,19 +530,52 @@ fn skyline(rgb: vec3f, depth: f32, eye: vec3f, ray: vec3f, phase: f32, px: f32) 
         crown = max(crown,min((0.007-split)/5.3,h-0.36*rise));
         var edge: f32 = min(h,min(blade,crown));
         var cover: f32 = 1.0-smoothstep(-aa,aa,edge);
-        var mist: f32 = exp(-19.0*max(0.0,h));
-        var fold: f32 = ridge((x+0.56*h)*39.0,54.0);
-        var face: f32 = smoothstep(0.44,0.48,fold+0.19*crag);
-        var veil: f32 = 0.004+0.017*k+0.042*exp(-32.0*abs(q.y-0.042));
-        var rock: vec3f = tint*(veil+0.026*face*mass+0.025*step(side,0.0)*step(0.0,h));
+        var mist: f32 = exp(-23.0*max(0.0,h));
+        var back: vec3f = result.rgb+tint*0.063*mist*(1.0-smoothstep(0.10,0.16,h));
+        var base: f32 = smoothstep(0.0,0.035,q.y);
+        if (cover<=0.0) {
+            result = vec4f(mix(result.rgb,back,base),result.a);
+            continue;
+        }
+        var veil: f32 = 0.0017+0.0041*k+0.013*exp(-32.0*abs(q.y-0.042));
+        var rock: vec3f = tint*(veil+0.025*step(side,0.0));
+        if (h<aa) {
+            // Split each planar slope into smaller fans. The same signed
+            // slopes that shape the crest separate lit and shaded faces.
+            var flank: f32 = ridgeSlope(4.7*x,17.0,0.14);
+            var aspect: f32 = ridgeSlope(18.0*x,21.0,0.19);
+            var run: f32 = max(0.0,0.041+0.019*k+0.123*mass*mass+0.045*crag-q.y);
+            var drainage: f32 = (0.47*flank+0.19*aspect+0.53*(shoulderLine-0.5))*run;
+            var basin: vec2f = vec2f(x+drainage-0.311*q.y,q.y+0.423*x+0.007*crag);
+            var ridgeA: vec3f = escarpment(basin*vec2f(35.0,21.0),14.0,aa*37.0);
+            var ledge: vec2f = vec2f(x-0.611*q.y,q.y+0.739*x)+vec2f(0.017,-0.009)*ridgeA.x;
+            var ridgeB: vec3f = escarpment(ledge*vec2f(51.0,39.0),73.0,aa*67.0);
+            var axisB: vec2f = vec2f(x+0.49*q.y,q.y-0.613*x)+vec2f(0.0051,0.0073)*ridgeB.x;
+            var ridgeC: vec3f = escarpment(axisB*vec2f(117.0,97.0),157.0,aa*143.0);
+            var aaB: f32 = 1.0-smoothstep(0.217,0.711,aa*81.0);
+            var aaC: f32 = 1.0-smoothstep(0.191,0.671,aa*177.0);
+            var facet: f32 = ridgeA.y+0.67*ridgeA.z;
+            var fold: f32 = (ridgeB.y+0.61*ridgeB.z)*aaB;
+            var toe: f32 = (ridgeC.y-0.43*ridgeC.z)*aaC;
+            var slope: f32 = 0.671*flank+0.31*aspect+0.79*facet+0.53*fold+0.413*toe;
+            var bright: f32 = smoothstep(0.031,0.71,slope);
+            var rib: f32 = 0.37*ridgeA.x+0.39*mix(0.51,ridgeB.x,aaB)+0.24*mix(0.51,ridgeC.x,aaC);
+            var shoulder: f32 = exp(-max(0.0,-h)*(31.0-13.0*rib));
+            var frost: f32 = smoothstep(0.57,0.901,0.621*shoulder*mass+0.647*rib+0.31*toe);
+            var shelf: f32 = smoothstep(0.31,0.87,rib+0.31*fold);
+            var valley: f32 = exp(-39.0*abs(q.y-0.053-0.019*mass));
+            var ice: vec3f = mix(tint,vec3f(0.23,0.431,0.739),0.89);
+            var shadow: vec3f = vec3f(0.0007,0.0011,0.0029)+ice*k*(0.0031+0.043*valley);
+            var sun: f32 = bright*(0.029+0.071*shelf+0.209*frost)*(0.37+0.63*mass)*(0.197+0.803*shoulder);
+            var edgeSnow: f32 = stripLight(h,0.0019,aa)*smoothstep(0.43,0.81,crag+0.47*fold);
+            var flutes: vec3f = shadow+ice*(sun+0.227*edgeSnow)+tint*uniforms.power*0.053*exp(-abs(h)*191.0);
+            rock = mix(rock,flutes,1.0-smoothstep(-aa,aa,h));
+        }
         if (crown < blade && h > 0.0) {
             rock = tint*(veil+0.038*step(axis,-0.028)+0.32*uniforms.power*exp(-abs(axis+0.029)*190.0));
         }
-        var seam: f32 = exp(-abs(h)*290.0)*smoothstep(0.51,0.81,fold);
         var beacon: f32 = exp(-abs(v-0.76)*16.0-abs(side)*6.0)*smoothstep(0.016,0.05,height);
-        rock += tint*uniforms.power*(0.20*seam+1.8*beacon*(0.65+0.35*sin(2.0*phase+id)));
-        var back: vec3f = result.rgb+tint*0.095*mist*(1.0-smoothstep(0.10,0.16,h));
-        var base: f32 = smoothstep(0.0,0.035,q.y);
+        rock += tint*uniforms.power*(1.8*beacon*(0.65+0.35*sin(2.0*phase+id)));
         result = vec4f(mix(result.rgb,mix(back,rock,cover),base),mix(result.a,min(t,depth),step(0.5,cover*base)));
     }
     return result;
@@ -483,7 +669,7 @@ fn scene(uv: vec2f, px: f32) -> vec4f {
     var sky: vec2f = ray.xy/ray.z;
     var haze: f32 = exp(-5.8*abs(sky.y-0.027));
     var curtains: f32 = noise2(vec2f(14.0*sky.x+0.63*sky.y+sin(phase),sky.y*0.6+cos(phase)));
-    var air: vec3f = spectrum(0.48+0.26*sin(3.1*sky.x+phase))*(0.021+0.11*curtains*curtains);
+    var air: vec3f = spectrum(0.48+0.26*sin(3.1*sky.x+phase))*(0.013+0.073*curtains*curtains);
     var col: vec3f = air*haze+vec3f(0.001,0.001,0.004);
     // Place the charts beyond the last ridge. The skyline, glass and ground
     // occlude them before the foreground sparks are composited.
@@ -499,10 +685,10 @@ fn scene(uv: vec2f, px: f32) -> vec4f {
         var p: vec3f = eye+plane*ray;
         var tile: vec4f = floorCell(p.xz,phase);
         var wave: f32 = 0.5+0.5*sin(0.82*p.x+0.41*p.z-3.0*phase+1.3*sin(p.z*0.45+phase));
-        var width: f32 = 0.003+0.026*uniforms.fissure*(0.25+wave);
+        var width: f32 = 0.003+0.036*uniforms.fissure*(0.71+wave);
         var aa: f32 = max(0.001,plane*px*0.42/max(0.24,-ray.y));
-        var core: f32 = (1.0-smoothstep(width,width+aa,tile.z))*width/(width+aa*0.42);
-        var light: f32 = (core*6.2+0.15*exp(-tile.z*25.0))*(0.09+2.0*wave*wave);
+        var core: f32 = stripLight(tile.z,0.43*width,0.69*aa);
+        var light: f32 = (core*2.07+0.097*exp(-tile.z*25.0))*(0.171+1.79*wave*wave);
         var lift: f32 = 0.5+0.5*sin(phase*2.0+tile.w*19.0);
         // A narrow polished lip catches a second reflection outside the hot seam.
         var rim: f32 = exp(-abs(tile.z-width-0.012)*49.0);
@@ -513,12 +699,12 @@ fn scene(uv: vec2f, px: f32) -> vec4f {
         var slope: f32 = (0.16+0.69*lift)*roll+0.35*rim;
         var tilt: vec2f = tile.xy*slope+0.064*vec2f(sin(tile.w*91.0+phase),cos(tile.w*67.0-phase));
         var polish: f32 = noise2(p.xz*vec2f(1.8,8.3)+tile.w*31.0)-0.5;
-        tilt += 0.016*polish*tile.xy;
+        tilt += 0.009*polish*tile.xy;
         var n: vec3f = normalize(vec3f(tilt.x,1.0,tilt.y));
         var r: vec3f = reflect(ray,n);
         var fresnel: f32 = pow(1.0-clamp(-dot(n,ray),0.0,1.0),5.0);
-        var reflectance: f32 = uniforms.gloss*(0.22+0.56*fresnel)*(1.0-0.19*roll);
-        var tint: vec3f = spectrum(0.42+0.29*sin(p.x*0.21+phase)+0.12*tile.w);
+        var reflectance: f32 = uniforms.gloss*(0.27+0.61*fresnel)*(1.0-0.19*roll);
+        var tint: vec3f = mix(spectrum(0.42+0.29*sin(p.x*0.21+phase)+0.12*tile.w),vec3f(0.091,0.061,0.79),0.297);
         // Widen the secondary ray cone where a pixel straddles the bevel.
         var roughness: f32 = (0.16+3.2*roll*(1.0-roll)+1.72*rim)*aa;
         var reflected: vec3f = studio(r,phase,min(0.17,roughness));
@@ -547,8 +733,17 @@ fn scene(uv: vec2f, px: f32) -> vec4f {
         var bevelLight: f32 = roll*wave*(0.023+0.052*polish);
         var caustic: f32 = stripLight(tile.z-bevelEnd,0.006,0.75*aa)*wave*wave;
         col = reflected*reflectance*(0.53+0.47*opening)
-            +tint*(light+0.11*rim*wave+bevelLight+0.51*caustic)*uniforms.power*opening;
-        col += air*0.32*pow(1.0+ray.y,4.0);
+            +tint*(light+0.049*rim*wave+bevelLight+0.51*caustic)*uniforms.power*opening;
+        if (aa<0.117) {
+            if (tile.z<width+6.0*aa+0.031) {
+                var cut: vec3f = joint(col,p,ray,tile,aa,width,wave,tint);
+                col = mix(col,cut,opening*(1.0-smoothstep(0.033,0.117,aa)));
+            }
+            col += mineral(p,ray,tile,aa,phase,wave,width,tint)*opening;
+        }
+        var plasma: f32 = stripLight(tile.z,0.0043+0.006*uniforms.fissure,0.47*aa);
+        col += (0.91*tint+vec3f(0.091,0.031,0.17))*plasma*uniforms.power*(0.271+1.491*wave*wave)*opening;
+        col += air*0.223*pow(1.0+ray.y,4.0);
         col = mix(col,air,1.0-exp(-0.00071*plane*plane));
     }
     col += underglow(eye,ray,dist,phase);
