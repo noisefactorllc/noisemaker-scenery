@@ -24,19 +24,18 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 fn sq(x: f32) -> f32 { return x * x; }
 fn turn(p: vec2f, a: f32) -> vec2f { return p * cos(a) + vec2f(-p.y, p.x) * sin(a); }
 
 fn camera(t: f32) -> vec3f {
     var heave: f32 = 0.045 * sin(2.0 * t + 0.4);
-    return vec3f(0.85 * (uniforms.travel - 0.5), 1.55 + 0.42 * (uniforms.altitude - 0.5) + heave, 2.2 * (uniforms.approach - 0.5));
+    return vec3f(0.69 * (uniforms.travel - 0.5), 1.387 + 0.42 * (uniforms.altitude - 0.5) + heave, 2.2 * (uniforms.approach - 0.5));
 }
 
 fn viewRay(uv: vec2f, t: f32) -> vec3f {
     var film: vec2f = (uv - vec2f(0.5)) * uniforms.resolution / min(uniforms.resolution.y, uniforms.resolution.x * 1.24);
     film = turn(film, 0.010 * cos(t + 0.2));
-    var yz: vec2f = turn(vec2f(film.y, 1.02), -(0.045 - 0.03 * (uniforms.altitude - 0.5)));
+    var yz: vec2f = turn(vec2f(film.y, 0.821), -(0.101 - 0.03 * (uniforms.altitude - 0.5)));
     var xz: vec2f = turn(vec2f(film.x, yz.y), -0.07 * (uniforms.travel - 0.5));
     return normalize(vec3f(xz.x, yz.x, xz.y));
 }
@@ -52,6 +51,7 @@ fn expose(c: vec3f) -> vec3f {
     return sqrt(mix(film, colorGain, 0.24 - 0.17 * hot));
 }
 
+// Golden dusk pollen & warm sunlit mist specks drifting across the flooded Roman aqueduct canal.
 fn pollenMotes(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     var light: vec3f = vec3f(0.0);
     var sBoost: f32 = 0.45 + 0.85 * uniforms.sunlight;
@@ -78,7 +78,7 @@ fn pollenMotes(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var col: vec3f = mix(vec3f(1.15, 0.88, 0.48), vec3f(2.85, 2.02, 0.82), beamZone) * sBoost;
         light += col * (exp(-r) + 0.08 * exp(-0.18 * r)) * fade * glint / (1.0 + blur * 50.0);
     }
-    return light * uniforms.motes * 1.15;
+    return light * uniforms.motes * 0.39;
 }
 
 fn sampleGlow(uv: vec2f) -> vec3f {
@@ -106,5 +106,5 @@ fn draw(uv: vec2f) -> vec4f {
 
 @fragment
 fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
-    return draw(vec2f(uv.x, 1.0 - uv.y));
+    return draw(vec2f(uv.x,1.0-uv.y));
 }

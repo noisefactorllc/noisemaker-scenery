@@ -26,19 +26,18 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
 vec2 turn(vec2 p, float a) { return p * cos(a) + vec2(-p.y, p.x) * sin(a); }
 
 vec3 camera(float t) {
     float heave = 0.045 * sin(2.0 * t + 0.4);
-    return vec3(0.85 * (travel - 0.5), 1.55 + 0.42 * (altitude - 0.5) + heave, 2.2 * (approach - 0.5));
+    return vec3(0.69 * (travel - 0.5), 1.387 + 0.42 * (altitude - 0.5) + heave, 2.2 * (approach - 0.5));
 }
 
 vec3 viewRay(vec2 uv, float t) {
     vec2 film = (uv - vec2(0.5)) * resolution / min(resolution.y, resolution.x * 1.24);
     film = turn(film, 0.010 * cos(t + 0.2));
-    vec2 yz = turn(vec2(film.y, 1.02), -(0.045 - 0.03 * (altitude - 0.5)));
+    vec2 yz = turn(vec2(film.y, 0.821), -(0.101 - 0.03 * (altitude - 0.5)));
     vec2 xz = turn(vec2(film.x, yz.y), -0.07 * (travel - 0.5));
     return normalize(vec3(xz.x, yz.x, xz.y));
 }
@@ -81,7 +80,7 @@ vec3 pollenMotes(vec3 eye, vec3 ray, float depth, float t) {
         vec3 col = mix(vec3(1.15, 0.88, 0.48), vec3(2.85, 2.02, 0.82), beamZone) * sBoost;
         light += col * (exp(-r) + 0.08 * exp(-0.18 * r)) * fade * glint / (1.0 + blur * 50.0);
     }
-    return light * motes * 1.15;
+    return light * motes * 0.39;
 }
 
 vec3 sampleGlow(vec2 uv) {
@@ -97,7 +96,7 @@ vec3 sampleGlow(vec2 uv) {
 }
 
 vec4 draw(vec2 uv) {
-    ivec2 dims = textureSize(worldTex, 0);
+    ivec2 dims = ivec2(textureSize(worldTex, 0));
     ivec2 pixel = clamp(ivec2(uv * vec2(dims)), ivec2(0), dims - ivec2(1));
     vec4 scene = texelFetch(worldTex, pixel, 0);
     float t = 6.28318530718 * fract(time);

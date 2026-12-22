@@ -19,7 +19,7 @@ in vec2 v_texCoord;
 out vec4 fragColor;
 
 vec4 draw(vec2 uv) {
-    ivec2 dims = textureSize(worldTex, 0);
+    ivec2 dims = ivec2(textureSize(worldTex, 0));
     ivec2 hi = dims - ivec2(1);
     vec2 center = uv * vec2(dims);
     vec3 sum = vec3(0.0);
