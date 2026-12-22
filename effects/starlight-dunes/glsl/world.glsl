@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 precision highp float;
-
+precision highp int;
 uniform vec2 resolution;
 uniform float time;
 uniform float travel;
@@ -14,39 +14,34 @@ uniform float stars;
 uniform float airglow;
 uniform float ripples;
 uniform float moonlight;
-
+uniform highp sampler2D landTex;
+uniform highp sampler2D peakTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
-const float PERIOD_Z = 32.0;
-
-float sat(float x) { return clamp(x, 0.0, 1.0); }
-float sq(float x) { return x * x; }
-float wrapMod(float x, float m) { return x - m * floor(x / m); }
-
+float sat(float v) { return clamp(v,0.0,1.0); }
+float sq(float v) { return v*v; }
+float wrapMod(float x, float m) { return x-m*floor(x/m); }
 float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+    uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
 float noise2(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-        u.y
-    );
+    f = f*f*(vec2(3.0)-2.0*f);
+    return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),f.x),
+               mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0)),f.x),f.y);
 }
 
 float noise2Z(vec2 p, float repY) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 u = f * f * (vec2(3.0) - 2.0 * f);
     float y0 = wrapMod(i.y, repY);
     float y1 = wrapMod(i.y + 1.0, repY);
     return mix(
@@ -56,330 +51,318 @@ float noise2Z(vec2 p, float repY) {
     );
 }
 
-float fbm4(vec2 p) {
+float fbm4Clean(vec2 coord) {
+    vec2 p = coord;
     float s = 0.0;
     float a = 0.5;
-    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
     for (int i = 0; i < 4; i++) {
         s += a * noise2(p);
-        p = rot * p * 2.03 + vec2(13.7, 9.3);
+        p = vec2(p.x * 1.624 - p.y * 1.218, p.x * 1.218 + p.y * 1.624) + vec2(13.7, 9.3);
         a *= 0.5;
     }
     return s;
 }
 
-// Sinuous Sahara hero dune spine curving cleanly over PERIOD_Z
-float heroCrestX(float pzLin) {
-    float a = pzLin * (TAU / PERIOD_Z);
-    return 2.35 * sin(a) + 0.78 * cos(2.0 * a + 0.55);
+float crest(float z) {
+    float a = z*(TAU/32.0);
+    return -1.743*sin(2.0*a+0.107)-0.471*cos(a-0.21)-0.39*sin(3.0*a+0.257);
 }
 
-// Asymmetric knife-edge dune crest profile with bounded slope at apex
-float knifeProfile(float d, float wLeft, float wRight) {
-    float s = (d < 0.0) ? (-d / wLeft) : (d / wRight);
-    float sSmooth = sqrt(s * s + 0.0036) - 0.06;
-    return exp(-sSmooth * sSmooth * 0.45 - sSmooth * 0.62);
-}
-
-// Sculpted Sahara erg heightfield with sinuous hero spine and flanking star-dune ridges
-float duneHeight(vec2 xz, float zScroll) {
-    float pzLin = xz.y + zScroll;
-    float a = pzLin * (TAU / PERIOD_Z);
-
-    float cx = heroCrestX(pzLin);
-    float crestAmp = 2.65 + 0.52 * sin(a + 0.9) + 0.26 * cos(2.0 * a - 0.4);
-    float hHero = crestAmp * knifeProfile(xz.x - cx, 5.4, 2.35);
-
-    // Secondary flanking parallel barchan dune chains sweeping out across left and right desert floor
-    float leftCrest = -9.5 + 2.6 * cos(a + 0.4) + 1.1 * sin(2.0 * a - 0.7);
-    float hLeft = (2.10 + 0.45 * cos(a - 0.5)) * knifeProfile(xz.x - leftCrest, 4.8, 2.5);
-
-    float rightCrest = 10.2 + 2.8 * sin(a - 0.8) - 0.95 * cos(2.0 * a + 0.3);
-    float hRight = (2.25 + 0.48 * sin(a + 1.4)) * knifeProfile(xz.x - rightCrest, 5.0, 2.4);
-
-    // Repeating outer erg waves for endless starlit desert horizon depth
-    float outerWave = abs(sin(xz.x * 0.14 + 0.85 * sin(a) + 0.45 * cos(xz.x * 0.06 - a)));
-    float outerMask = smoothstep(7.5, 19.0, abs(xz.x - cx));
-    float hOuter = (1.0 - pow(max(1e-4, outerWave), 0.68)) * 1.95 * outerMask;
-
-    float baseUndul = 0.24 * sin(a + xz.x * 0.11) + 0.12 * cos(2.0 * a - xz.x * 0.18);
-    return max(max(hHero, max(hLeft, hRight)), hOuter) + baseUndul;
-}
-
-// High-desert starry night sky with tilted Milky Way galactic core, dark dust rifts, and emerald-gold horizon airglow
-vec3 evalStarlightSky(vec3 rd, float t) {
-    float mwBoost = sat(milkyway);
-    float stBoost = sat(stars);
-    float agBoost = sat(airglow);
-    float up = sat(rd.y);
-    float az = atan(rd.x, max(rd.z, 0.001));
-
-    // Deep cosmic indigo-navy night zenith warming gently into subtle sage-amber horizon airglow
-    vec3 zenCol = vec3(0.008, 0.015, 0.032);
-    vec3 midCol = vec3(0.018, 0.031, 0.056);
-    vec3 glowLeft = vec3(0.052, 0.082, 0.068);
-    vec3 glowRight = vec3(0.098, 0.074, 0.044);
-    vec3 horAirglow = mix(glowLeft, glowRight, smoothstep(-0.42, 0.46, az)) * (0.38 + 0.68 * agBoost);
-
-    vec3 sky = mix(horAirglow, midCol, smoothstep(0.0, 0.20, up));
-    sky = mix(sky, zenCol, smoothstep(0.16, 0.66, up));
-
-    // Tilted diagonal Milky Way galactic plane sweeping from upper-left down to right-center horizon
-    vec2 sPos = vec2(az, up);
-    vec2 gCenter = vec2(0.06, 0.26);
-    vec2 rel = sPos - gCenter;
-    float ang = 0.74;
-    float ca = cos(ang);
-    float sa = sin(ang);
-    vec2 g = vec2(rel.x * ca - rel.y * sa, rel.x * sa + rel.y * ca);
-
-    float mwMask = exp(-sq(g.y * 4.2)) * smoothstep(0.004, 0.09, up);
-    if (mwBoost > 0.01 && rd.y > -0.01) {
-        float bandEnv = exp(-sq(g.y * 3.4)) * smoothstep(0.004, 0.09, up);
-        float innerEnv = exp(-sq(g.y * 6.8)) * smoothstep(0.008, 0.10, up);
-        float coreEnv = exp(-sq(g.y * 8.4) - sq((g.x - 0.10) * 2.5)) * smoothstep(0.01, 0.11, up);
-
-        // Domain-warped galactic star-clouds and delicate dark dust filaments
-        float w1 = fbm4(g * vec2(2.8, 4.6) + vec2(1.4, -0.7));
-        float w2 = fbm4(g * vec2(6.4, 9.8) + vec2(w1 * 1.4, -w1 * 1.1));
-        float w3 = fbm4(g * vec2(14.0, 19.5) + vec2(w2 * 1.2, w1 * 0.9));
-        float riftW = fbm4(g * vec2(4.8, 8.6) + vec2(-2.1, 1.4) + vec2(w1 * 0.85, -w2 * 0.45));
-        float riftFine = fbm4(g * vec2(12.5, 18.0) + vec2(riftW * 1.3, -w1 * 0.9));
-
-        float softCloud = 0.42 + 0.58 * (w1 * 0.45 + w2 * 0.35 + w3 * 0.20);
-        float coreCloud = 0.36 + 0.64 * (w2 * 0.52 + w3 * 0.48);
-
-        // Soft feathered dark cosmic dust rift cutting organically through the galactic bulge
-        float riftCenter = (riftW - 0.5) * 0.14;
-        float riftMain = exp(-sq((g.y - riftCenter) * 16.5)) * smoothstep(0.24, 0.64, riftW * 0.58 + riftFine * 0.42);
-        float riftBranch = exp(-sq((g.y + 0.082 - (riftFine - 0.5) * 0.085) * 22.0)) * smoothstep(0.36, 0.74, riftFine) * 0.68;
-        float riftFilament = exp(-sq((g.y - 0.068 + (w3 - 0.5) * 0.07) * 26.0)) * smoothstep(0.46, 0.80, w3) * 0.52;
-        float dustAbsorb = sat(riftMain * 0.90 + riftBranch * 0.72 + riftFilament);
-        float dustMask = 1.0 - dustAbsorb;
-
-        vec3 outerSapphire = vec3(0.085, 0.145, 0.295) * bandEnv * softCloud;
-        vec3 milkyHaze = vec3(0.24, 0.27, 0.38) * innerEnv * (0.45 + 0.55 * w2);
-        vec3 warmBulge = vec3(0.78, 0.50, 0.28) * coreEnv * coreCloud;
-        vec3 amberEdge = vec3(0.42, 0.23, 0.12) * innerEnv * dustAbsorb * smoothstep(0.32, 0.72, w2) * 0.55;
-        vec3 roseNebula = vec3(0.48, 0.24, 0.54) * exp(-sq((g.x + 0.10) * 4.2) - sq((g.y + 0.02) * 9.5)) * (0.40 + 0.60 * w3);
-
-        vec3 mwCol = (outerSapphire * 0.72 + milkyHaze * 0.62 + warmBulge * 0.96 + roseNebula * 0.46) * dustMask + amberEdge;
-        sky += mwCol * mwBoost * 0.92;
-    }
-
-    // Spherical cosine-corrected multi-scale desert starfield avoiding zenith elongation
-    if (stBoost > 0.01 && rd.y > 0.01) {
-        float hFade = smoothstep(0.01, 0.08, up);
-        float galCore = exp(-sq(g.y * 5.2)) * mwBoost;
-        float elev = asin(up);
-        float cosEl = max(0.22, cos(elev));
-        vec2 sph = vec2(az * cosEl, elev);
-
-        // Dense crisp micro-starfield concentrated along the galactic plane
-        vec2 stUVM = sph * 210.0 + vec2(4.7, -2.3);
-        vec2 cM = floor(stUVM);
-        vec2 fM = fract(stUVM) - vec2(0.5);
-        float hM = hash21(cM + vec2(91.0, 23.0));
-        if (hM > 0.84 - galCore * 0.38) {
-            vec2 jM = (vec2(hash21(cM + 1.9), hash21(cM + 7.3)) - 0.5) * 0.70;
-            float dM = exp(-dot(fM - jM, fM - jM) * 480.0);
-            float bM = 0.28 + 0.72 * hash21(cM + vec2(31.0, 67.0));
-            vec3 sColM = mix(vec3(0.76, 0.86, 1.0), vec3(1.0, 0.90, 0.76), hash21(cM + vec2(13.0, 41.0)));
-            sky += sColM * dM * bM * stBoost * hFade * (0.38 + 0.85 * galCore);
-        }
-
-        // Fine pinpoint stars across full dome
-        vec2 stUV0 = sph * 124.0 + vec2(3.1, -1.9);
-        vec2 c0 = floor(stUV0);
-        vec2 f0 = fract(stUV0) - vec2(0.5);
-        float h0 = hash21(c0 + vec2(37.0, 73.0));
-        if (h0 > 0.87 - galCore * 0.26) {
-            vec2 j0 = (vec2(hash21(c0 + 2.3), hash21(c0 + 6.7)) - 0.5) * 0.70;
-            float d0 = exp(-dot(f0 - j0, f0 - j0) * 450.0);
-            float b0 = 0.38 + 0.62 * hash21(c0 + vec2(17.0, 41.0));
-            vec3 sCol0 = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.88, 0.72), hash21(c0 + vec2(5.0, 29.0)));
-            sky += sCol0 * d0 * b0 * stBoost * hFade * (0.55 + 0.85 * galCore);
-        }
-
-        // Mid-brightness field stars with subtle twinkle
-        vec2 stUV1 = sph * 62.0;
-        vec2 c1 = floor(stUV1);
-        vec2 f1 = fract(stUV1) - vec2(0.5);
-        float h1 = hash21(c1 + vec2(11.0, 29.0));
-        if (h1 > 0.89 - galCore * 0.14) {
-            vec2 j1 = (vec2(hash21(c1 + 3.7), hash21(c1 + 9.1)) - 0.5) * 0.66;
-            float d1 = exp(-dot(f1 - j1, f1 - j1) * 420.0);
-            float tw1 = 0.72 + 0.28 * sin(2.0 * t + h1 * 55.0);
-            float tintH = hash21(c1 + vec2(51.0, 17.0));
-            vec3 sCol1 = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.86, 0.68), tintH);
-            sky += sCol1 * d1 * tw1 * stBoost * hFade * 0.92;
-        }
-
-        // Prominent round guide stars with spectral tint
-        vec2 stUV2 = sph * 28.0 + vec2(7.3, -3.1);
-        vec2 c2 = floor(stUV2);
-        vec2 f2 = fract(stUV2) - vec2(0.5);
-        float h2 = hash21(c2 + vec2(71.0, 13.0));
-        if (h2 > 0.946) {
-            vec2 j2 = (vec2(hash21(c2 + 5.2), hash21(c2 + 8.6)) - 0.5) * 0.60;
-            float d2 = exp(-dot(f2 - j2, f2 - j2) * 340.0);
-            float tw2 = 0.76 + 0.24 * cos(t + h2 * 40.0);
-            float tintH2 = hash21(c2 + vec2(19.0, 83.0));
-            vec3 sCol2 = mix(vec3(0.78, 0.88, 1.0), vec3(1.0, 0.78, 0.52), tintH2);
-            sky += sCol2 * d2 * tw2 * stBoost * smoothstep(0.02, 0.11, up) * 1.25;
+// Inside a grid cell the ray cuts each bilinear patch in a quadratic.
+// Use the nearer positive root, including a tangent within the interval.
+float cutPatch(vec4 h, vec2 uv, vec2 vel, float height, float dy, float span) {
+    if (height+min(dy,0.0)*span>max(max(h.x,h.y),max(h.z,h.w))) { return 100.0; }
+    vec2 sl = h.yz-vec2(h.x);
+    float twist = h.x-h.y-h.z+h.w;
+    float c = height-h.x-dot(uv,sl)-twist*uv.x*uv.y;
+    if (c<=0.0) { return 0.0; }
+    float m = dy-dot(vel,sl)-twist*dot(uv,vel.yx);
+    float q = -twist*vel.x*vel.y;
+    float disc = m*m-4.0*q*c;
+    if (disc>=0.0) {
+        float denom = sqrt(disc)-m;
+        if (denom>0.0000001) {
+            float root = 2.0*c/denom;
+            if (root<=span) { return root; }
         }
     }
-
-    return sky;
+    return 100.0;
 }
 
-// Trace Sahara sand dune heightfield with Lipschitz-safe step, sky early-out, and bracketed bisection
-float traceDunes(vec3 eye, vec3 ray, float maxDist, float zScroll) {
-    if (ray.y > 0.24) { return maxDist; }
-    float tm = 0.24;
-    float lastT = tm;
-    for (int i = 0; i < 144; i++) {
-        if (tm > maxDist) { break; }
-        vec3 p = eye + ray * tm;
-        if (p.y > 4.2 && ray.y > 0.0) { return maxDist; }
-        float h = duneHeight(p.xz, zScroll);
-        if (p.y <= h) {
-            float lo = lastT;
-            float hi = tm;
-            for (int b = 0; b < 6; b++) {
-                float mid = 0.5 * (lo + hi);
-                vec3 pm = eye + ray * mid;
-                if (pm.y <= duneHeight(pm.xz, zScroll)) { hi = mid; } else { lo = mid; }
+vec4 channelAt(vec2 p) {
+    vec2 grid = vec2(clamp(p.x*8.0+255.5,0.001,510.999),wrapMod(p.y*12.0-0.5,384.0));
+    ivec2 i = ivec2(int(grid.x),int(grid.y)%384);
+    ivec2 j = ivec2(i.x,(i.y+1)%384);
+    vec2 f = fract(grid);
+    vec4 a = mix(texelFetch(landTex,i,0),texelFetch(landTex,i+ivec2(1,0),0),f.x);
+    vec4 b = mix(texelFetch(landTex,j,0),texelFetch(landTex,j+ivec2(1,0),0),f.x);
+    return mix(a,b,f.y);
+}
+
+// Skip empty tiles. Within a cell the height along the ray is quadratic
+// because the same bilinear floor is used for contact and shading.
+float terrain(vec3 eye, vec3 ray, float limit) {
+    vec2 gridOrigin = eye.xz*vec2(8.0,12.0)+vec2(255.5,-0.5);
+    vec2 velocity = ray.xz*vec2(8.0,12.0);
+    vec2 dir = step(vec2(0.0),velocity);
+    vec2 inv = (dir*2.0-vec2(1.0))/max(abs(velocity),vec2(0.0000001));
+    if (gridOrigin.x<0.001 || gridOrigin.x>510.999) { return 180.0; }
+    float span = min(limit,(mix(0.001,510.999,dir.x)-gridOrigin.x)*inv.x);
+    float a = 0.0;
+    float checkTo = 0.0;
+    for (int k = 0; k<1650; k++) {
+        if (a>=span) { break; }
+        float h = eye.y+ray.y*a;
+        if (ray.y>0.0 && h>4.51) { break; }
+        vec2 g = gridOrigin+velocity*(a+0.000026);
+        if (g.x<0.0 || g.x>=511.0) { break; }
+        if (a>=checkTo-0.000001) {
+            vec2 tile = floor(g*0.125);
+            vec2 boundary = ((tile+dir)*8.0-gridOrigin)*inv;
+            checkTo = min(span,min(boundary.x,boundary.y));
+            vec2 roof = texelFetch(peakTex,ivec2(int(tile.x),(int(tile.y)+384)%48),0).xy;
+            float ceiling = min(roof.x,roof.y);
+            if (min(h,eye.y+ray.y*checkTo)>ceiling) {
+                a = max(a+0.00001,checkTo);
+                continue;
             }
-            return hi;
         }
-        lastT = tm;
-        float clearance = p.y - h;
-        tm += max(0.025, clearance * 0.44 + 0.0065 * tm);
+        vec2 cell = floor(g);
+        vec2 next = (cell+dir-gridOrigin)*inv;
+        float b = min(span,min(next.x,next.y));
+        ivec2 i = ivec2(int(cell.x),(int(cell.y)+3072)%384);
+        ivec2 j = ivec2(i.x+1,(i.y+1)%384);
+
+        vec3 ll = texelFetch(landTex,i,0).xyz;
+        vec3 lr = texelFetch(landTex,ivec2(j.x,i.y),0).xyz;
+        vec3 ul = texelFetch(landTex,ivec2(i.x,j.y),0).xyz;
+        vec3 ur = texelFetch(landTex,j,0).xyz;
+        vec2 uv = gridOrigin+velocity*a-cell;
+        vec4 stoss = vec4(ll.x,lr.x,ul.x,ur.x);
+        vec4 slip = vec4(ll.y,lr.y,ul.y,ur.y);
+        // The crest varies linearly in this row, so the two sides
+        // divide the ray interval at a single, exact crossing.
+        float edge = mix(ll.z,ul.z,uv.y)+uv.x*0.125;
+        float slope = ray.x+(ul.z-ll.z)*velocity.y;
+        float width = max(0.0,b-a);
+        vec4 front = stoss;
+        vec4 rear = slip;
+        if (edge>0.0) { front = slip; rear = stoss; }
+        if (edge==0.0 && slope>0.0) { front = slip; rear = stoss; }
+        float split = width;
+        if (edge*(edge+slope*width)<0.0) { split = -edge/slope; }
+        float t0 = cutPatch(front,uv,velocity,h,ray.y,split);
+        if (t0<99.0) { return a+t0; }
+        if (split<width) {
+            float t1 = cutPatch(rear,uv+velocity*split,velocity,h+ray.y*split,ray.y,width-split);
+            if (t1<99.0) { return a+split+t1; }
+        }
+        a = max(a+0.00001,b);
     }
-    if (ray.y < 0.008) {
-        return min(maxDist - 0.1, max(tm, (0.2 - eye.y) / min(-0.004, ray.y)));
-    }
-    return maxDist;
+    return 180.0;
+}
+float heightAt(vec2 p) {
+    vec2 h = channelAt(p).xy;
+    return min(h.x,h.y);
 }
 
-// Soft analytic horizon shadow cast rightward from the hero dune spine onto the adjacent leeward trough
-float evalDuneShadow(vec3 p, vec3 moonDir, float zScroll) {
+// Equal area chart centred on the forward axis. Convolve distant
+// pinpoints with the pixel footprint, keeping the energy of each star.
+vec3 starLayer(vec2 uv, float freq, float odds, float energy, float pixel, float t) {
+    vec2 pos = uv*freq+vec2(3.71,-1.133)*freq;
+    vec2 i = floor(pos);
+    float seed = hash21(i);
+    if (seed>=odds) { return vec3(0.0); }
+    float grade = hash21(i+vec2(273.0,37.0));
+    float radius = 0.00029+(0.00043+0.00043*sq(sq(grade)))*sq(sq(grade));
+    vec2 delta = vec2(hash21(i+vec2(91.0)),hash21(i+vec2(511.0,23.0)))-vec2(0.5);
+    vec2 d = (fract(pos)-vec2(0.5)-0.673*delta)/freq;
+    float area = sq(radius)+sq(pixel);
+    float spot = dot(d,d)/area;
+    float disc = exp(-spot);
+    float halo = sq(grade)*0.041*exp(-0.095*spot);
+    float heat = hash21(i+vec2(437.0,-113.0));
+    vec3 tint = mix(vec3(0.57,0.739,1.291),vec3(1.43,0.831,0.49),sq(heat));
+    float scintillation = 1.0+0.169*sin(3.0*t+91.37*seed);
+    return tint*((disc+halo)*energy*scintillation*(0.33+0.69*grade)*sq(radius)/area);
+}
+
+vec3 air(vec3 ray) {
+    float h = min(1.0,abs(ray.y));
+    float yaw = smoothstep(-0.61,0.51,ray.x);
+    vec3 dust = mix(vec3(0.059,0.081,0.047),vec3(0.103,0.067,0.027),yaw);
+    vec3 glow = dust*exp(-h*13.4)*(0.21+0.74*airglow);
+    return glow+mix(vec3(0.013,0.023,0.039),vec3(0.003,0.005,0.017),smoothstep(0.0,0.53,h));
+}
+vec3 sky(vec3 ray, float t, vec3 base) {
+    float h = sat(ray.y);
+    vec2 chart = ray.xy*sqrt(2.0/max(0.01,1.0+ray.z));
+    vec2 p = chart-vec2(0.397,0.18);
+    vec2 g = vec2(0.879*p.x-0.477*p.y,0.477*p.x+0.879*p.y);
+    float fade = smoothstep(0.0,0.081,h);
+    float belt = exp(-sq(g.y*5.71))*milkyway;
+    float dust = 0.0;
+    vec3 col = base;
+    if (abs(g.y)<0.67 && h>0.0) {
+        float w = fbm4Clean(g*vec2(3.41,6.71)+vec2(1.4,-0.7));
+        float a = fbm4Clean(g*vec2(11.37,18.97)+vec2(w,-0.831*w));
+        float b = fbm4Clean(g*vec2(31.71,41.53)+vec2(0.671*a,0.27*w));
+        float m = fbm4Clean(g*vec2(83.17,137.0)+vec2(-1.673*b,w));
+        float cluster = max(0.0,0.317*a+0.391*b+0.221*m+0.071*w);
+        float core = exp(-sq(g.y*11.97)-sq((g.x-0.091)*3.137));
+        float bar = exp(-sq((g.y+0.041)*13.317));
+        float stream = g.y-0.023+0.171*(w-0.46)+0.141*(a-0.47)+0.091*(b-0.47)+0.071*(m-0.51);
+        float lane = exp(-sq(stream*27.1))+0.41*exp(-sq((stream-0.057+0.127*(b-0.51))*29.1));
+        float veil = smoothstep(0.191,0.737,0.37*b+0.43*a+0.2*w);
+        dust = 1.0-exp(-3.31*lane*(0.17+veil)*exp(-sq(g.y*7.31)));
+        vec3 mist = vec3(0.031,0.051,0.097)*exp(-sq(g.y*4.039))*sq(0.43+w);
+        vec3 coreLight = vec3(1.79,1.197,0.791)*core+vec3(0.227,0.195,0.333)*bar;
+        float knots = sq(smoothstep(0.451,0.717,cluster));
+        vec3 knotsCol = vec3(0.419,0.491,0.957)*knots*bar;
+        vec3 light = (mist+coreLight*sq(cluster)*(0.231+1.57*cluster)+knotsCol)*(1.0-0.976*dust);
+        light += vec3(0.257,0.107,0.073)*core*dust*sq(1.0-veil);
+        col += light*milkyway*fade*(0.233+0.47*sq(noise2(chart*311.0)));
+    }
+    float px = 0.491/min(resolution.y,resolution.x*1.24);
+    float swarm = belt*(1.0-0.941*dust);
+    vec3 pin = starLayer(chart,219.0,0.103+0.5*swarm,0.93,px,t);
+    pin += starLayer(chart,116.0,0.109+0.45*swarm,1.63,px,t);
+    pin += starLayer(chart,51.0,0.117+0.19*swarm,4.93,px,t);
+    pin += starLayer(chart,23.0,0.069+0.11*swarm,13.71,px,t);
+    return col+pin*stars*smoothstep(0.0,0.083,h)*(0.367+swarm*0.53);
+}
+
+float shadow(vec3 p, vec3 sun) {
     float sh = 1.0;
-    float st = 0.55;
-    for (int i = 0; i < 6; i++) {
-        vec3 sp = p + moonDir * st;
-        float h = duneHeight(sp.xz, zScroll);
-        float diff = sp.y - h;
-        sh = min(sh, smoothstep(-0.08, 0.35 + 0.05 * st, diff));
-        st += 0.85 + 0.35 * float(i);
+    float d = 0.19;
+    for (int i = 0; i<9; i++) {
+        vec3 q = p+sun*d;
+        float h = q.y-heightAt(q.xz);
+        sh = min(sh,smoothstep(-0.041-0.029*d,0.019+0.069*d,h));
+        d = d*1.571+0.077;
     }
     return sh;
 }
 
-// Shade crisp wind-rippled Sahara sand under cool silver moonlight and warm galactic sky bounce
-vec3 shadeDuneSand(vec3 p, vec3 eye, vec3 ray, float zScroll, vec3 moonDir) {
-    float pzLin = p.z + zScroll;
-    float ripAmt = sat(ripples);
-    float mBoost = 0.45 + 0.85 * sat(moonlight);
-    float mwBoost = sat(milkyway);
-    float dist = length(p - eye);
-    float distAtten = exp(-dist * 0.038);
-
-    float e = 0.045;
-    float hL = duneHeight(p.xz - vec2(e, 0.0), zScroll);
-    float hR = duneHeight(p.xz + vec2(e, 0.0), zScroll);
-    float hD = duneHeight(p.xz - vec2(0.0, e), zScroll);
-    float hU = duneHeight(p.xz + vec2(0.0, e), zScroll);
-    vec3 nBase = normalize(vec3(hL - hR, 2.0 * e, hD - hU));
-
-    // Nonuniform slope-coupled high-frequency wind ripples, trough self-shadowing, and fine sand grain
-    float cx = heroCrestX(pzLin);
-    float slopeDot = dot(nBase, moonDir);
-    float windward = smoothstep(0.04, 0.34, slopeDot);
-    float slipFace = 1.0 - smoothstep(-0.32, -0.02, nBase.x);
-    float ripMod = 0.62 + 0.52 * noise2Z(vec2(p.x * 0.85, pzLin * 0.625), 20.0);
-    float ripWarp = noise2Z(vec2(p.x * 1.45, pzLin * 1.125), 36.0) * 3.8 + noise2Z(vec2(p.x * 3.8, pzLin * 2.75), 88.0) * 1.1;
-    // Asymmetric peaked wind-ripple profile coupled to cross-slope angle
-    float slopeShear = nBase.x * 5.2;
-    float ph1 = p.x * 23.5 + pzLin * (92.0 * TAU / PERIOD_Z) + ripWarp + slopeShear;
-    float ph2 = p.x * 41.0 + pzLin * (152.0 * TAU / PERIOD_Z) - ripWarp * 0.7;
-    float ripWave = sin(ph1) + 0.34 * sin(2.0 * ph1 + 0.45) + 0.24 * sin(ph2);
-    float ripDeriv = cos(ph1) + 0.68 * cos(2.0 * ph1 + 0.45) + 0.42 * cos(ph2);
-    float fineGrain = noise2Z(vec2(p.x * 46.0, pzLin * 40.0), 1280.0);
-    float microGrain = hash21(floor(vec2(p.x * 165.0 + sin(pzLin * (6.0 * TAU / PERIOD_Z)) * 11.0, wrapMod(pzLin, PERIOD_Z) * 165.0 + cos(p.x * 4.3) * 9.0)));
-
-    float ripMask = windward * ripAmt * ripMod * distAtten;
-    float fineFade = exp(-dist * 0.085);
-    vec3 n = normalize(nBase + vec3(
-        ripDeriv * 0.16 * ripMask + (fineGrain - 0.5) * 0.08 * fineFade,
-        0.0,
-        ripDeriv * 0.24 * ripMask + (microGrain - 0.5) * 0.05 * fineFade
-    ));
-
-    // Ripple trough self-shadowing and windward-leeward mineral contrast
-    float troughAO = 1.0 - sat((-ripWave) * 0.18 * ripMask);
-    vec3 sandCool = vec3(0.30, 0.29, 0.35);
-    vec3 sandWarm = vec3(0.41, 0.31, 0.25);
-    vec3 sandBase = mix(sandCool, sandWarm, smoothstep(-3.0, 12.0, p.x - cx) * 0.65);
-    sandBase *= troughAO * (0.92 + 0.12 * (fineGrain - 0.5) * fineFade);
-
-    float sh = evalDuneShadow(p, moonDir, zScroll);
-    float ndl = sat(dot(n, moonDir));
-    float ripSelfSh = smoothstep(-0.35, 0.55, ripWave + 0.35);
-    float effLight = ndl * sh * mix(1.0, 0.72 + 0.34 * ripSelfSh, ripMask * 0.75);
-    vec3 hVec = normalize(moonDir - ray);
-    float crestSpec = pow(sat(dot(n, hVec)), 28.0) * sh * 0.18;
-    // Subtle sparse crystalline quartz sand flecks catching silver moonlight
-    float sparkle = pow(max(1e-4, microGrain), 30.0) * smoothstep(0.18, 0.58, ndl) * sh * fineFade * 0.24;
-
-    // Deep velvety cobalt-indigo blue shadow depth in leeward slip faces and troughs
-    float inShadow = 1.0 - sat(effLight * 2.2);
-    vec3 deepShadowBlue = vec3(0.014, 0.028, 0.068);
-    vec3 skyBounce = mix(deepShadowBlue, vec3(0.056, 0.074, 0.122), sat(n.y * 0.5 + 0.5));
-    vec3 shadowTint = mix(skyBounce, deepShadowBlue * 0.85, slipFace * 0.45 * inShadow);
-    vec3 mwFill = vec3(0.048, 0.042, 0.040) * mwBoost * sat(n.y * 0.6 + 0.4) * (0.55 + 0.45 * (1.0 - inShadow));
-    vec3 moonLit = vec3(0.96, 0.97, 1.08) * effLight * mBoost * 0.94;
-    return sandBase * (shadowTint + mwFill + moonLit) + vec3(0.86, 0.90, 1.0) * (crestSpec + sparkle) * mBoost;
+vec3 sand(vec3 p, vec3 ray, float dist) {
+    vec4 c = channelAt(p.xz);
+    float e = clamp(0.083+0.000349*dist*dist,0.083,0.274);
+    vec2 a = channelAt(p.xz+vec2(e,0.0)).xy-channelAt(p.xz-vec2(e,0.0)).xy;
+    vec2 b = channelAt(p.xz+vec2(0.0,e)).xy-channelAt(p.xz-vec2(0.0,e)).xy;
+    float w = max(0.00047,dist*0.49/min(resolution.y,resolution.x*1.24));
+    vec2 slope = mix(vec2(a.x,b.x),vec2(a.y,b.y),smoothstep(-w,w,c.z))/(2.0*e);
+    vec3 face = normalize(vec3(-slope.x,1.0,-slope.y));
+    vec3 moon = normalize(vec3(-0.873,0.297,0.389));
+    float pixel = 2.0*w/max(0.031,-dot(ray,face));
+    float windward = smoothstep(-0.047,0.239,-face.x);
+    float slipFace = smoothstep(0.071,0.419,face.x);
+    float sh = shadow(p,moon);
+    // Project the phase gradient onto the tangent plane along the ray.
+    // Oblique sand waves survive when their spacing still spans pixels.
+    vec3 wave = vec3(39.1,0.0,-148.0*TAU/32.0);
+    float spread = 2.0*w*length(wave+face*(dot(ray,wave)/max(0.031,-dot(ray,face))));
+    float fine = 1.0-smoothstep(0.059,0.171,pixel);
+    float ripple = ripples*exp(-0.139*sq(spread))*windward*(1.0-smoothstep(13.0,23.0,dist));
+    float warp = noise2Z(p.xz*vec2(1.31,1.125),36.0);
+    float ripWarp = 6.73*warp+1.371*noise2Z(p.xz*vec2(4.1,3.0),96.0)+0.593*noise2Z(p.xz*vec2(11.37,13.0),416.0);
+    ripWarp += 0.23*noise2Z(p.xz*vec2(23.1,37.5),1200.0);
+    float fork = noise2Z(p.xz*vec2(1.97,2.25),72.0);
+    float branch = smoothstep(0.37,0.77,fork);
+    float phase = dot(p,wave)+ripWarp+3.83*sin(p.x*1.4+p.z*TAU/4.0);
+    phase += branch*3.31*sin(phase*0.25+0.691*p.x+0.673*warp);
+    float waves = sin(phase)+0.32*sin(2.0*phase+0.48)*fine;
+    float furrow = cos(phase)+0.63*cos(2.0*phase+0.48)*fine;
+    float avalanche = noise2Z(p.xz*vec2(3.47,21.0),672.0);
+    float grain = noise2Z(p.xz*vec2(57.0,67.0),2144.0)-0.5;
+    float lit = ripple*furrow*(0.083+0.097*c.w);
+    vec3 n = normalize(face+vec3(lit+0.211*grain*fine,0.0,-0.63*lit+0.053*slipFace*(avalanche-0.5)));
+    float ndl = sat(dot(n,moon));
+    float bounce = (0.027+0.071*face.y)*(0.81+0.39*warp+0.39*grain*fine);
+    float fall = exp(-max(0.0,c.z)*0.79)*slipFace;
+    float traces = sq(1.0-avalanche)*fall*0.253*(1.0-smoothstep(0.061,0.179,pixel));
+    vec3 base = mix(vec3(0.211,0.22,0.261),vec3(0.249,0.193,0.163),smoothstep(-3.71,8.13,c.z));
+    float ao = 1.0+0.209*waves*ripple+0.31*grain*fine;
+    vec3 shade = vec3(0.389,0.417,0.691)*bounce*(1.0-0.49*slipFace);
+    shade += vec3(0.187,0.169,0.153)*traces;
+    float spill = exp(-0.479*abs(c.z))*(0.87+0.23*warp+0.13*grain*fine);
+    shade += vec3(0.071,0.051,0.043)*spill*slipFace*(0.51+0.49*face.z);
+    float seeds = noise2Z(p.xz*vec2(129.0,117.0),3744.0);
+    float glint = smoothstep(0.94,0.999,seeds)*fine;
+    float leeGrain = (seeds-0.5)*(0.11+0.28*slipFace);
+    float ridge = exp(-sq((c.z+0.021*grain*fine)*14.0));
+    float sheen = pow(sat(dot(n,normalize(moon-ray))),17.0);
+    vec3 light = vec3(1.0,0.931,0.991)*(ndl+0.341*sheen+0.37*ridge+0.39*glint);
+    return base*ao*(1.0+leeGrain*fine)*(shade+light*sh*(0.29+0.719*moonlight));
 }
 
-void main() {
-    vec2 res = max(resolution, vec2(1.0));
-    vec2 uv = (v_texCoord - vec2(0.5)) * res / min(res.y, res.x * 1.24);
-    float t = time * TAU;
-    float zScroll = fract(travel) * PERIOD_Z;
-
-    float swayX = (sat(drift) - 0.5) * 2.2 + 0.20 * sin(t);
-    float spineX = heroCrestX(zScroll + 2.5);
-    float baseH = duneHeight(vec2(spineX - 1.2 + swayX, 0.0), zScroll);
-    vec3 eye = vec3(spineX - 1.2 + swayX, baseH + 1.48 + (sat(altitude) - 0.5) * 1.15 + 0.04 * cos(2.0 * t), 0.0);
-    vec3 lookAt = vec3(heroCrestX(zScroll + 14.0) + swayX * 0.25, baseH + 2.45 + (sat(altitude) - 0.5) * 0.35, 16.0);
-    vec3 fwd = normalize(lookAt - eye);
-    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
-    vec3 up = cross(fwd, right);
-    vec3 ray = normalize(fwd * 0.78 + right * uv.x + up * uv.y);
-
-    // Low crescent moon off to the upper-left carving dramatic knife-edge light/shadow contrast
-    vec3 moonDir = normalize(vec3(-0.76, 0.32, 0.56));
-
-    float maxDist = 116.0;
-    vec3 skyCol = evalStarlightSky(ray, t);
-    vec3 col = skyCol;
-    float bestT = maxDist;
-
-    float dT = traceDunes(eye, ray, maxDist, zScroll);
-    if (dT < maxDist) {
-        bestT = dT;
-        col = shadeDuneSand(eye + ray * dT, eye, ray, zScroll, moonDir);
+// Sample the distant ridge lines on world-space rows. Interpolate a
+// sloping face between successive profiles instead of hanging vertical
+// silhouettes from the horizon.
+vec3 erg(vec3 eye, vec3 ray, vec3 bg) {
+    if (ray.y>0.073) { return bg; }
+    float inv = 1.0/max(0.1,ray.z);
+    float slope = ray.y*inv;
+    float px = 0.81/min(resolution.y,resolution.x*1.24);
+    float yaw = ray.x*inv;
+    float base = floor(eye.z*0.25)+7.0;
+    vec3 tint = mix(vec3(0.057,0.081,0.137),vec3(0.091,0.061,0.039),smoothstep(-0.51,0.571,ray.x));
+    vec3 color = bg;
+    float ridge = -0.006+0.009*(fbm4Clean(vec2(17.89*yaw,0.79))-0.3);
+    color = mix(color,tint*(0.319+noise2(vec2(77.13*yaw,0.39))*0.319),smoothstep(-px,px,ridge-slope));
+    float prev = -0.031;
+    float prior = 0.0;
+    for (int j = 23; j>=0; j--) {
+        float row = base+float(j);
+        float k = wrapMod(row,8.0);
+        float z = row*4.0-eye.z;
+        float x = eye.x+yaw*z;
+        float shift = noise2(vec2(0.121*x,3.41*k));
+        float angle = 0.321*x+7.19*k+0.78*sin(0.23*x+4.711*k)+1.571*shift;
+        float s = 0.51+0.49*cos(angle);
+        float chatter = noise2(vec2(x*0.93,1.31*k))-0.5;
+        float h = 1.19+1.37*s+0.461*sin(0.171*x+1.49*k)+0.43*chatter;
+        float height = (h-eye.y)/z;
+        float w = smoothstep(-px,px,height-slope)*smoothstep(28.0,39.0,z);
+        float u = sat((height-slope)/max(0.009,height-prev));
+        float rake = exp(-max(0.0,(height-slope)*z)*1.37);
+        float tilt = -sin(angle)*(0.51+0.291*cos(0.23*x+4.711*k));
+        float sun = sat(0.331+0.813*tilt-0.063*(prior-h));
+        float shade = (0.13+sun*(0.79+0.937*moonlight))*(0.359+0.397*u+0.37*chatter+0.479*rake);
+        float haze = smoothstep(31.0,110.0,z);
+        color = mix(color,mix(tint*shade,bg,0.171+0.829*haze),w);
+        prev = height;
+        prior = h;
     }
-
-    // Crisp dry desert night haze dissolving distant dune horizons seamlessly into airglow sky
-    if (bestT < maxDist) {
-        float fog = 1.0 - exp(-max(0.0, bestT - 16.0) * 0.015);
-        float farDissolve = smoothstep(54.0, 110.0, bestT);
-        vec3 targetCol = mix(vec3(0.032, 0.044, 0.052), skyCol, sat(0.45 + 0.55 * farDissolve));
-        col = mix(col, targetCol, sat(max(fog * 0.58, farDissolve)));
-    }
-
-    fragColor = vec4(max(col, vec3(0.0)), 1.0);
+    return color;
 }
+vec3 camera(float z, float t) {
+    float spine = crest(z+2.5);
+    float x = spine-1.017+(drift-0.5)*1.79+0.157*sin(t);
+    float y = heightAt(vec2(crest(z),z))+1.173+0.931*(altitude-0.5)+0.041*cos(t*2.0);
+    return vec3(x,y,z);
+}
+vec3 sight(vec2 uv, vec3 eye) {
+    vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
+    vec3 aim = vec3(crest(eye.z+10.1),eye.y-0.619,eye.z+13.31);
+    vec3 fwd = normalize(aim-eye);
+    vec3 right = normalize(cross(vec3(0.0,1.0,0.0),fwd));
+    vec3 up = cross(fwd,right);
+    return normalize(0.963*fwd+right*p.x+up*p.y);
+}
+vec4 draw(vec2 uv) {
+    float t = fract(time)*TAU;
+    vec3 eye = camera(fract(travel)*32.0,t);
+    vec3 ray = sight(uv,eye);
+    float dist = terrain(eye,ray,51.0);
+    vec3 fog = air(ray);
+    if (dist>21.0) { fog = mix(fog,erg(eye,ray,fog),smoothstep(21.0,29.0,dist)); }
+    if (dist>=51.0) {
+        return vec4(sky(ray,t,fog),1.0);
+    }
+    vec3 p = eye+dist*ray;
+    vec3 color = sand(p,ray,dist);
+    float haze = max(0.417*(1.0-exp(-0.033*dist)),smoothstep(27.0,43.0,dist));
+    return vec4(mix(color,fog,haze),1.0);
+}
+
+void main() { fragColor = draw(v_texCoord); }

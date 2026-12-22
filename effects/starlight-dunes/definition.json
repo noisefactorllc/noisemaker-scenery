@@ -75,47 +75,127 @@
   },
   "defaultProgram": "search user, filter, render\n\nlet duneGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet crestSway = osc(type: oscKind.sine, min: 0.40, max: 0.60, speed: 1, offset: 0.18)\nlet ridgeLift = osc(type: oscKind.sine, min: 0.44, max: 0.58, speed: 1, offset: 0.56)\nlet starBreath = osc(type: oscKind.sine, min: 0.76, max: 0.90, speed: 1, offset: 0.25)\n\nstarlightDunes(\n  travel: duneGlide,\n  drift: crestSway,\n  altitude: ridgeLift,\n  milkyway: starBreath,\n  stars: 0.84,\n  airglow: 0.72,\n  ripples: 0.78,\n  moonlight: 0.68\n)\n  .subchain(name: \"optics\", id: \"sdun\") {\n    .fxaa(strength: 0.50, sharpness: 1.0)\n    .bloom(threshold: 0.82, softKnee: 0.16, radius: 16, intensity: 0.15, taps: 15)\n    .grade(vibrance: 0.08, vignetteAmount: 0.18, vigHiProtect: 0.85)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
-    "resolution": { "slot": 0, "components": "xy" },
-    "time": { "slot": 0, "components": "z" },
-    "travel": { "slot": 0, "components": "w" },
-    "drift": { "slot": 1, "components": "x" },
-    "altitude": { "slot": 1, "components": "y" },
-    "milkyway": { "slot": 1, "components": "z" },
-    "stars": { "slot": 1, "components": "w" },
-    "airglow": { "slot": 2, "components": "x" },
-    "ripples": { "slot": 2, "components": "y" },
-    "moonlight": { "slot": 2, "components": "z" }
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "drift": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "milkyway": {
+      "slot": 1,
+      "components": "z"
+    },
+    "stars": {
+      "slot": 1,
+      "components": "w"
+    },
+    "airglow": {
+      "slot": 2,
+      "components": "x"
+    },
+    "ripples": {
+      "slot": 2,
+      "components": "y"
+    },
+    "moonlight": {
+      "slot": 2,
+      "components": "z"
+    }
   },
   "textures": {
     "_world": {
-      "width": { "scale": 1.0 },
-      "height": { "scale": 1.0 },
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
       "format": "rgba16f"
     },
     "_glow": {
-      "width": { "scale": 0.5 },
-      "height": { "scale": 0.5 },
+      "width": {
+        "scale": 0.5
+      },
+      "height": {
+        "scale": 0.5
+      },
       "format": "rgba16f"
+    },
+    "_land": {
+      "width": 512,
+      "height": 384,
+      "format": "rgba32f"
+    },
+    "_peak": {
+      "width": 64,
+      "height": 48,
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
-      "outputs": { "color": "_world" }
+      "inputs": {
+        "landTex": "_land",
+        "peakTex": "_peak"
+      },
+      "outputs": {
+        "color": "_world"
+      }
     },
     {
       "name": "glow",
       "program": "glow",
-      "inputs": { "worldTex": "_world" },
-      "outputs": { "color": "_glow" }
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
     },
     {
       "name": "finish",
       "program": "finish",
-      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
-      "outputs": { "color": "outputTex" }
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
     }
   ]
 }
