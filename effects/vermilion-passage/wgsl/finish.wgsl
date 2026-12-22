@@ -48,7 +48,6 @@ fn strata(origin: vec2f) -> f32 {
     return v;
 }
 
-
 fn scaleFactor() -> f32 {
     return max(1.0,1.14*uniforms.resolution.y/uniforms.resolution.x);
 }
@@ -58,7 +57,7 @@ fn sheet(pixel: vec2f) -> vec2f {
 }
 
 fn river() -> f32 {
-    return -0.31-0.09*(uniforms.altitude-0.5);
+    return -0.291-0.073*(uniforms.altitude-0.5);
 }
 
 fn stroke(d: f32, r: f32, aa: f32) -> f32 {
@@ -70,6 +69,7 @@ fn twig(p: vec2f, a: vec2f, b: vec2f, ra: f32, rb: f32, aa: f32) -> f32 {
     var t: f32 = clamp(dot(p-a,ax)/dot(ax,ax),0.0,1.0);
     return stroke(length(p-a-t*ax),mix(ra,rb,t),aa);
 }
+
 // Each broad bough forks into branchlets. A low, uneven crown of needles
 // grows at the tips. The lighter marks follow the grain of the bent trunk.
 fn trunk(y: f32, seed: f32, phase: f32) -> f32 {
@@ -81,11 +81,11 @@ fn trunk(y: f32, seed: f32, phase: f32) -> f32 {
 fn pad(q: vec2f, span: f32, aa: f32) -> f32 {
     var v: vec2f = q/vec2f(span,span*0.52);
     if (abs(v.x)>1.41 || abs(v.y)>1.32) { return 0.0; }
-    var front: f32 = 0.47+0.19*cos(9.0*v.x)+0.13*cos(20.0*v.x+1.4);
+    var front: f32 = 0.435+0.119*cos(9.0*v.x)+0.071*cos(20.0*v.x+1.4);
     var canopy: f32 = length(vec2f(v.x,v.y-front*0.43));
     var dry: f32 = noise2(v*vec2f(17.0,10.0));
     var fine: f32 = noise2(v*vec2f(53.0,34.0));
-    var edge: f32 = canopy+0.69*(dry-0.5)+0.37*(fine-0.5);
+    var edge: f32 = canopy+0.241*(dry-0.5)+0.105*(fine-0.5);
     var mass: f32 = min(front+0.49,0.91);
     var clipY: f32 = smoothstep(-0.46,-0.20,v.y+0.37*(fine-0.5));
     return stroke(edge,mass,aa/span)*clipY;
@@ -128,66 +128,195 @@ fn pine(p: vec2f, seed: f32, phase: f32, aa: f32) -> f32 {
     tree = max(tree,pad(p-crown,0.121,aa));
     return tree;
 }
-
-// Shear each moving lattice into the current and displace the petal
-// independently. The lattice wraps by a whole hash period at the seam.
-fn leaves(bg: vec3f, p: vec2f, phase: f32, aa: f32, mask: f32, nearMask: f32) -> vec3f {
-    var c: vec3f = bg;
-    if (uniforms.petals<=0.0) { return c; }
-    for (var i: i32 = 0;i<6;i++) {
-        var k: f32 = f32(i);
-        var z: f32 = k/5.0;
-        var pitch: f32 = 0.083+0.268*z*z;
-        var q: vec2f = (p+vec2f((uniforms.travel-0.5)*(0.66+1.14*z),0.13*uniforms.altitude))/pitch;
-        var cycle: f32 = phase*0.15915494309;
-        q += vec2f(-7.0,5.0)*cycle;
-        // Keep the current's shear bounded even on the nearest plane.
-        var stream: vec2f = vec2f(0.61*sin(p.y*5.0+phase+k),0.56*cos(p.x*6.0-2.0*phase+k));
-        q += stream*(0.71/(1.0+2.3*pitch));
-        var cell: vec2f = floor(q);
-        var id: vec2f = cell-vec2f(7.0,5.0)*floor(cell/vec2f(7.0,5.0))+vec2f(19.0*k);
-        var seed: f32 = hashCell(id);
-        if (seed>uniforms.petals*0.73) { continue; }
-        var a: f32 = hashCell(id+vec2f(59.0,12.0));
-        var b: f32 = hashCell(id+vec2f(87.0,31.0));
-        var twirl: f32 = phase*(3.0+floor(4.0*a))+23.0*b;
-        var r: vec2f = (fract(q)-vec2f(0.5)-0.58*(vec2f(a,b)-vec2f(0.5))-0.059*vec2f(cos(twirl),sin(twirl)))*pitch;
-        var size: f32 = pitch*(0.019+0.057*b);
-        var blur: f32 = 0.53*abs(uniforms.focus-z)*size;
-        if (length(r)>1.4*(size+blur+aa)) { continue; }
-        var axis: vec2f = vec2f(cos(twirl),sin(twirl));
-        var uv: vec2f = vec2f(dot(r,axis),dot(r,vec2f(-axis.y,axis.x)))/size;
-        uv.y += 0.19*(uv.x*uv.x-0.31)*sin(3.0*phase+a*16.0);
-        var d: f32 = length(vec2f(uv.x,uv.y*(1.74+1.09*abs(sin(phase*5.0+31.0*a)))))-0.8+0.24*uv.x;
-        // A paired cleft at the outer tip of each plum petal.
-        d += 0.21*stroke(abs(uv.y),0.089,0.073)*smoothstep(0.24,0.56,uv.x);
-        var coverage: f32 = stroke(d*size,0.0,aa+blur)*smoothstep(seed,seed+0.07,uniforms.petals*0.73);
-        coverage *= size*size/(size*size+blur*blur+0.18*aa*aa);
-        if (k<2.0) { coverage *= 1.0-mask; }
-        if (k<4.0) { coverage *= 1.0-nearMask; }
-        var tint: vec3f = mix(vec3f(0.67,0.047,0.024),vec3f(1.0,0.492,0.065),a);
-        var vein: f32 = stroke(abs(uv.y),0.022,aa/size);
-        tint = mix(tint,vec3f(0.992,0.602,0.125),0.58*vein*z);
-        c = mix(c,tint,coverage*(0.61+0.36*z));
-    }
+// Layered planes of warm granite. A single broken outline encloses
+// the lighter top facet, iron seams and dark contact wash.
+fn boulder(paper: vec3f, p: vec2f, pos: vec2f, scale: vec2f, seed: f32, aa: f32) -> vec3f {
+    var q: vec2f = (p-pos)/scale;
+    if (abs(q.x)>1.331 || abs(q.y)>1.331) { return paper; }
+    var v: vec2f = q;
+    v.x += (0.211-0.431*seed)*q.y;
+    var f: f32 = strata(v*3.13+vec2f(13.7*seed));
+    var n: f32 = noise2(v*17.71);
+    var h: f32 = max(abs(v.x)*0.931+0.149*abs(v.y),abs(v.y)+0.171*abs(v.x));
+    var d: f32 = max(h,0.771*abs(v.x-0.119)+0.73*abs(v.y));
+    d += 0.231*(f-0.47)+0.037*(n-0.51)-0.947;
+    var px: f32 = aa/scale.y;
+    var crack: f32 = abs(v.x+0.317*v.y+0.379*seed+0.317*f-0.31);
+    var ridge: f32 = q.y+0.217*q.x-0.119+0.541*(f-0.49);
+    var stone: vec3f = mix(vec3f(0.229,0.237,0.199),vec3f(0.763,0.671,0.547),smoothstep(-0.611,0.371,ridge));
+    stone *= 0.711+0.417*f+0.177*n;
+    stone = mix(stone,vec3f(0.231,0.307,0.133),smoothstep(0.73,1.11,n+0.71*ridge)*0.81);
+    var shadow: f32 = stroke(crack,0.011,px)*smoothstep(-0.27,0.19,ridge);
+    var joinLine: f32 = stroke(abs(ridge),0.023,px)*smoothstep(0.17,0.61,f);
+    stone *= (1.0-0.591*shadow)*(1.0-0.311*joinLine);
+    var c: vec3f = mix(paper,vec3f(0.147,0.131,0.103),stroke(d,0.037,px));
+    c = mix(c,stone,stroke(d,-0.031,px));
     return c;
 }
+fn blades(paper: vec3f, p: vec2f, seed: f32, phase: f32, px: f32) -> vec3f {
+    if (abs(p.x)>0.047 || p.y<0.0 || p.y>0.069) { return paper; }
+    var lean: f32 = 0.157*uniforms.breeze*sin(phase*3.0+seed);
+    var mass: f32 = 0.0;
+    for (var i: i32 = 0; i<9; i++) {
+        var id: f32 = f32(i);
+        var a: f32 = (id-4.0)/4.0;
+        var rand: f32 = hashCell(vec2f(id,seed));
+        var lengthY: f32 = 0.017+0.037*(1.0-a*a)*(0.57+0.431*rand);
+        var v: f32 = p.y/lengthY;
+        if (v>=1.0) { continue; }
+        var x: f32 = 0.043*lean*v*v+0.041*a*v*(0.411+0.41*v);
+        var blade: f32 = stroke(abs(p.x-x),0.00161*(1.0-v),px);
+        mass = max(mass,blade*(0.43+0.57*rand));
+    }
+    return mix(paper,vec3f(0.117,0.181,0.063),mass);
+}
+// Broken fans of needles. Measure distance to a radial stroke in paper
+// units so the tips thin to a hairline even when the page is reduced.
+fn tassel(p: vec2f, span: f32, seed: f32, aa: f32) -> f32 {
+    var v: vec2f = p/vec2f(span,span*0.817);
+    var r: f32 = length(v);
+    if (r>1.24 || v.y< -0.27) { return 0.0; }
+    var phi: f32 = atan2(v.x,v.y+0.00001);
+    var count: f32 = 8.07+4.37*seed;
+    var sweep: f32 = count*phi+seed*3.17+0.31*r*r;
+    var n: f32 = floor(sweep+0.5);
+    var s: f32 = hashCell(vec2f(n,seed*311.0));
+    var theta: f32 = abs(sweep-n+0.179*(s-0.5));
+    var fall: f32 = 1.0-0.3*pow(min(abs(phi)*0.63,1.0),2.0);
+    var d: f32 = theta*r/count;
+    var px: f32 = aa/span;
+    var endR: f32 = (0.53+0.681*s)*fall;
+    var tip: f32 = stroke(r,endR,px);
+    var blade: f32 = stroke(d,0.041-0.028*r,px);
+    var base: f32 = stroke(r,0.217+0.113*s,px);
+    return max(0.59*base,blade*tip)*smoothstep(-0.22,-0.041,v.y);
+}
 
+// A low bough with a broken elbow. Short shoots grow on alternating sides.
+fn sprays(p: vec2f, a: vec2f, b: vec2f, len: f32, seed: f32, aa: f32) -> vec2f {
+    var delta: vec2f = b-a;
+    if (abs(p.x-a.x)>abs(delta.x)+3.11*len || abs(p.y-a.y)>abs(delta.y)+2.37*len) { return vec2f(0.0); }
+    var dir: f32 = 1.0;
+    var olive: f32 = 0.0;
+    if (delta.x<0.0) { dir = -1.0; }
+    var mid: vec2f = 0.5*(a+b)+vec2f(0.0,0.039*(seed-0.38));
+    var marks: f32 = max(twig(p,a,mid,0.009,0.006,aa),twig(p,mid,b,0.006,0.0023,aa));
+    var side: vec2f = mid+vec2f(dir*0.079,-0.027);
+    marks = max(marks,twig(p,mid,side,0.0043,0.001,aa));
+    for (var i: i32 = 0; i<5; i++) {
+        var k: f32 = f32(i);
+        var f: f32 = hashCell(vec2f(k,seed*227.0));
+        var stem: vec2f = mix(mid,b,0.25*k);
+        var bud: vec2f = stem+vec2f(dir*len*(0.61*k-0.94),len*(0.387+0.431*f-0.141*(k-2.0)*(k-2.0)));
+        if (abs(p.x-bud.x)>len*1.61 || abs(p.y-bud.y)>len*1.21) { continue; }
+        marks = max(marks,twig(p,stem,bud,0.0047,0.0019,aa));
+        var leaf: vec2f = p-bud;
+        leaf.x -= leaf.y*(0.311*dir*(k-2.0)+0.51*(f-0.5));
+        olive = max(olive,tassel(leaf-vec2f(len*(f-0.47),0.09*len),len*1.063,seed,aa));
+        marks = max(marks,tassel(leaf,len*(0.701+0.337*f),f,aa));
+    }
+    return vec2f(marks,olive);
+}
+
+// Blend the tapered limbs before shading. A single grain field can now
+// follow the bends of the trunk without an ink ring at every joint.
+fn graft(hit: vec3f, p: vec2f, a: vec2f, b: vec2f, ra: f32, rb: f32) -> vec3f {
+    var ax: vec2f = b-a;
+    var t: f32 = clamp(dot(p-a,ax)/dot(ax,ax),0.0,1.0);
+    var v: vec2f = p-a-t*ax;
+    var w: f32 = mix(ra,rb,t);
+    var d: f32 = length(v)-w;
+    if (d>hit.x+0.016) { return hit; }
+    var u: f32 = dot(v,vec2f(ax.y,-ax.x))/length(ax);
+    var blend: f32 = clamp(0.5+31.25*(hit.x-d),0.0,1.0);
+    var cp: vec3f = mix(hit,vec3f(d,u,w),blend);
+    cp.x -= 0.016*blend*(1.0-blend);
+    return cp;
+}
+
+fn bark(bg: vec3f, hit: vec3f, p: vec2f, aa: f32) -> vec3f {
+    if (hit.x>0.027+aa) { return bg; }
+    var u: f32 = hit.y;
+    var knot: f32 = noise2(vec2f(117.0*u,13.77*p.y));
+    var grainLine: f32 = noise2(vec2f(298.0*u+1.47*knot,39.31*p.y));
+    var sd: f32 = hit.x+(knot-0.5)*0.014+0.004*(grainLine-0.5);
+    var heart: vec3f = mix(vec3f(0.161,0.116,0.073),vec3f(0.691,0.561,0.397),0.36*grainLine+0.33*knot+0.219*u/hit.z);
+    heart *= 1.0-0.59*smoothstep(0.61,0.87,grainLine);
+    var hole: f32 = min(length((p-vec2f(0.048,0.119))*vec2f(1.0,0.51)),length((p-vec2f(0.173,0.384))*vec2f(1.0,0.47)));
+    heart *= 1.0-0.81*stroke(hole+0.011*(grainLine-0.5),0.011,aa);
+    var c: vec3f = mix(bg,vec3f(0.067,0.057,0.049),stroke(sd,0.004,aa));
+    return mix(c,heart,stroke(sd,-0.003,aa));
+}
+
+// Rooted paper-space silhouette. Bow the whole skeleton in the wind
+// before measuring the bark, fine twigs and combs of living needles.
+fn blackPine(bg: vec3f, paper: vec2f, phase: f32, aa: f32) -> vec4f {
+    var p: vec2f = paper;
+    p.x -= p.y*p.y*uniforms.breeze*(0.029*sin(phase*3.0)+0.009*sin(phase*5.0+3.0*p.y));
+    var grainTree: f32 = noise2(p*vec2f(39.0,57.0));
+    p += vec2f(0.011*(grainTree-0.47),0.007*(noise2(p*71.0)-0.5));
+    var c: vec3f = bg;
+    if (p.y<0.19) {
+        c = boulder(c,p,vec2f(-0.119,-0.082),vec2f(0.18,0.151),0.73,aa);
+        c = boulder(c,p,vec2f(0.166,-0.057),vec2f(0.227,0.137),0.37,aa);
+        c = boulder(c,p,vec2f(0.329,-0.109),vec2f(0.231,0.081),0.91,aa);
+        c = blades(c,(p-vec2f(0.404,-0.067))*0.291,133.0,phase,aa*0.291);
+        c = blades(c,(p-vec2f(-0.081,0.019))*0.36,37.0,phase,aa*0.36);
+    }
+    var fan: vec2f = vec2f(0.0);
+    if (p.y<0.57) {
+        fan = max(fan,sprays(p,vec2f(0.397,0.324),vec2f(0.647,0.307),0.078,0.41,aa));
+        fan = max(fan,sprays(p,vec2f(0.431,0.287),vec2f(0.623,0.176),0.059,0.17,aa));
+        fan = max(fan,sprays(p,vec2f(0.637,0.181),vec2f(0.893,0.079),0.087,0.89,aa));
+        fan = max(fan,sprays(p,vec2f(0.188,0.411),vec2f(-0.127,0.399),0.098,0.93,aa));
+    }
+    if (p.y>0.291) {
+        fan = max(fan,sprays(p,vec2f(0.247,0.51),vec2f(0.461,0.477),0.051,0.47,aa));
+        fan = max(fan,sprays(p,vec2f(0.371,0.587),vec2f(0.62,0.579),0.104,0.78,aa));
+        fan = max(fan,sprays(p,vec2f(0.611,0.581),vec2f(0.77,0.529),0.067,0.29,aa));
+        fan = max(fan,sprays(p,vec2f(0.331,0.72),vec2f(0.042,0.603),0.087,0.53,aa));
+        fan = max(fan,sprays(p,vec2f(0.389,0.771),vec2f(0.57,0.739),0.081,0.31,aa));
+        fan = max(fan,sprays(p,vec2f(0.382,0.775),vec2f(0.219,0.736),0.083,0.14,aa));
+        fan = max(fan,sprays(p,vec2f(0.341,0.807),vec2f(0.416,0.848),0.086,0.71,aa));
+    }
+    c = mix(c,vec3f(0.307,0.361,0.191),fan.y*0.813);
+    c = mix(c,mix(vec3f(0.037,0.052,0.043),vec3f(0.161,0.193,0.13),grainTree),fan.x);
+    if (p.x<0.737) {
+        var joint: vec3f = vec3f(1.0,0.0,0.01);
+        joint = graft(joint,p,vec2f(0.186,0.299),vec2f(0.32,0.363),0.024,0.014);
+        joint = graft(joint,p,vec2f(0.32,0.363),vec2f(0.42,0.294),0.014,0.008);
+        joint = graft(joint,p,vec2f(0.42,0.294),vec2f(0.613,0.186),0.008,0.003);
+        joint = graft(joint,p,vec2f(0.308,0.611),vec2f(0.475,0.573),0.021,0.007);
+        joint = graft(joint,p,vec2f(0.226,0.477),vec2f(0.076,0.439),0.013,0.005);
+        joint = graft(joint,p,vec2f(-0.149,-0.13),vec2f(0.012,0.077),0.012,0.041);
+        joint = graft(joint,p,vec2f(0.247,-0.129),vec2f(0.037,0.034),0.011,0.049);
+        joint = graft(joint,p,vec2f(0.016,-0.013),vec2f(0.06,0.137),0.061,0.042);
+        joint = graft(joint,p,vec2f(0.06,0.137),vec2f(0.188,0.25),0.042,0.029);
+        joint = graft(joint,p,vec2f(0.188,0.25),vec2f(0.178,0.417),0.029,0.031);
+        joint = graft(joint,p,vec2f(0.178,0.417),vec2f(0.251,0.532),0.031,0.021);
+        joint = graft(joint,p,vec2f(0.251,0.532),vec2f(0.336,0.574),0.021,0.022);
+        joint = graft(joint,p,vec2f(0.336,0.574),vec2f(0.292,0.698),0.022,0.017);
+        joint = graft(joint,p,vec2f(0.292,0.698),vec2f(0.397,0.738),0.017,0.013);
+        joint = graft(joint,p,vec2f(0.397,0.738),vec2f(0.348,0.832),0.013,0.007);
+        c = bark(c,joint,p,aa);
+    }
+    return vec4f(c,max(max(fan.x,fan.y),smoothstep(0.037,0.23,length(c-bg))));
+}
 // A pair of koi circles below the print's surface. Bend the spine with a
 // travelling wave, then cut the fins, scales and forked tail in that frame.
 fn carp(bg: vec3f, p: vec2f, phase: f32, k: f32, aa: f32, wave: f32) -> vec3f {
-    var orbit: f32 = phase+0.92*k;
-    var rangeX: f32 = 0.50+0.054*k;
-    var pond: vec2f = vec2f(rangeX*cos(orbit)-0.076-0.46*(uniforms.travel-0.5),
-                     0.093+0.032*sin(orbit)+0.005*k);
+    var orbit: f32 = phase+0.971+0.829*k;
+    var rangeX: f32 = (0.377+0.051*k)*min(1.0,0.657*uniforms.resolution.x*aa);
+    var pond: vec2f = vec2f(rangeX*cos(orbit)+0.113-0.111*(uniforms.travel-0.5),
+                     0.097+0.047*sin(orbit)-0.011*k);
     var v: vec2f = p-pond;
-    if (abs(v.x)>0.18 || abs(v.y)>0.090) { return bg; }
-    var swimDir: vec2f = normalize(vec2f(-rangeX*sin(orbit),0.182*cos(orbit)));
+    if (abs(v.x)>0.27 || abs(v.y)>0.134) { return bg; }
+    var swimDir: vec2f = normalize(vec2f(-rangeX*sin(orbit),0.147*cos(orbit)));
     v.y *= 2.11;
-    var size: f32 = 0.099-0.025*k;
+    var size: f32 = 0.111-0.027*k;
     var px: f32 = aa/size;
     var depth: f32 = 0.5+0.5*cos(phase*2.0+k*3.41);
-    var shine: f32 = 0.1+0.84*depth;
+    var shine: f32 = 0.47+0.51*depth;
     var q: vec2f = vec2f(dot(v,swimDir),dot(v,vec2f(-swimDir.y,swimDir.x)))/size;
     var wake: vec2f = q-vec2f(0.65,0.0);
     var cycle: f32 = fract(phase*0.63661977237+0.27*k+0.29);
@@ -215,7 +344,7 @@ fn carp(bg: vec3f, p: vec2f, phase: f32, k: f32, aa: f32, wave: f32) -> vec3f {
     var silhouette: f32 = min(body,min(fork,fin));
     var inkBlue: vec3f = vec3f(0.044,0.136,0.155);
     var rice: vec3f = vec3f(1.0,0.934,0.745);
-    var opacity: f32 = (0.63+0.25*depth)*stroke(abs(wave),0.41,0.26);
+    var opacity: f32 = (0.77+0.207*depth)*stroke(abs(wave),0.41,0.26);
     c = mix(c,inkBlue,stroke(silhouette,0.037,px*1.7)*opacity);
     var rays: f32 = 0.72+0.27*cos(46.0*(0.6*x-y));
     c = mix(c,rice,stroke(min(fork,fin),0.0,px*1.54)*opacity*rays);
@@ -259,22 +388,106 @@ fn mapleLeaf(bg: vec3f, q: vec2f, lengthScale: f32, angle: f32, hue: f32, windPh
     d = min(d,lobe(v,vec2f(0.969,-0.247),0.42));
     var px: f32 = 0.81*aa/lengthScale;
     var vein: f32 = min(v.x,min(abs(0.825*v.x-0.565*v.y),abs(0.382*v.x-0.924*v.y)));
-    var pigment: vec3f = mix(vec3f(0.61,0.045,0.028),vec3f(0.991,0.391,0.049),hue);
+    var pigment: vec3f = mix(vec3f(0.559,0.123,0.071),vec3f(0.899,0.413,0.131),hue);
     pigment *= 0.82+0.22*v.y+0.13*v.x;
     pigment += vec3f(0.21,0.155,0.01)*stroke(vein,0.013,px)*stroke(v.y,0.65,0.16);
-    var c: vec3f = mix(bg,vec3f(0.273,0.052,0.018),stroke(d,0.014,px));
+    var c: vec3f = mix(bg,vec3f(0.351,0.112,0.059),stroke(d,0.014,px));
     return mix(c,pigment,stroke(d,-0.004,px));
 }
 
+// Shear each moving lattice into the current and displace the petal
+// independently. The lattice wraps by a whole hash period at the seam.
+fn leaves(bg: vec3f, p: vec2f, phase: f32, aa: f32, mask: f32, nearMask: f32) -> vec3f {
+    var c: vec3f = bg;
+    if (uniforms.petals<=0.0) { return c; }
+    for (var i: i32 = 0;i<6;i++) {
+        var k: f32 = f32(i);
+        var z: f32 = k/5.0;
+        var pitch: f32 = 0.083+0.268*z*z;
+        var q: vec2f = (p+vec2f((uniforms.travel-0.5)*(0.66+1.14*z),0.13*uniforms.altitude))/pitch;
+        var cycle: f32 = phase*0.15915494309;
+        q += vec2f(-7.0,5.0)*cycle;
+        // Keep the current's shear bounded even on the nearest plane.
+        var stream: vec2f = vec2f(0.61*sin(p.y*5.0+phase+k),0.56*cos(p.x*6.0-2.0*phase+k));
+        q += stream*(0.71/(1.0+2.3*pitch));
+        var cell: vec2f = floor(q);
+        var id: vec2f = cell-vec2f(7.0,5.0)*floor(cell/vec2f(7.0,5.0))+vec2f(19.0*k);
+        var seed: f32 = hashCell(id);
+        if (seed>uniforms.petals*0.73) { continue; }
+        var a: f32 = hashCell(id+vec2f(59.0,12.0));
+        var b: f32 = hashCell(id+vec2f(87.0,31.0));
+        var twirl: f32 = phase*(3.0+floor(4.0*a))+23.0*b;
+        var r: vec2f = (fract(q)-vec2f(0.5)-0.58*(vec2f(a,b)-vec2f(0.5))-0.059*vec2f(cos(twirl),sin(twirl)))*pitch;
+        var size: f32 = pitch*(0.017+0.043*b);
+        var blur: f32 = 0.53*abs(uniforms.focus-z)*size;
+        if (length(r)>1.4*(size+blur+aa)) { continue; }
+        var axis: vec2f = vec2f(cos(twirl),sin(twirl));
+        var uv: vec2f = vec2f(dot(r,axis),dot(r,vec2f(-axis.y,axis.x)))/size;
+        uv.y += 0.19*(uv.x*uv.x-0.31)*sin(3.0*phase+a*16.0);
+        var d: f32 = length(vec2f(uv.x,uv.y*(1.74+1.09*abs(sin(phase*5.0+31.0*a)))))-0.8+0.24*uv.x;
+        // A paired cleft at the outer tip of each plum petal.
+        d += 0.21*stroke(abs(uv.y),0.089,0.073)*smoothstep(0.24,0.56,uv.x);
+        var coverage: f32 = stroke(d*size,0.0,aa+blur)*smoothstep(seed,seed+0.07,uniforms.petals*0.73);
+        coverage *= size*size/(size*size+blur*blur+0.18*aa*aa);
+        if (k<2.0) { coverage *= 1.0-mask; }
+        if (k<4.0) { coverage *= 1.0-nearMask; }
+        var tint: vec3f = mix(vec3f(0.67,0.047,0.024),vec3f(1.0,0.492,0.065),a);
+        var vein: f32 = stroke(abs(uv.y),0.022,aa/size);
+        tint = mix(tint,vec3f(0.992,0.602,0.125),0.58*vein*z);
+        tint = mix(tint,vec3f(0.933,0.681,0.457),0.681*b);
+        if (k>2.0 && a<0.411) {
+            var leaf: vec3f = mapleLeaf(c,r,1.131*size,twirl,a,phase*3.0,aa+blur);
+            var weight: f32 = 0.681*smoothstep(seed,seed+0.07,uniforms.petals*0.73);
+            if (k<4.0) { weight *= 1.0-nearMask; }
+            c = mix(c,leaf,weight);
+        } else {
+            c = mix(c,tint,coverage*(0.41+0.31*z));
+        }
+    }
+    return c;
+}
+
+// Axillary shoots follow the curvature of the longer branch.
+// Paired palmate leaves open under it at different stages of autumn.
+fn mapleShoot(bg: vec3f, p: vec2f, a: vec2f, b: vec2f, seed: f32, phase: f32, aa: f32) -> vec3f {
+    if (abs(p.x-a.x)>abs(b.x-a.x)+0.117 || abs(p.y-a.y)>abs(b.y-a.y)+0.113) { return bg; }
+    var m: vec2f = mix(a,b,0.511)+vec2f(-0.011,0.061*(seed-0.53));
+    var limb: f32 = max(twig(p,a,m,0.0037,0.0021,aa),twig(p,m,b,0.0021,0.0007,aa));
+    var c: vec3f = mix(bg,vec3f(0.211,0.129,0.087),limb);
+    for (var j: i32 = 0; j<6; j++) {
+        var k: f32 = f32(j);
+        var r: f32 = hashCell(vec2f(k,seed*323.0));
+        var hue: f32 = hashCell(vec2f(171.0*seed,k));
+        var stem: vec2f = mix(a,m,k*0.381);
+        if (j>2) { stem = mix(m,b,(k-2.0)/3.0); }
+        var s: f32 = 1.0-4.0*fract(k*0.5);
+        var angle: f32 = s*(0.417+1.013*r)+0.617*(hue-0.5);
+        var bud: vec2f = stem+vec2f(sin(angle),cos(angle))*(0.023+0.027*hue);
+        c = mix(c,vec3f(0.331,0.167,0.069),twig(p,stem,bud,0.0013,0.0007,aa));
+        var len: f32 = 0.031+0.028*r;
+        var leaf: vec3f = mapleLeaf(c,p-bud,len,0.74*angle+0.671*sin(k+phase+seed*11.0),hue,phase+seed,aa);
+        c = mix(c,leaf,0.57+0.341*seed);
+    }
+    return c;
+}
 fn maple(bg: vec3f, p: vec2f, phase: f32, aa: f32) -> vec3f {
-    // Pull this close branch clear of the trailing crane as the camera returns.
-    // Portrait paper already separates the two silhouettes vertically.
-    var sweep: f32 = 0.85*(uniforms.travel-0.035)+0.265*(uniforms.approach-0.56);
-    var narrow: f32 = max(0.0,1.778-uniforms.resolution.x*aa);
-    sweep += 0.49*narrow*uniforms.approach*(1.0-smoothstep(1.12,1.66,scaleFactor()));
-    var q: vec2f = vec2f(p.x+0.5*uniforms.resolution.x*aa+sweep,0.5*uniforms.resolution.y*aa-p.y);
+    // Lift the bough as each crane re-enters from the left.
+    var halfSpan: f32 = 0.5*uniforms.resolution.x*aa+0.28;
+    var clearWing: f32 = 0.0;
+    for (var j: i32 = 0; j<2; j++) {
+        var companion: f32 = f32(j);
+        var cycle: f32 = fract(uniforms.time);
+        var passT: f32 = fract(cycle+0.5+(0.132-0.239*companion)/(2.0*halfSpan));
+        var margin: f32 = 2.0*passT*halfSpan-0.597;
+        clearWing = max(clearWing,1.0-smoothstep(0.237,0.591,abs(margin)));
+    }
+    var sweep: f32 = 0.127*(uniforms.travel-0.035)+0.094*(uniforms.approach-0.56);
+    var weight: f32 = 1.0-smoothstep(1.09,1.411,scaleFactor());
+    var lift: f32 = weight*(0.291*clearWing+0.119*max(0.0,1.47-uniforms.resolution.x*aa));
+    sweep += weight*0.457*clearWing;
+    var q: vec2f = vec2f(p.x+0.5*uniforms.resolution.x*aa+sweep,0.5*uniforms.resolution.y*aa-p.y+lift);
     q = q/(0.83+0.37*uniforms.approach);
-    if (q.x>0.52 || q.y>0.29) { return bg; }
+    if (q.x>0.817 || q.y>0.433) { return bg; }
     q.y += 0.082*(uniforms.altitude-0.5)+0.019*sweep;
     // The bend travels out along the woody arm before the leaf tips flutter.
     var gust: f32 = 3.0*phase;
@@ -299,7 +512,17 @@ fn maple(bg: vec3f, p: vec2f, phase: f32, aa: f32) -> vec3f {
     limb = max(limb,twig(q,d,h,0.0029,0.00074,px));
     limb = max(limb,twig(q,e,j,0.0019,0.0006,px));
     limb = max(limb,twig(q,c,m,0.003,0.0006,px));
-    var outCol: vec3f = mix(bg,vec3f(0.112,0.069,0.054),limb);
+    var layer: vec3f = mapleShoot(bg,q,b,vec2f(0.268,0.011),0.41,gust,px);
+    layer = mapleShoot(layer,q,d,vec2f(0.443,0.071),0.71,gust,px);
+    var under: vec3f = mapleShoot(layer,q,c,vec2f(0.351,0.017),0.13,gust,px);
+    under = mapleShoot(under,q,b,vec2f(-0.013,0.204),0.34,gust,px);
+    under = mapleShoot(under,q,j,vec2f(0.571,0.013),0.31,gust,px);
+    under = mapleShoot(under,q,b,vec2f(0.159,0.169),0.61,gust,px);
+    under = mapleShoot(under,q,e,vec2f(0.619,0.117),0.52,gust,px);
+    under = mapleShoot(under,q,f,vec2f(0.471,0.261),0.67,gust,px);
+    under = mapleShoot(under,q,h,vec2f(0.417,0.211),0.79,gust,px);
+    under = mapleShoot(under,q,g,vec2f(0.073,0.209),0.69,gust,px);
+    var outCol: vec3f = mix(under,vec3f(0.112,0.069,0.054),limb);
     outCol = mapleLeaf(outCol,q-c,0.049,-0.18,0.53,gust,px);
     outCol = mapleLeaf(outCol,q-g,0.066,-0.42,0.18,gust,px);
     outCol = mapleLeaf(outCol,q-g,0.049,0.89,0.65,gust,px);
@@ -319,6 +542,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var printed: vec4f = textureLoad(printTex,vec2i(pixel),0);
     var c: vec3f = printed.rgb;
     var nearMask: f32 = 0.0;
+
     if (depth>0.0) {
         var flow: vec2f = vec2f(0.52*sin(phase),0.88*cos(phase));
         var ripples: f32 = noise2(p*vec2f(19.0,313.0)+flow);
@@ -328,33 +552,54 @@ fn draw(pixel: vec2f) -> vec4f {
         var hi: vec2i = vec2i(textureDimensions(printTex,0))-vec2i(1);
         var uv: vec2i = vec2i(clamp(q/aa+0.5*uniforms.resolution,vec2f(0.0),vec2f(hi)));
         var mirrored: vec3f = textureLoad(printTex,uv,0).rgb;
-        c = mix(mirrored,vec3f(0.258,0.419,0.423),0.24+0.55*smoothstep(0.05,0.56,depth));
-        c += vec3f(waves*0.24);
+        c = mix(mirrored,vec3f(0.493,0.537,0.461),0.239+0.417*smoothstep(0.017,0.281,depth));
+        c = mix(c,vec3f(0.931,0.819,0.597),0.217+0.281*exp(-41.0*q.x*q.x));
+        c += vec3f(waves*0.179);
+        var u: f32 = q.x/(0.887+0.221*uniforms.approach)+((uniforms.travel-0.5)*0.349+0.007)/scaleFactor();
+        var wet: f32 = smoothstep(0.147,0.217,abs(u))*(1.0-smoothstep(0.311,0.427,abs(u)));
+        var line: f32 = 0.004+0.017*turbulence+0.004*waves;
+        c *= 1.0-0.47*wet*stroke(depth,line,aa);
+        c = mix(c,vec3f(0.923,0.847,0.639),wet*stroke(abs(depth-line),0.0013,aa));
+        c = boulder(c,vec2f(u,0.013-depth),vec2f(-0.317,0.0),vec2f(0.041,0.017),0.75,aa);
+        c = boulder(c,vec2f(u,0.013-depth),vec2f(0.451,0.007),vec2f(0.031,0.011),0.31,aa);
+        var warmPath: f32 = exp(-43.0*u*u-4.23*depth)*smoothstep(0.29,0.691,turbulence+0.61*waves);
+        c = mix(c,vec3f(1.0,0.899,0.651),0.73*warmPath);
         if (depth>0.0 && depth<0.223) {
             var pond: vec2f = vec2f(p.x,depth);
             c = carp(c,pond,phase,1.0,aa,waves);
             c = carp(c,pond,phase,0.0,aa,waves);
         }
         // Broken strokes of gold follow the lantern reflections downstream.
-        var dock: f32 = q.x/(0.77+0.34*uniforms.approach)+((uniforms.travel-0.5)*0.83+0.124)/scaleFactor();
-        var dx: f32 = abs(dock)-0.180+0.035*waves;
+        var dock: f32 = q.x/(0.887+0.221*uniforms.approach)+((uniforms.travel-0.5)*0.349+0.007)/scaleFactor();
+        var dx: f32 = abs(dock)-0.229+0.035*waves;
         var flare: f32 = exp(-1040.0*dx*dx-7.0*abs(depth-0.13));
         var cuts: f32 = smoothstep(0.18,0.5,abs(waves)+0.18*turbulence);
         c += vec3f(0.79,0.372,0.086)*flare*cuts;
         c = mix(c,vec3f(1.0,0.921,0.692),smoothstep(0.42,0.63,waves));
     }
-    // A close stand of windblown pines slides past the water.
-    if (p.y<0.67) {
-        for (var i: i32 = 0;i<5;i++) {
+
+    // Foreground pines pass faster than the garden beyond the water.
+    if (p.y<0.031*scaleFactor()) {
+        var extent: f32 = 0.5*uniforms.resolution.x*aa;
+        var base: f32 = -0.5*scaleFactor();
+        for (var i: i32 = 0; i<4; i++) {
             var k: f32 = f32(i);
             var seed: f32 = hashCell(vec2f(k,168.0));
-            var ht: f32 = 0.28+0.78*seed+0.34*(scaleFactor()-1.0);
-            var x: f32 = 0.776+0.22*k;
-            if (i>1) { x = -x+0.33; }
-            var v: vec2f = vec2f(p.x-x+(uniforms.travel-0.5)*0.89,p.y+0.5*scaleFactor()+0.11+0.1*uniforms.altitude)/ht;
+            var ht: f32 = 0.127+0.179*seed+0.18*(scaleFactor()-1.0);
+            var x: f32 = extent+0.311+0.141*k;
+            if (i>1) { x = -x+0.123; }
+            var v: vec2f = vec2f(p.x-x+(uniforms.travel-0.5)*0.711,p.y-base+0.025)/ht;
             var a: f32 = pine(v,seed,phase,aa/ht);
             nearMask = max(nearMask,a);
-            c = mix(c,vec3f(0.028,0.054,0.06),a);
+            c = mix(c,vec3f(0.159,0.171,0.139),a);
+        }
+        var size: f32 = (0.391+0.091*uniforms.approach)*min(scaleFactor(),extent*1.23);
+        var drift: f32 = (0.073-0.243*uniforms.travel)*size/0.431;
+        var tree: vec2f = vec2f(p.x+extent-drift,p.y-base)/size-vec2f(0.0,0.151);
+        if (tree.x> -0.501 && tree.x<1.237 && tree.y<1.211) {
+            var pineInk: vec4f = blackPine(c,tree,phase,aa/size);
+            nearMask = max(nearMask,pineInk.a);
+            c = pineInk.rgb;
         }
     }
     c = leaves(c,p,phase,aa,printed.a,nearMask);
@@ -364,7 +609,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var wash: f32 = strata(p*14.0)-0.5;
     var paper: vec3f = vec3f(0.985,0.954,0.865);
     c = mix(paper,c,0.82+0.24*uniforms.ink);
-    c += (0.042*fleck+0.073*fibre+0.069*wash)*vec3f(uniforms.grain);
+    c += (0.042*fleck+0.043*fibre+0.069*wash)*vec3f(uniforms.grain);
     return vec4f(clamp(c,vec3f(0.0),vec3f(1.0)),1.0);
 }
 

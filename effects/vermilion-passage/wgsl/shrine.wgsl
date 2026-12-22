@@ -48,7 +48,6 @@ fn strata(origin: vec2f) -> f32 {
     return v;
 }
 
-
 fn scaleFactor() -> f32 {
     return max(1.0,1.14*uniforms.resolution.y/uniforms.resolution.x);
 }
@@ -58,7 +57,7 @@ fn sheet(pixel: vec2f) -> vec2f {
 }
 
 fn river() -> f32 {
-    return -0.31-0.09*(uniforms.altitude-0.5);
+    return -0.291-0.073*(uniforms.altitude-0.5);
 }
 
 fn stroke(d: f32, r: f32, aa: f32) -> f32 {
@@ -80,19 +79,37 @@ fn twig(p: vec2f, a: vec2f, b: vec2f, ra: f32, rb: f32, aa: f32) -> f32 {
 // and the swept silhouette of the black coping.
 fn torii(bg: vec3f, p: vec2f, aa: f32, phase: f32) -> vec3f {
     if (abs(p.x)>0.31 || p.y<0.0 || p.y>0.46) { return bg; }
-    var red: vec3f = vec3f(0.80,0.102,0.054);
-    var umber: vec3f = vec3f(0.44,0.052,0.040);
-    var black: vec3f = vec3f(0.037,0.048,0.051);
+    var red: vec3f = vec3f(0.779,0.311,0.197);
+    var umber: vec3f = vec3f(0.417,0.131,0.071);
+    var black: vec3f = vec3f(0.151,0.141,0.119);
     var gold: vec3f = vec3f(0.96,0.674,0.295);
     var c: vec3f = bg;
+    // Shorter posts stand behind the uprights in pairs.
     var x: f32 = abs(p.x);
-    var post: f32 = x-0.157+0.066*p.y;
-    var span: f32 = 0.0208-0.014*p.y;
+    var brace: f32 = x-0.193;
+    var postB: f32 = x-0.129;
+    if (p.y<0.241) {
+        var shaft: f32 = bar(vec2f(brace,p.y-0.089),vec2f(0.011,0.103),aa);
+        var rear: f32 = bar(vec2f(postB,p.y-0.079),vec2f(0.008,0.083),aa);
+        var rail: f32 = min(abs(p.y-0.046),abs(p.y-0.131));
+        var tie: f32 = bar(vec2f(x-0.163,rail),vec2f(0.047,0.009),aa);
+        c = mix(c,black,max(max(shaft,rear),tie));
+        var paint: f32 = bar(vec2f(brace,p.y-0.091),vec2f(0.0087,0.098),aa);
+        paint = max(paint,bar(vec2f(postB,p.y-0.084),vec2f(0.0057,0.073),aa));
+        paint = max(paint,bar(vec2f(x-0.163,rail),vec2f(0.043,0.006),aa));
+        c = mix(c,mix(umber,red,max(smoothstep(-0.013,0.004,brace),stroke(rail,0.005,aa))),paint);
+        c = mix(c,black,bar(vec2f(brace,p.y-0.193+0.21*abs(brace)),vec2f(0.019,0.008),aa));
+        c = mix(c,black,bar(vec2f(postB,p.y-0.157),vec2f(0.014,0.006),aa));
+        c = mix(c,gold,bar(vec2f(brace,p.y-0.191),vec2f(0.013,0.001),aa));
+    }
+    var post: f32 = x-0.149+0.037*p.y;
+    var span: f32 = 0.0179-0.012*p.y;
     var beam: f32 = stroke(abs(post),span,aa)*stroke(p.y,0.37,aa);
     var lacquer: vec3f = mix(umber,red,smoothstep(-0.62,-0.24,post/span));
     lacquer += vec3f(0.134,0.092,0.044)*stroke(abs(post-0.71*span),0.0015,aa);
     var grainLine: f32 = noise2(vec2f(616.0*post,p.y*13.0));
     lacquer *= 0.86+0.22*grainLine;
+    c = mix(c,black,stroke(abs(post),span+0.002,aa)*stroke(p.y,0.37,aa));
     c = mix(c,lacquer,beam);
     var foot: f32 = bar(vec2f(post,p.y-0.046),vec2f(0.024,0.037),aa);
     foot = max(foot,bar(vec2f(post,p.y-0.009),vec2f(0.032,0.01),aa));
@@ -112,18 +129,24 @@ fn torii(bg: vec3f, p: vec2f, aa: f32, phase: f32) -> vec3f {
     metal = max(metal,bar(vec2f(post,p.y-0.019),vec2f(0.022,0.0014),aa));
     c = mix(c,vec3f(0.74,0.391,0.134),metal);
     c = mix(c,gold,stroke(length(vec2f(post,p.y-0.05)),0.0035,aa));
-    var arch: f32 = p.y-0.374-0.052*pow(x/0.284,3.0);
+    var arch: f32 = p.y-0.374-0.033*pow(x/0.284,3.0);
     c = mix(c,red,bar(vec2f(x,arch),vec2f(0.25,0.013),aa));
     c = mix(c,black,bar(vec2f(x,arch-0.017),vec2f(0.286,0.011+0.016*x),aa));
     c = mix(c,gold,bar(vec2f(x,arch-0.029-0.016*x),vec2f(0.286,0.001),aa)*0.89);
     var rib: f32 = sin(x*377.0);
     var tile: f32 = bar(vec2f(x,arch-0.018),vec2f(0.263,0.009),aa)*smoothstep(0.51,0.87,rib);
-    c = mix(c,vec3f(0.222,0.219,0.184),tile);
+    c = mix(c,vec3f(0.291,0.331,0.273),tile);
+    var roof: f32 = arch-0.028-0.017*x;
+    c = mix(c,vec3f(0.239,0.301,0.267),bar(vec2f(x,roof),vec2f(0.289,0.0061),aa));
+    c = mix(c,black,bar(vec2f(x,roof-0.007),vec2f(0.291,0.0017),aa));
+    c = mix(c,gold,bar(vec2f(x,roof-0.004),vec2f(0.29,0.00071),aa)*0.591);
+    c = mix(c,black,bar(vec2f(x,arch-0.018),vec2f(0.053,0.017),aa));
+    c = mix(c,red,bar(vec2f(x,arch-0.016),vec2f(0.049,0.011),aa));
     // A scalloped band carved into the underside of the lacquered roof.
     var scallop: f32 = length(vec2f((fract(x*63.0)-0.5)/63.0,arch+0.001));
     var lip: f32 = bar(vec2f(x,arch+0.006),vec2f(0.25,0.006),aa);
     c = mix(c,umber,0.84*lip);
-    c = mix(c,gold,0.79*lip*stroke(abs(scallop-0.0063),0.00084,aa));
+    c = mix(c,gold,0.371*lip*stroke(abs(scallop-0.0063),0.00084,aa));
     // Gilded plum blossom crest recessed in the lintel.
     var seal: vec2f = p-vec2f(0.0,0.328);
     if (length(seal)<0.023) {
@@ -138,22 +161,43 @@ fn torii(bg: vec3f, p: vec2f, aa: f32, phase: f32) -> vec3f {
     // Copper heads on the ends of the lintel and on the top rail.
     c = mix(c,gold,stroke(length(vec2f(x-0.146,p.y-0.292)),0.004,aa));
     c = mix(c,gold,bar(vec2f(x-0.268,arch-0.017),vec2f(0.0022,0.014),aa));
-    var line: f32 = p.y-0.213-2.18*x*x;
-    if (x<0.132) {
-        c = mix(c,black,stroke(abs(line),0.0036,aa));
-        c = mix(c,gold,stroke(abs(line-0.002),0.0017,aa));
-        var knot: f32 = floor((p.x+0.024)/0.048);
-        var dy: f32 = p.y-0.213-2.18*knot*knot*0.048*0.048;
-        var dx: f32 = p.x-0.048*knot+dy*0.26*uniforms.breeze*sin(phase*4.0+knot)+0.0031*(fract(floor(dy*131.0)*0.5)-0.25)*3.0;
-        c = mix(c,black,bar(vec2f(dx,dy+0.019),vec2f(0.0047,0.019),aa));
-        c = mix(c,vec3f(1.0,0.933,0.764),bar(vec2f(dx,dy+0.02),vec2f(0.0036,0.015),aa));
+    // Twist the strands along the catenary. A fold in each paper strip
+    // reverses the direction of its edge and catches the pale sky.
+    var line: f32 = p.y-0.222-2.811*x*x;
+    if (x<0.143 && p.y>0.137 && p.y<0.314) {
+        var a: f32 = p.x+0.049*(p.x*19.7)*x*x;
+        var cord: f32 = fract(57.71*(a+line*0.417));
+        var w: f32 = 0.0081+0.0013*cos(6.283185*cord);
+        c = mix(c,black,stroke(abs(line),w+0.00171,aa));
+        var flax: f32 = 0.377+0.411*cos(4.71*(cord-0.417))+0.13*cos(line*411.0);
+        var straw: vec3f = mix(vec3f(0.417,0.237,0.107),vec3f(0.997,0.871,0.579),flax);
+        c = mix(c,straw,stroke(abs(line),w,aa));
+        var knot: f32 = floor((p.x+0.019)/0.038);
+        var dy: f32 = p.y-0.222-2.811*knot*knot*0.038*0.038;
+        var dx: f32 = p.x-0.038*knot+dy*0.23*uniforms.breeze*sin(phase*4.0+knot);
+        var pleat: f32 = -dy*63.0;
+        var val: f32 = fract(pleat);
+        var stripe: f32 = fract(floor(pleat)*0.5);
+        if (abs(knot)==1.0) {
+            var zig: f32 = dx+(val-0.5)*(0.011-0.047*stripe);
+            var strip: vec2f = vec2f(zig,dy+0.031);
+            c = mix(c,black,bar(strip,vec2f(0.0067,0.026),aa));
+            var ivory: vec3f = mix(vec3f(0.997,0.967,0.871),vec3f(0.717,0.691,0.577),stripe+0.331*val);
+            c = mix(c,ivory,bar(strip,vec2f(0.0051,0.0247),aa));
+        } else if (abs(knot)<2.5) {
+            var tail: f32 = abs(dx)+0.231*dy;
+            var bunch: f32 = max(tail-0.001,abs(dy+0.027)-0.019);
+            c = mix(c,black,stroke(bunch,0.0019,aa));
+            c = mix(c,straw,stroke(bunch,0.0,aa));
+            c = mix(c,umber,bar(vec2f(dx,dy+0.015),vec2f(0.0061,0.0027),aa));
+        }
     }
-    // Ribbed paper lanterns swing from the curved tips of the gate.
+    // Ribbed paper lanterns swing below the tie beam of the gate.
     // Use the same rotation for the knot, the shade and its silk tassel.
-    if (x>0.168 && x<0.30 && p.y>0.24 && p.y<0.42) {
-        var side: f32 = sign(p.x);
+    if (x>0.031 && x<0.159 && p.y>0.099 && p.y<0.291) {
+        var side: f32 = 2.0*step(0.0,p.x)-1.0;
         var turn: f32 = uniforms.breeze*(0.127*sin(3.0*phase+side)+0.044*cos(7.0*phase+side));
-        var delta: vec2f = p-vec2f(side*0.229,0.391);
+        var delta: vec2f = p-vec2f(side*0.097,0.259);
         var lamp: vec2f = vec2f(dot(delta,vec2f(cos(turn),sin(turn))),dot(delta,vec2f(-sin(turn),cos(turn))));
         lamp.y += 0.074;
         var hang: f32 = stroke(abs(lamp.x),0.0015,aa)*bar(lamp-vec2f(0.0,0.046),vec2f(0.003,0.029),aa);
@@ -178,7 +222,6 @@ fn torii(bg: vec3f, p: vec2f, aa: f32, phase: f32) -> vec3f {
     return c;
 }
 
-
 // Each broad bough forks into branchlets. A low, uneven crown of needles
 // grows at the tips. The lighter marks follow the grain of the bent trunk.
 fn trunk(y: f32, seed: f32, phase: f32) -> f32 {
@@ -190,11 +233,11 @@ fn trunk(y: f32, seed: f32, phase: f32) -> f32 {
 fn pad(q: vec2f, span: f32, aa: f32) -> f32 {
     var v: vec2f = q/vec2f(span,span*0.52);
     if (abs(v.x)>1.41 || abs(v.y)>1.32) { return 0.0; }
-    var front: f32 = 0.47+0.19*cos(9.0*v.x)+0.13*cos(20.0*v.x+1.4);
+    var front: f32 = 0.435+0.119*cos(9.0*v.x)+0.071*cos(20.0*v.x+1.4);
     var canopy: f32 = length(vec2f(v.x,v.y-front*0.43));
     var dry: f32 = noise2(v*vec2f(17.0,10.0));
     var fine: f32 = noise2(v*vec2f(53.0,34.0));
-    var edge: f32 = canopy+0.69*(dry-0.5)+0.37*(fine-0.5);
+    var edge: f32 = canopy+0.241*(dry-0.5)+0.105*(fine-0.5);
     var mass: f32 = min(front+0.49,0.91);
     var clipY: f32 = smoothstep(-0.46,-0.20,v.y+0.37*(fine-0.5));
     return stroke(edge,mass,aa/span)*clipY;
@@ -237,22 +280,65 @@ fn pine(p: vec2f, seed: f32, phase: f32, aa: f32) -> f32 {
     tree = max(tree,pad(p-crown,0.121,aa));
     return tree;
 }
+// Layered planes of warm granite. A single broken outline encloses
+// the lighter top facet, iron seams and dark contact wash.
+fn boulder(paper: vec3f, p: vec2f, pos: vec2f, scale: vec2f, seed: f32, aa: f32) -> vec3f {
+    var q: vec2f = (p-pos)/scale;
+    if (abs(q.x)>1.331 || abs(q.y)>1.331) { return paper; }
+    var v: vec2f = q;
+    v.x += (0.211-0.431*seed)*q.y;
+    var f: f32 = strata(v*3.13+vec2f(13.7*seed));
+    var n: f32 = noise2(v*17.71);
+    var h: f32 = max(abs(v.x)*0.931+0.149*abs(v.y),abs(v.y)+0.171*abs(v.x));
+    var d: f32 = max(h,0.771*abs(v.x-0.119)+0.73*abs(v.y));
+    d += 0.231*(f-0.47)+0.037*(n-0.51)-0.947;
+    var px: f32 = aa/scale.y;
+    var crack: f32 = abs(v.x+0.317*v.y+0.379*seed+0.317*f-0.31);
+    var ridge: f32 = q.y+0.217*q.x-0.119+0.541*(f-0.49);
+    var stone: vec3f = mix(vec3f(0.229,0.237,0.199),vec3f(0.763,0.671,0.547),smoothstep(-0.611,0.371,ridge));
+    stone *= 0.711+0.417*f+0.177*n;
+    stone = mix(stone,vec3f(0.231,0.307,0.133),smoothstep(0.73,1.11,n+0.71*ridge)*0.81);
+    var shadow: f32 = stroke(crack,0.011,px)*smoothstep(-0.27,0.19,ridge);
+    var joinLine: f32 = stroke(abs(ridge),0.023,px)*smoothstep(0.17,0.61,f);
+    stone *= (1.0-0.591*shadow)*(1.0-0.311*joinLine);
+    var c: vec3f = mix(paper,vec3f(0.147,0.131,0.103),stroke(d,0.037,px));
+    c = mix(c,stone,stroke(d,-0.031,px));
+    return c;
+}
+fn blades(paper: vec3f, p: vec2f, seed: f32, phase: f32, px: f32) -> vec3f {
+    if (abs(p.x)>0.047 || p.y<0.0 || p.y>0.069) { return paper; }
+    var lean: f32 = 0.157*uniforms.breeze*sin(phase*3.0+seed);
+    var mass: f32 = 0.0;
+    for (var i: i32 = 0; i<9; i++) {
+        var id: f32 = f32(i);
+        var a: f32 = (id-4.0)/4.0;
+        var rand: f32 = hashCell(vec2f(id,seed));
+        var lengthY: f32 = 0.017+0.037*(1.0-a*a)*(0.57+0.431*rand);
+        var v: f32 = p.y/lengthY;
+        if (v>=1.0) { continue; }
+        var x: f32 = 0.043*lean*v*v+0.041*a*v*(0.411+0.41*v);
+        var blade: f32 = stroke(abs(p.x-x),0.00161*(1.0-v),px);
+        mass = max(mass,blade*(0.43+0.57*rand));
+    }
+    return mix(paper,vec3f(0.117,0.181,0.063),mass);
+}
+
 fn draw(pixel: vec2f) -> vec4f {
     var p: vec2f = sheet(pixel);
     var c: vec3f = textureLoad(rangeTex,vec2i(pixel),0).rgb;
     var phase: f32 = 6.28318530718*fract(uniforms.time);
     var aa: f32 = scaleFactor()/uniforms.resolution.y;
     // Pull the dolly back inside the paper when a portrait crop narrows it.
-    var pan: f32 = (uniforms.travel-0.5)*0.83/scaleFactor();
-    var zoom: f32 = 0.77+0.34*uniforms.approach;
-    var world: vec2f = vec2f(p.x/zoom+pan+0.124/scaleFactor(),(p.y-river())/zoom);
-    if (world.y<0.0 || world.y>0.60+aa) { return vec4f(c,0.0); }
-    var isle: vec2f = vec2f(world.x-0.71-0.32*pan,world.y);
+    var pan: f32 = (uniforms.travel-0.5)*0.349/scaleFactor();
+    var zoom: f32 = 0.887+0.221*uniforms.approach;
+    var world: vec2f = vec2f(p.x/zoom+pan+0.007/scaleFactor(),(p.y-river())/zoom);
+    if (world.y<0.0 || world.y>0.747+aa) { return vec4f(c,0.0); }
+    var isle: vec2f = vec2f(world.x-0.643-0.817*pan,world.y-0.114);
     // Beyond the upper ledge, only the lintel and pagoda can cover a pixel.
-    if (world.y>0.32+aa && abs(world.x)>0.312 && abs(isle.x)>0.141) {
+    if (world.y>0.467+aa && abs(world.x)>0.312 && abs(isle.x)>0.161) {
         return vec4f(c,0.0);
     }
-    var dark: vec3f = vec3f(0.038,0.075,0.075);
+    var dark: vec3f = vec3f(0.113,0.099,0.071);
     var q: vec2f = world;
     var rough: f32 = 0.0;
     var grit: f32 = 0.0;
@@ -260,100 +346,200 @@ fn draw(pixel: vec2f) -> vec4f {
         rough = strata(q*vec2f(10.0,19.0));
         grit = noise2(q*vec2f(180.0,96.0));
     }
-    var rock: f32 = 0.116-0.28*max(0.0,abs(q.x)-0.17)+0.069*(rough-0.5)+0.017*(grit-0.5);
     var distant: vec3f = c;
-    var hill: f32 = 0.23-0.61*abs(isle.x)+0.089*(rough-0.5)+0.019*(grit-0.5);
-    var slate: vec3f = vec3f(0.125,0.232,0.227);
-    c = mix(c,mix(slate,vec3f(0.33,0.411,0.376),rough),stroke(world.y,hill,aa));
-    if (abs(isle.x)<0.14 && isle.y>0.16 && isle.y<0.56) {
+
+    var slate: vec3f = vec3f(0.207,0.249,0.217);
+    var behind: vec3f = c;
+    // A projecting headland reaches the far bank. Carry the same
+    // foot and roof profile into its rippled image below the shore.
+    var ripple: f32 = 0.0;
+    var waveline: f32 = 0.0071*(noise2(isle*vec2f(71.0,11.17))-0.47);
+    var reflection: f32 = max(0.0,waveline-isle.y);
+    if (reflection>0.0) {
+        ripple = strata(isle*vec2f(11.13,181.1)+vec2f(sin(phase),cos(phase)))-0.5;
+        isle += vec2f(0.073*ripple,(3.273+1.211*ripple)*reflection);
+    }
+    if (abs(isle.x)<0.53) {
+        var xx: f32 = isle.x+0.061*isle.y;
+        var fog: f32 = strata(isle*vec2f(9.11,53.1));
+        var gr: f32 = strata(isle*vec2f(17.3,21.1));
+        var stepX: f32 = xx+0.043*(gr-0.53);
+        var flank: f32 = smoothstep(0.021,0.291,abs(stepX-0.031));
+        var cliff: f32 = 0.217-0.311*flank+0.19*max(stepX,0.0)-0.11*smoothstep(0.311,0.47,abs(stepX));
+        cliff += (0.119*gr+0.057*fog-0.081)*smoothstep(0.041,0.11,abs(xx));
+        var shadow: f32 = smoothstep(0.073,0.237,abs(xx));
+        var wash: f32 = strata(isle*vec2f(61.3,23.1)+vec2f(0.67*gr));
+        var slope: f32 = 0.41*gr+0.211*wash+0.317*fog;
+        var verdure: vec3f = mix(slate,vec3f(0.713,0.679,0.441),smoothstep(0.231,0.671,slope));
+        var terrace: f32 = smoothstep(0.31,0.69,gr+0.231*(wash-0.43));
+        verdure = mix(verdure,vec3f(0.739,0.647,0.517),0.711*terrace*shadow);
+        verdure *= 0.719+0.437*wash;
+        var route: f32 = isle.x+0.019+0.043*sin(47.1*isle.y)+0.017*(gr-0.49);
+        var path: f32 = stroke(abs(route),0.011+0.021*isle.y,0.007);
+        var tread: f32 = abs(fract(isle.y*111.0+0.31*gr)-0.5);
+        var trail: vec3f = vec3f(0.719,0.627,0.49)*(0.57+0.47*wash+0.17*smoothstep(0.21,0.31,tread));
+        verdure = mix(verdure,trail,path*smoothstep(0.021,0.11,isle.y));
+        var cover: f32 = stroke(isle.y,cliff,aa*1.7);
+        c = mix(c,verdure,cover);
+        if (isle.y<0.351) {
+            for (var j: i32 = 0; j<9; j++) {
+                var k: f32 = f32(j);
+                var seed: f32 = hashCell(vec2f(k,171.0));
+                var side: f32 = 2.0*step(0.5,fract(0.5*k))-1.0;
+                var x: f32 = side*(0.069+0.021*k+0.017*seed);
+                var y: f32 = 0.171-0.249*smoothstep(0.021,0.291,abs(x-0.031))+0.14*max(x,0.0);
+                var root: vec2f = vec2f(x,max(0.013,y));
+                var h: f32 = 0.073+0.089*seed;
+                var b: vec2f = (isle-root)/h;
+                var pineInk: f32 = pine(b,seed,phase,aa/h);
+                c = mix(c,mix(vec3f(0.179,0.211,0.119),vec3f(0.349,0.357,0.217),wash),pineInk);
+                c = boulder(c,isle,root,vec2f(0.081,0.067)*(0.33+0.819*seed),seed,aa);
+            }
+        }
+    }
+    if (abs(isle.x)<0.151 && isle.y>0.143 && isle.y<0.611) {
         var px: f32 = aa/zoom;
         var x: f32 = abs(isle.x);
-        var copper: vec3f = vec3f(0.711,0.487,0.236);
-        var shade: vec3f = vec3f(0.095,0.180,0.183);
+        var copper: vec3f = vec3f(0.697,0.457,0.271);
+        var shade: vec3f = vec3f(0.311,0.181,0.119);
         // Stacked discs gather around the bronze mast above the ridge.
-        var z: f32 = isle.y-0.453;
-        var spire: f32 = bar(vec2f(x,z-0.030),vec2f(0.0021,0.047),px);
-        var bead: f32 = abs(fract(z*142.0)-0.5);
-        var rings: f32 = stroke(x,0.013-0.14*z,px)*stroke(bead,0.19,px*112.0);
-        rings *= smoothstep(0.01,0.015,z)*stroke(z,0.066,px);
+        var z: f32 = isle.y-0.469;
+        var spire: f32 = bar(vec2f(x,z-0.049),vec2f(0.0021,0.064),px);
+        var bead: f32 = abs(fract(z*111.0)-0.5);
+        var rings: f32 = stroke(x,0.011-0.083*z,px)*stroke(bead,0.201,px*89.0);
+        rings *= smoothstep(0.011,0.017,z)*stroke(z,0.101,px);
         c = mix(c,shade,max(spire,rings));
-        c = mix(c,copper,stroke(length(vec2f(x,z-0.074)),0.0049,px));
-        for (var i: i32 = 0; i<4; i++) {
+        c = mix(c,copper,stroke(length(vec2f(x,z-0.114)),0.0041,px));
+        for (var i: i32 = 0; i<5; i++) {
             var k: f32 = f32(i);
-            var h: f32 = isle.y-0.264-0.054*k;
-            if (h < -0.078 || h>0.055) { continue; }
-            var w: f32 = 0.123-0.018*k;
+            var h: f32 = isle.y-0.237-0.047*k;
+            if (h < -0.071 || h>0.061) { continue; }
+            var w: f32 = 0.113-0.0097*k;
             var a: f32 = x/w;
-            if (a>1.06) { continue; }
-            var peak: f32 = 0.033*exp(-a*3.0)+0.024*a*a*a*a;
+            if (a>1.119) { continue; }
+            var peak: f32 = (0.017+0.023*step(3.5,k))*exp(-a*2.31)+0.017*a*a*a*a;
             var rib: f32 = h-peak;
-            var wall: f32 = bar(vec2f(x,h+0.037),vec2f(0.46*w,0.038),px);
+            var wall: f32 = bar(vec2f(x,h+0.021),vec2f(0.391*w,0.034),px);
             c = mix(c,shade,wall);
-            var column: f32 = isle.x*78.0;
+            var column: f32 = isle.x*3.47/w;
             var bay: f32 = abs(fract(column)-0.5);
-            var lit: f32 = bar(vec2f(x,h+0.024),vec2f(0.407*w,0.011),px);
-            lit *= stroke(bay,0.382,px*61.0);
+            var lit: f32 = bar(vec2f(x,h+0.029),vec2f(0.337*w,0.013),px);
+            lit *= stroke(bay,0.381,px*3.11/w);
             var cell: f32 = hashCell(vec2f(floor(column)+24.0,k+7.0));
-            lit *= 0.53+0.37*cell+0.088*sin(phase*2.0+cell*31.0);
-            c = mix(c,vec3f(1.0,0.77,0.381),lit);
-            var rail: f32 = bar(vec2f(x,h+0.037),vec2f(0.57*w,0.0021),px);
-            rail = max(rail,bar(vec2f(x,h+0.033),vec2f(0.557*w,0.0064),px)*stroke(bay,0.073,px*56.0));
+            lit *= 0.613+0.297*cell+0.087*sin(phase*2.0+cell*31.0);
+            c = mix(c,vec3f(1.0,0.801,0.511),lit);
+            var beam: f32 = bar(vec2f(x,h+0.031),vec2f(0.471*w,0.0027),px);
+            var rail: f32 = max(beam,bar(vec2f(x,h+0.026),vec2f(0.461*w,0.0097),px)*stroke(bay,0.109,px*3.37/w));
             c = mix(c,shade,rail);
-            c = mix(c,copper,bar(vec2f(x,h+0.028),vec2f(0.563*w,0.001),px)*0.74);
-            var eave: f32 = bar(vec2f(x,rib),vec2f(w,0.013*(1.0-0.78*a)),px);
-            var tiles: f32 = abs(fract(x*103.0)-0.5);
-            c = mix(c,mix(shade,slate,0.28+1.1*tiles),eave);
-            c = mix(c,copper,eave*stroke(abs(rib-0.011+0.010*a),0.0012,px)*0.8);
-            var bell: f32 = bar(vec2f(x-w*0.918,h-0.007),vec2f(0.001,0.010),px);
+            c = mix(c,copper,bar(vec2f(x,h+0.019),vec2f(0.487*w,0.0011),px));
+            var thickness: f32 = 0.017-0.011*a;
+            var eave: f32 = max(x-w,abs(rib)-thickness);
+            var tiles: f32 = abs(fract(x*117.0)-0.5);
+            c = mix(c,shade,stroke(eave,0.0021,px));
+            var roof: vec3f = mix(slate,vec3f(0.431,0.471,0.411),0.39+tiles);
+            c = mix(c,roof,stroke(eave,0.0,px));
+            c = mix(c,copper,bar(vec2f(x,rib+thickness-0.001),vec2f(w,0.001),px));
+            var bell: f32 = bar(vec2f(x-w*0.911,h-0.001),vec2f(0.001,0.011),px);
             c = mix(c,shade,bell);
-            c = mix(c,copper,stroke(length(vec2f(x-w*0.918,h+0.004)),0.0035,px));
+            c = mix(c,copper,stroke(length(vec2f(x-w*0.911,h+0.011)),0.0031,px));
         }
+    }
+    var haze: f32 = 1.0-smoothstep(0.0,0.111,isle.y);
+    c = mix(c,behind,0.417*haze);
+    if (reflection>0.0) {
+        var blend: f32 = mix(0.0,0.577+0.097*smoothstep(0.017,0.11,reflection),smoothstep(0.0,0.013,reflection));
+        c = mix(c,behind,blend);
     }
     if (q.y<0.32 && abs(q.x)<0.54) {
         for (var i: i32 = 0;i<8;i++) {
             var k: f32 = f32(i);
             var seed: f32 = hashCell(vec2f(k,42.0));
-            var tx: f32 = 0.225+0.041*k;
-            if (i>3) { tx = -tx+0.153; }
+            var tx: f32 = 0.241+0.033*k;
+            if (i>3) { tx = -tx+0.127; }
             var b: vec2f = vec2f(tx,0.074-0.28*(abs(tx)-0.17));
-            var ht: f32 = 0.084+0.119*seed;
-            c = mix(c,dark,pine((q-b)/ht,seed,phase,aa/ht));
+            var ht: f32 = 0.097+0.101*seed;
+            var branch: vec3f = mix(vec3f(0.131,0.151,0.077),vec3f(0.467,0.479,0.271),smoothstep(0.037,0.17,q.y)*(0.31+0.69*noise2(q*vec2f(177.13,291.11))));
+            c = mix(c,branch,pine((q-b)/ht,seed,phase,aa/ht));
         }
     }
-    var local: vec2f = vec2f(q.x,q.y-0.124);
+
+    var local: vec2f = vec2f(q.x,(q.y-0.093)*1.111);
     c = torii(c,local,aa/zoom,phase);
-    var stone: vec3f = mix(dark,vec3f(0.302,0.373,0.316),smoothstep(0.44,0.72,rough*0.75+0.25*grit));
-    c = mix(c,stone,stroke(q.y,rock,aa));
-    c = mix(c,dark,bar(vec2f(q.x,local.y+0.013),vec2f(0.208,0.017),aa));
-    if (q.y<0.13) {
-        var stepId: f32 = floor(q.y*80.0);
-        var w: f32 = 0.131-stepId*0.004;
-        var joints: f32 = 1.0-smoothstep(0.0,0.049,abs(fract(q.x*18.0+0.47*stepId)-0.5));
-        var ns: f32 = 0.13*grit+0.095*rough-0.22*joints;
-        ns -= 0.092*stroke(fract(q.y*80.0),0.21,0.12);
-        ns += 0.07*noise2(vec2f(q.x*277.0,stepId))*stroke(abs(q.x),0.045,0.056);
-        var steps: vec3f = vec3f(0.25,0.304,0.257)+vec3f(ns+0.27*smoothstep(0.71,0.81,fract(q.y*80.0)));
-        c = mix(c,steps,stroke(abs(q.x),w,aa));
-        c = mix(c,dark,stroke(abs(abs(q.x)-w),0.006,aa));
+    var ax: f32 = abs(q.x);
+    var px: f32 = aa/zoom;
+    if (q.y<0.189 && ax<0.49) {
+        var stairs: f32 = 0.153-0.39*q.y;
+        var shelf: f32 = 0.097-0.497*max(0.0,ax-0.239);
+        var weeds: f32 = 0.059*(rough-0.5)+0.029*(grit-0.41);
+        var land: f32 = q.y-shelf-weeds;
+        land = max(land,q.y-0.091-0.061*smoothstep(0.123,0.227,ax));
+        land = max(land,ax-0.409+0.017*rough);
+        var shade: f32 = smoothstep(0.21,0.691,rough+0.431*(grit-0.531));
+        var island: vec3f = mix(vec3f(0.179,0.203,0.113),vec3f(0.563,0.571,0.316),shade);
+        island *= 0.697+0.339*grit+0.129*smoothstep(0.031,0.097,q.y);
+        c = mix(c,dark,stroke(land,0.0017,px));
+        c = mix(c,island,stroke(land,0.0,px));
+        var bank: vec2f = vec2f(ax,q.y);
+        var signX: f32 = 2.0*step(0.0,q.x)-1.0;
+        for (var j: i32 = 0; j<9; j++) {
+            var id: f32 = f32(j);
+            var seed: f32 = hashCell(vec2f(id,signX+3.0));
+            var x: f32 = 0.181+0.097*f32(j%3)+0.079*(seed-0.5);
+            var y: f32 = 0.079-0.031*floor(id/3.0)-0.31*(x-0.179);
+            var extent: vec2f = vec2f(0.029+0.053*seed,0.017+0.043*seed*seed);
+            var root: vec2f = vec2f(x,max(0.003,y));
+            c = boulder(c,bank,root,extent,seed,px);
+            c = blades(c,bank-root-vec2f(0.011,extent.y*0.49),id+3.0*signX,phase,px);
+        }
+        var paving: f32 = q.y+0.00073*(grit-0.5);
+        var stepId: f32 = min(4.0,floor(max(0.0,paving)*61.1));
+        var v: f32 = clamp(paving*61.1-stepId,0.0,1.0);
+        var cut: f32 = ax-stairs;
+        var gap: f32 = abs(fract((q.x+0.0023*(rough-0.5))*(8.131+stepId*0.57)+0.417*stepId)-0.5);
+        var ashlar: f32 = 0.23*rough+0.131*grit+0.061*smoothstep(0.173,0.53,gap);
+        var tread: vec3f = vec3f(0.537,0.468,0.357)+vec3f(ashlar);
+        tread *= 0.637+0.299*smoothstep(0.231,0.473,v);
+        tread *= 1.0-0.611*stroke(gap,0.007,9.0*px);
+        tread *= 1.0-0.53*stroke(min(v,1.0-v),0.067,px*53.0);
+        tread += vec3f(0.151*stroke(abs(v-0.47),0.037,51.0*px));
+        var crossJoint: f32 = abs(fract(paving*147.0)-0.5);
+        var tileTop: f32 = smoothstep(0.081,0.084,paving);
+        tread *= 1.0-tileTop*0.341*stroke(crossJoint,0.041,px*111.0);
+        var seam: f32 = max(cut,q.y-0.097);
+        c = mix(c,tread,stroke(seam,0.0,px));
+        var kerb: f32 = max(abs(cut-0.013)-0.013,q.y-0.089);
+        c = mix(c,dark,stroke(kerb,0.0011,px));
+        c = mix(c,vec3f(0.417,0.397,0.317)+vec3f(ashlar-0.091),stroke(kerb,-0.0017,px));
+        c *= 1.0-0.411*bar(vec2f(cut-0.019,q.y-0.043),vec2f(0.004,0.043),px);
+        c = mix(c,vec3f(0.907,0.813,0.641),bar(vec2f(cut-0.004,q.y-0.043),vec2f(0.002,0.041),px));
+        var lip: f32 = 0.0017*sin(q.x*137.1)+0.0091*rough+0.0031*grit;
+        c = mix(c,vec3f(0.471,0.439,0.311),stroke(q.y,lip,px)*stroke(ax,0.397,0.041));
     }
-    // The pair of carved stone lanterns catches warm light from the shrine.
-    var lamp: vec2f = vec2f(abs(q.x)-0.180,q.y-0.166);
-    if (abs(lamp.x)<0.046 && abs(lamp.y)<0.07) {
-        var eaves: f32 = 0.021+0.012*exp(-abs(lamp.x)*149.0);
-        var foot: f32 = bar(lamp+vec2f(0.0,0.034),vec2f(0.007,0.022),aa);
-        foot = max(foot,bar(lamp+vec2f(0.0,0.018),vec2f(0.021,0.003),aa));
-        foot = max(foot,bar(lamp+vec2f(0.0,0.046),vec2f(0.016,0.009),aa));
-        foot = max(foot,bar(lamp,vec2f(0.014,0.017),aa));
-        foot = max(foot,bar(lamp-vec2f(0.0,eaves),vec2f(0.025,0.005),aa));
-        foot = max(foot,stroke(length(lamp-vec2f(0.0,0.04)),0.005,aa));
-        c = mix(c,dark,foot);
-        var slit: f32 = bar(vec2f(abs(lamp.x)-0.0053,lamp.y),vec2f(0.0038,0.012),aa);
+    // A jointed stone shaft, flared canopy and a pierced firebox.
+    var lamp: vec2f = vec2f(abs(q.x)-0.229,q.y-0.169);
+    if (abs(lamp.x)<0.071 && abs(lamp.y)<0.131) {
+        var x: f32 = abs(lamp.x);
+        var y: f32 = lamp.y;
+        var b: f32 = 0.009+0.011*smoothstep(0.041,0.071,-y);
+        var stem: f32 = max(x-b,abs(y+0.053)-0.033);
+        var base: f32 = max(x-0.031,abs(y+0.089)-0.006);
+        var sill: f32 = max(x-0.031,abs(y+0.023)-0.0049);
+        var window: f32 = max(x-0.019,abs(y)-0.019);
+        var flare: f32 = 0.019+0.027*exp(-59.11*x)+0.0047*smoothstep(0.031,0.043,x);
+        var roof: f32 = max(x-0.041,abs(y-flare)-0.0059-0.151*(0.039-x));
+        var ball: f32 = length(lamp-vec2f(0.0,0.057))-0.0091;
+        var d: f32 = min(min(min(stem,base),sill),min(window,min(roof,ball)));
+        var grainLine: f32 = noise2(lamp*211.0);
+        var stone: vec3f = vec3f(0.321,0.301,0.243)+vec3f(0.23*grainLine+0.171*smoothstep(-0.009,0.003,lamp.x));
+        c = mix(c,dark,stroke(d,0.0019,px));
+        c = mix(c,stone,stroke(d,0.0,px));
+        c = mix(c,dark,bar(lamp,vec2f(0.014,0.014),px));
+        c = mix(c,dark,bar(vec2f(x,y+0.035),vec2f(0.017,0.002),px));
+        var slit: f32 = bar(vec2f(x-0.0053,y),vec2f(0.0043,0.011),px);
         var warmth: vec3f = vec3f(1.0,0.71+0.09*cos(phase*7.0+13.0*q.x),0.209);
         c = mix(c,warmth,slit);
-        var falloff: f32 = exp(-2490.0*dot(lamp,lamp));
-        c += vec3f(0.34,0.139,0.018)*falloff;
+        c += vec3f(0.34,0.139,0.018)*exp(-2137.0*dot(lamp,lamp));
     }
-    // Store foreground coverage for the drifting petals.
     var mask: f32 = smoothstep(0.014,0.21,length(c-distant));
     return vec4f(c,mask);
 }

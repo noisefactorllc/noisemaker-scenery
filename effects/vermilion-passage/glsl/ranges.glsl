@@ -48,7 +48,6 @@ float strata(vec2 origin) {
     return v;
 }
 
-
 float scaleFactor() {
     return max(1.0,1.14*resolution.y/resolution.x);
 }
@@ -62,6 +61,7 @@ float stroke(float d, float r, float aa) {
 }
 
 // A wet stroke can turn sharply at the joint and taper to a dry point.
+
 float brush(vec2 p, vec2 a, vec2 b, float ra, float rb) {
     vec2 axis = b-a;
     float along = clamp(dot(p-a,axis)/max(0.00001,dot(axis,axis)),0.0,1.0);
@@ -117,7 +117,8 @@ vec3 crane(vec3 bg, vec2 p, float companion, float phase, float aa) {
     // The turn back to the start happens beyond either margin even when
     // the stage is unusually wide. The second crane follows its own arc.
     float halfSpan = 0.5*resolution.x*aa+0.28;
-    float passT = fract(time+0.5+(0.132-0.239*companion)/(2.0*halfSpan));
+    float cycle = fract(time);
+    float passT = fract(cycle+0.5+(0.132-0.239*companion)/(2.0*halfSpan));
     float x = (2.0*passT-1.0)*halfSpan;
     float glide = phase*2.0-0.68*companion;
     float beat = phase*(18.0+3.0*companion)+1.8*sin(glide)+0.97+1.61*companion;
@@ -159,76 +160,130 @@ vec3 crane(vec3 bg, vec2 p, float companion, float phase, float aa) {
     return primaries(c,q,-1.0,beat,bank,px);
 }
 
-// Slow ridges and fast cliff faces cross one another along the gorge.
-// Local rock coordinates keep the brush marks attached to each cliff.
-vec4 mountain(vec2 p, float k, float phase, float aa) {
-    float x = p.x+(travel-0.5)*(0.065+0.15*k)+k*3.7;
-    float gap = 0.13+0.045*k;
-    float m = x-3.7*k-0.09;
-    float canyon = smoothstep(0.0,gap+0.24,abs(m));
-    float w = 0.18+0.085*k;
-    float id = floor(x/w);
-    float u = fract(x/w)-0.5;
-    float seed = hashCell(vec2(id,k+91.0));
-    float h = noise2(vec2(x*3.2,15.0*k));
-    float cut = strata(vec2(x*16.0,47.0*k));
-    float summit = 0.17-0.10*k+0.43*h+0.23*(cut-0.5);
-    summit -= (0.16+0.08*k)*(1.0-canyon);
-    if (summit-p.y < -0.015) { return vec4(0.0); }
-    float rib = strata(vec2(x*55.0+16.0,p.y*3.1+35.0*k));
-    summit -= (0.12+0.05*k)*smoothstep(0.05+0.16*seed,0.5,abs(u)+0.1*(rib-0.5));
-    float d = summit-p.y;
-    if (d < -0.015) { return vec4(0.0); }
-    float needles = noise2(vec2(x*470.0,p.y*95.0));
-    float edge = smoothstep(-aa,aa,d+0.017*(needles-0.54));
-    if (edge<=0.0) { return vec4(0.0); }
-    float textureWash = strata(vec2(x*21.0+rib*1.3,p.y*12.0));
-    float shade = smoothstep(0.26,0.73,0.31*textureWash+0.36*rib+0.16*needles+0.17*(1.0-cut));
-    float vein = smoothstep(0.55,0.64,rib+0.15*(textureWash-0.5));
-    float carve = smoothstep(0.42,0.84,needles)*smoothstep(0.55,0.78,textureWash);
-    vec3 fog = vec3(0.977,0.936,0.802);
-    vec3 pigment = mix(vec3(0.59,0.71,0.65),vec3(0.025,0.117,0.144),k/3.0);
-    vec3 col = mix(pigment,vec3(0.7,0.80,0.66),0.04+0.28*shade+0.16*vein+0.39*carve);
-    col *= 0.85+0.23*smoothstep(0.0,0.026,d);
-    // A wash gathers in the split grain of the rock. Leave streaks
-    // of bare paper on the narrow side of the ridges.
-    float slip = p.y*0.36+rib*0.092+textureWash*0.041;
-    float seam = noise2(vec2(135.0*x+7.0*slip,10.0*slip));
-    float stain = smoothstep(0.54,0.78,seam)*smoothstep(0.36,0.68,rib);
-    col = mix(col,vec3(0.043,0.132,0.157),0.45*stain);
-    float rim = smoothstep(0.52,0.79,1.0-seam)*smoothstep(0.46,0.72,shade);
-    col = mix(col,vec3(0.952,0.903,0.71),0.46*rim);
-    // Broken streaks descend at different speeds in the same channel.
-    if (k > 1.5 && seed > 0.30) {
-        float level = 0.079+0.12*seed-0.119*(k-2.0);
-        float xf = (u-0.04)*w+0.0022*(textureWash-0.5);
-        float line = noise2(vec2(xf*720.0,seed*96.0));
-        float spray = 0.81+0.19*sin(p.y*146.0+phase*10.0+line*8.0);
-        float fall = stroke(abs(xf),0.011+0.013*torrent+0.004*line,aa);
-        fall *= smoothstep(-0.012,0.0,level-p.y+0.008*(line-0.5));
-        col = mix(col,vec3(0.98,0.995,0.905),fall*spray*(0.48+0.5*line));
-    }
-    vec2 drift = vec2(1.12*sin(phase+k),0.55*cos(phase));
-    float vapour = strata(p*vec2(3.8,22.0)+drift+vec2(k*5.0));
-    float bank = smoothstep(0.02,0.36,d+0.22*(vapour-0.5));
-    float heightFog = smoothstep(0.0,0.19,0.10*(1.0-k)-p.y+0.19*(vapour-0.43));
-    float fogAmount = 0.13+0.39*bank+0.46*heightFog+mist*0.18;
-    float strength = min(0.99,0.58+0.14*k)*(1.0-0.95*min(1.0,fogAmount));
-    return vec4(mix(fog,col,strength),edge);
+// The first wash sets broad, asymmetric outcrops. Break only the
+// shoulders with smaller ledges, leaving the valley open to the light.
+float crown(float x, float centre, float width) {
+    float v = (x-centre)/width;
+    return exp(-v*v*(0.39+v*v*0.43));
 }
 
+float ridgePine(vec2 v, float seed, float aa) {
+    if (abs(v.x)>0.79 || v.y< -0.19 || v.y>1.19) { return 0.0; }
+    float x = v.x-0.31*(seed-0.5)*v.y-0.057*sin(7.77*v.y+12.93*seed);
+    float d = max(abs(x)-0.041*(1.1-v.y),v.y-1.0);
+    float height = v.y+0.119*abs(x);
+    float indexY = floor(height*6.0);
+    float h = abs(fract(height*6.0)-0.43)+0.251*(noise2(v*21.0)-0.5);
+    float spread = (0.31+0.219*sin(indexY*18.37+seed*121.0))*(1.21-height);
+    float width = abs(x-0.081*sin(17.41*indexY));
+    float branch = max(0.161*(h-0.41),width-spread+0.217*h);
+    branch = max(branch,max(0.211-height,height-1.09));
+    return stroke(min(d,branch),0.0,aa);
+}
+
+float ridgeHeight(float x, float k) {
+    float side = 2.0*step(0.0,x)-1.0;
+    float reach = abs(x);
+    float shoulder = smoothstep(0.127,0.471,reach-0.039*k);
+    float high = 0.591-0.019*side+0.039*(k-3.0);
+    float level = crown(reach,high,0.119);
+    float ridge = strata(vec2(x*4.117,21.71*k));
+    float grit = noise2(vec2(x*33.17,13.71*k));
+    float height = -0.081-0.023*k+(0.197+0.016*k)*shoulder;
+    height += 0.039*cos(17.0*x+4.71*k)+(ridge-0.47)*(0.149+0.151*shoulder);
+    if (k>2.5) {
+        float mass = 0.203*level+0.131*crown(reach,0.416,0.077)+0.107*crown(reach,0.833,0.129);
+        height = -0.137+0.119*shoulder+mass*(0.901-0.15*side)+0.133*(ridge-0.49);
+    }
+    height += (grit-0.53)*0.031;
+    return height;
+}
+
+vec4 mountain(vec2 p, float k, float phase, float aa) {
+    float shift = (travel-0.5)*(0.039+0.077*k);
+    float x = p.x+shift;
+    float side = 2.0*step(0.0,x)-1.0;
+    float reach = abs(x);
+    float shoulder = smoothstep(0.127,0.471,reach-0.039*k);
+    float high = 0.591-0.019*side+0.039*(k-3.0);
+    float height = ridgeHeight(x,k);
+    float d = height-p.y;
+    if (d< -0.159) { return vec4(0.0); }
+    float skew = x+side*(0.137*p.y+0.217*p.y*p.y);
+    float chisel = strata(vec2(skew*18.1,p.y*13.17+21.0*k));
+    float chip = noise2(vec2(x*131.0,113.0*p.y));
+    float contour = d+0.057*(chisel-0.417)+0.007*(chip-0.511);
+    float edge = smoothstep(-aa,aa,contour);
+    float copse = 0.0;
+    if (k>1.5 && shoulder>0.1 && abs(d)<0.154) {
+        float id = floor(x*8.0);
+        float seed = hashCell(vec2(id,k+51.0));
+        float crownX = (id+0.41+0.17*seed)/8.0;
+        float h = 0.033+0.026*seed;
+        float rootY = ridgeHeight(crownX,k)-0.019;
+        vec2 b = vec2(x-crownX,p.y-rootY);
+        copse = ridgePine(b/h,seed,aa/h)*smoothstep(0.071,0.457,shoulder);
+    }
+    if (edge+copse<=0.0) { return vec4(0.0); }
+    vec2 uv = vec2(skew*13.0,3.7*p.y+11.37*k);
+    float shelf = strata(vec2(x*9.17,27.1*p.y+11.31*k));
+    float folded = uv.x+0.691*(chisel-0.49)+0.361*shelf+0.131*sin(uv.y*7.0+5.31*noise2(uv));
+    float tilt = fract(folded-0.31*side*uv.y);
+    float plane = smoothstep(0.09,0.611,tilt)*(1.0-smoothstep(0.831,1.0,tilt));
+    if (side>0.0) { plane = 1.0-plane; }
+    float exposed = noise2(uv);
+    float roll = 0.5-0.44*clamp((reach-high)*8.11,-1.0,1.0);
+    float shade = smoothstep(0.287,0.731,0.103*plane+0.317*exposed+0.437*chisel+0.153*roll);
+    float overlap = smoothstep(0.431,0.617,shelf);
+    vec3 slate = mix(vec3(0.237,0.257,0.217),vec3(0.641,0.641,0.511),shade);
+    vec3 col = mix(slate,vec3(0.937,0.797,0.637),shade*(0.691+0.29*chisel));
+    col *= 0.811+0.091*overlap+0.131*chip+0.179*chisel;
+    float fault = stroke(abs(tilt-0.143),0.019,13.0*aa);
+    float split = stroke(abs(shelf-0.457),0.023,0.037);
+    col *= 1.0-0.593*fault*(1.0-smoothstep(0.29,0.63,chisel))-0.197*split*exposed;
+    col = mix(col,vec3(0.251,0.311,0.207),0.819*smoothstep(0.511,0.771,shelf+0.241*(chip-0.5))*smoothstep(0.451,0.617,chisel));
+    col = mix(col,vec3(0.167,0.201,0.146),copse*0.93);
+    edge = max(edge,copse);
+    // A split lip of pale water breaks into spray on the lower ledge.
+    if (k>2.5 && abs(reach-0.467)<0.091) {
+        float seam = reach-0.467-0.029*side;
+        float fallY = 0.087-0.017*side;
+        float stream = seam-0.0011*sin(47.1*p.y+k)-0.039*(p.y-fallY);
+        float water = noise2(vec2(517.0*stream+11.71*k,0.71));
+        float span = 0.006+0.013*torrent+0.0041*water;
+        float fall = stroke(abs(stream),span,aa);
+        float run = 0.811+0.189*sin(197.0*p.y+phase*11.0+9.0*water);
+        float strand = 0.71+0.29*smoothstep(0.23,0.657,water);
+        strand *= 1.0-0.371*stroke(abs(stream-0.317*span),0.0017,aa);
+        fall *= smoothstep(-0.017,0.021,fallY-p.y+0.013*water);
+        col = mix(col,vec3(1.0,0.981,0.883),fall*run*strand);
+    }
+    vec3 cloud = vec3(0.941,0.883,0.761);
+    vec2 drift = vec2(0.331*sin(phase+k),0.317*cos(phase));
+    float smoke = strata(p*vec2(5.11,27.1)+drift+vec2(5.19*k));
+    float fog = smoothstep(0.017,0.171,-p.y+0.026*k+0.137*(smoke-0.5));
+    float fade = 0.209+0.209*k+0.211*shoulder;
+    float strength = fade*(1.0-0.89*fog)*(1.0-0.371*mist);
+    vec3 mistColor = mix(cloud,vec3(0.821,0.851,0.811),0.19+0.111*k);
+    return vec4(mix(mistColor,col,strength),edge);
+}
 vec3 sky(vec2 p, float phase, float aa) {
-    vec2 sun = vec2(0.155-0.032*(travel-0.5),0.222+0.16*(solar-0.5));
-    vec3 paper = vec3(0.991,0.946,0.822);
-    vec3 c = mix(paper,vec3(0.898,0.805,0.632),smoothstep(0.14,0.74,p.y));
+    vec2 sun = vec2(0.013-0.051*(travel-0.5),0.223+0.093*(solar-0.5));
+    vec3 paper = vec3(0.997,0.947,0.811);
     float n = strata(p*vec2(2.4,13.0)+vec2(sin(phase),0.32*cos(phase)));
+    vec3 c = mix(paper,vec3(0.803,0.671,0.491),smoothstep(0.017,0.661,p.y+0.151*(n-0.5)));
     float dist = length(p-sun);
-    float disc = stroke(dist,0.169+0.032*approach,aa);
-    vec3 cinnabar = mix(vec3(1.0,0.46,0.21),vec3(0.82,0.095,0.067),smoothstep(-0.18,0.13,p.y-sun.y));
+    float radius = 0.181+0.051*approach;
+    float grainWash = strata(p*vec2(27.1,33.1));
+    float disc = stroke(dist+0.0027*(grainWash-0.41),radius,aa);
+    float pool = smoothstep(-0.173,0.141,p.y-sun.y);
+    vec3 cinnabar = mix(vec3(1.0,0.727,0.51),vec3(0.881,0.293,0.217),pool);
+    cinnabar += vec3(0.191,0.237,0.163)*(grainWash-0.511);
     c = mix(c,cinnabar,disc);
     float cloud = strata(p*vec2(4.6,70.0)+vec2(1.5*sin(phase),cos(phase)));
-    c = mix(c,paper,0.88*smoothstep(0.58,0.78,0.46*n+0.54*cloud));
-    c += vec3(0.047*(n-0.5));
+    float ribbon = exp(-47.0*(p.y-0.201)*(p.y-0.201));
+    c = mix(c,paper,(0.231+0.59*ribbon)*smoothstep(0.503,0.781,0.46*n+0.54*cloud));
+    c += vec3(0.113*(n-0.5));
     // A distant flock wheels in front of the sun.
     vec2 flight = p-vec2(0.458*cos(phase+1.1)-0.096,0.344+0.055*sin(phase));
     if (abs(flight.x)<0.31 && abs(flight.y)<0.24) {
@@ -252,13 +307,19 @@ vec3 sky(vec2 p, float phase, float aa) {
 vec4 draw(vec2 pixel) {
     vec2 p = sheet(pixel);
     float aa = scaleFactor()/resolution.y;
-    float waterline = -0.31-0.09*(altitude-0.5);
-    // Only the crest of a ripple samples below the waterline.
-    if (p.y<waterline-0.006-aa) { return vec4(0.0,0.0,0.0,1.0); }
     float phase = 6.28318530718*fract(time);
-    vec2 land = p*mix(1.05,0.92,approach)+vec2(0.0,0.03*(altitude-0.5));
-    // Each cliff already contains its atmospheric wash. Only the
-    // antialiased edge needs another ridge behind it.
+    float waterline = -0.291-0.073*(altitude-0.5);
+    if (p.y<waterline-0.011-aa) { return vec4(0.0,0.0,0.0,1.0); }
+    float farWater = -0.131-0.031*(altitude-0.5);
+    float depth = max(0.0,farWater-p.y);
+    vec2 q = p;
+    float waves = 0.0;
+    if (depth>0.0) {
+        vec2 flow = vec2(0.431*sin(phase),0.719*cos(phase));
+        waves = strata(p*vec2(9.17,157.71)+flow)-0.49;
+        q += vec2(0.053*waves,depth*(2.15+1.111*waves));
+    }
+    vec2 land = q*mix(1.05,0.92,approach)+vec2(0.0,0.03*(altitude-0.5));
     vec3 c = vec3(0.0);
     float clearPaper = 1.0;
     for (int i = 3; i>=0; i--) {
@@ -267,7 +328,14 @@ vec4 draw(vec2 pixel) {
         clearPaper *= 1.0-layer.a;
         if (clearPaper<=0.0) { break; }
     }
-    if (clearPaper>0.0) { c += clearPaper*sky(p,phase,aa); }
+    if (clearPaper>0.0) { c += clearPaper*sky(q,phase,aa); }
+    if (depth>0.0) {
+        float reach = smoothstep(0.0,0.211,depth);
+        c = mix(c,vec3(0.471,0.571,0.531),0.141+0.417*reach);
+        float glitter = exp(-19.0*(q.x+waves*0.117)*(q.x+waves*0.117));
+        c = mix(c,vec3(0.977,0.831,0.553),glitter*(0.39+waves));
+        c += vec3(0.37*waves+0.117*smoothstep(0.091,0.331,waves));
+    }
     c = crane(c,p,1.0,phase,aa);
     c = crane(c,p,0.0,phase,aa);
     return vec4(c,1.0);
