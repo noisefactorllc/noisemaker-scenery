@@ -80,6 +80,14 @@ vec4 draw(vec2 pixel) {
     float rail = (0.203+0.083*groups)*sq(sq(cap));
     float roll = rail+0.083*sq(eddy)-0.071+0.089*chop;
     sea += (0.42+0.79*sat(surf))*shoal*roll;
+    // Break the leading sheet into lobes where the wash runs up the sand.
+    // Both scales wrap over the course, and the change dies out in deeper water.
+    float swash = 1.0-smoothstep(0.0,0.083,abs(sea-sand));
+    if (swash > 0.0) {
+        float surge = noise2Z(vec2(0.83*xz.x+0.21*sin(t),xz.y),48.0)-0.5;
+        float curl = noise2Z(vec2(1.9*xz.x-0.17*cos(t)+3.1*surge,2.25*xz.y),108.0)-0.5;
+        sea += swash*(0.044*surge+0.021*curl);
+    }
     return vec4(sea,sand,0.0,1.0);
 }
 

@@ -642,7 +642,7 @@ vec3 shadeSand(vec3 p, vec3 nIn, vec3 ray, float zScroll, float t, vec3 breakDir
     vec4 dust = mineral(2.0*cell+vec2(laceB*0.109,laceA*0.044));
     float thread = max(1.0-bubbles.z,0.81*(1.0-dust.z));
     float laceWeb = sat(0.14+0.76*thread+0.15*bubbles.y+0.53*sat(1.0-73.0*waterEdge));
-    float loss = smoothstep(0.002,0.006,waterEdge-0.022*(laceA-0.52)-0.013*(laceB-0.5));
+    float loss = smoothstep(-0.002,0.011,waterEdge-0.022*(laceA-0.52)-0.013*(laceB-0.5));
     laceWeb *= (0.52+0.39*fAmt)*((1.0-loss)+0.52*loss*thread*swashZone*sat(3.7*(laceB-0.48)));
     float line = exp(-sq(129.0*(drawdown-0.091-0.009*laceA)));
     float schist = (0.496+0.31*silica.g+0.67*shoreGrain);
@@ -656,7 +656,7 @@ vec3 shadeSand(vec3 p, vec3 nIn, vec3 ray, float zScroll, float t, vec3 breakDir
     return col * (0.981 + (0.31 * (silica.g - 0.51) + 0.182 * (silica.a - 0.5)) * (1.0 - footprint));
 }
 
-vec3 shadeSurf(vec3 p, vec3 ray, float zScroll, float t, vec3 breakDir) {
+vec4 shadeSurf(vec3 p, vec3 ray, float zScroll, float t, vec3 breakDir) {
     float pzLin = p.z + zScroll;
     float glowAmt = 0.35 + 1.05 * sat(horizonGlow);
     float fAmt = sat(foam);
@@ -743,7 +743,10 @@ vec3 shadeSurf(vec3 p, vec3 ray, float zScroll, float t, vec3 breakDir) {
     col *= mix(vec3(0.419,0.52,0.59),vec3(1.0),vis);
     col = mix(col*(0.84+0.297*aerated.y),foamCol*(0.73+0.27*spume.a),white*(0.66+0.49*fAmt));
     col *= 0.49+0.51*wetStone;
-    return col;
+    // Let the wet beach show through the thinning film. Bubbles reach
+    // the sand first, with clear pockets between the strands.
+    float film = smoothstep(0.0,0.021-0.012*pores,wDepth);
+    return vec4(col,film);
 }
 
 vec4 draw(vec2 uv) {
@@ -772,10 +775,14 @@ vec4 draw(vec2 uv) {
     if (depth<91.0) {
         if (hit.w<=depth) {
             col = basaltLight(p+vec3(0.0,0.0,scroll),hit.xyz,ray,sun,depth);
-        } else if (waterline.y>0.5) {
-            col = shadeSurf(p,ray,scroll,t,sun);
         } else {
-            col = shadeSand(p,normalize(vec3(0.065,1.0,0.0)),ray,scroll,t,sun);
+            vec4 wash = vec4(0.0);
+            if (waterline.y>0.5) { wash = shadeSurf(p,ray,scroll,t,sun); }
+            col = wash.rgb;
+            if (wash.a < 1.0) {
+                vec3 sand = shadeSand(p,normalize(vec3(0.065,1.0,0.0)),ray,scroll,t,sun);
+                col = mix(sand,wash.rgb,wash.a);
+            }
         }
         float lowMist = exp(-max(p.y,0.0)*0.43);
         float fog = 1.0-exp(-max(0.0,depth-3.51)*(0.001+0.008*mist)*(0.46+0.54*lowMist));

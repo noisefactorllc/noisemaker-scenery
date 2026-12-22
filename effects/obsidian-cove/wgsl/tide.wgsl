@@ -79,6 +79,14 @@ fn draw(pixel: vec2f) -> vec4f {
     var rail: f32 = (0.203+0.083*groups)*sq(sq(cap));
     var roll: f32 = rail+0.083*sq(eddy)-0.071+0.089*chop;
     sea += (0.42+0.79*sat(uniforms.surf))*shoal*roll;
+    // Break the leading sheet into lobes where the wash runs up the sand.
+    // Both scales wrap over the course, and the change dies out in deeper water.
+    var swash: f32 = 1.0-smoothstep(0.0,0.083,abs(sea-sand));
+    if (swash > 0.0) {
+        var surge: f32 = noise2Z(vec2f(0.83*xz.x+0.21*sin(t),xz.y),48.0)-0.5;
+        var curl: f32 = noise2Z(vec2f(1.9*xz.x-0.17*cos(t)+3.1*surge,2.25*xz.y),108.0)-0.5;
+        sea += swash*(0.044*surge+0.021*curl);
+    }
     return vec4f(sea,sand,0.0,1.0);
 }
 

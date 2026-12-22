@@ -640,7 +640,7 @@ fn shadeSand(p: vec3f, nIn: vec3f, ray: vec3f, zScroll: f32, t: f32, breakDir: v
     var dust: vec4f = mineral(2.0*cell+vec2f(laceB*0.109,laceA*0.044));
     var thread: f32 = max(1.0-bubbles.z,0.81*(1.0-dust.z));
     var laceWeb: f32 = sat(0.14+0.76*thread+0.15*bubbles.y+0.53*sat(1.0-73.0*waterEdge));
-    var loss: f32 = smoothstep(0.002,0.006,waterEdge-0.022*(laceA-0.52)-0.013*(laceB-0.5));
+    var loss: f32 = smoothstep(-0.002,0.011,waterEdge-0.022*(laceA-0.52)-0.013*(laceB-0.5));
     laceWeb *= (0.52+0.39*fAmt)*((1.0-loss)+0.52*loss*thread*swashZone*sat(3.7*(laceB-0.48)));
     var line: f32 = exp(-sq(129.0*(drawdown-0.091-0.009*laceA)));
     var schist: f32 = (0.496+0.31*silica.g+0.67*shoreGrain);
@@ -654,7 +654,7 @@ fn shadeSand(p: vec3f, nIn: vec3f, ray: vec3f, zScroll: f32, t: f32, breakDir: v
     return col * (0.981 + (0.31 * (silica.g - 0.51) + 0.182 * (silica.a - 0.5)) * (1.0 - footprint));
 }
 
-fn shadeSurf(p: vec3f, ray: vec3f, zScroll: f32, t: f32, breakDir: vec3f) -> vec3f {
+fn shadeSurf(p: vec3f, ray: vec3f, zScroll: f32, t: f32, breakDir: vec3f) -> vec4f {
     var pzLin: f32 = p.z + zScroll;
     var glowAmt: f32 = 0.35 + 1.05 * sat(uniforms.horizonGlow);
     var fAmt: f32 = sat(uniforms.foam);
@@ -741,7 +741,10 @@ fn shadeSurf(p: vec3f, ray: vec3f, zScroll: f32, t: f32, breakDir: vec3f) -> vec
     col *= mix(vec3f(0.419,0.52,0.59),vec3f(1.0),vis);
     col = mix(col*(0.84+0.297*aerated.y),foamCol*(0.73+0.27*spume.a),white*(0.66+0.49*fAmt));
     col *= 0.49+0.51*wetStone;
-    return col;
+    // Let the wet beach show through the thinning film. Bubbles reach
+    // the sand first, with clear pockets between the strands.
+    var film: f32 = smoothstep(0.0,0.021-0.012*pores,wDepth);
+    return vec4f(col,film);
 }
 
 fn draw(uv: vec2f) -> vec4f {
@@ -770,10 +773,14 @@ fn draw(uv: vec2f) -> vec4f {
     if (depth<91.0) {
         if (hit.w<=depth) {
             col = basaltLight(p+vec3f(0.0,0.0,scroll),hit.xyz,ray,sun,depth);
-        } else if (waterline.y>0.5) {
-            col = shadeSurf(p,ray,scroll,t,sun);
         } else {
-            col = shadeSand(p,normalize(vec3f(0.065,1.0,0.0)),ray,scroll,t,sun);
+            var wash: vec4f = vec4f(0.0);
+            if (waterline.y>0.5) { wash = shadeSurf(p,ray,scroll,t,sun); }
+            col = wash.rgb;
+            if (wash.a < 1.0) {
+                var sand: vec3f = shadeSand(p,normalize(vec3f(0.065,1.0,0.0)),ray,scroll,t,sun);
+                col = mix(sand,wash.rgb,wash.a);
+            }
         }
         var lowMist: f32 = exp(-max(p.y,0.0)*0.43);
         var fog: f32 = 1.0-exp(-max(0.0,depth-3.51)*(0.001+0.008*uniforms.mist)*(0.46+0.54*lowMist));
