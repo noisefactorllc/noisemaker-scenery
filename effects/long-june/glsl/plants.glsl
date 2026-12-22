@@ -49,37 +49,148 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
-// Store the moving receptacle, corolla axis, root and joint once per plant.
+float wave() { return 6.28318530718*fract(time); }
+float bell(float x) { return exp(-x*x); }
+float cp(float q) { return 6.28318530718*fract(q/24.0); }
+float tile(vec2 p, vec2 count) {
+    vec2 l = floor(p);
+    vec2 f = fract(p);
+    f *= f*(vec2(3.0)-2.0*f);
+    vec2 a = l-count*floor(l/count);
+    vec2 b = a+vec2(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2(b.x,a.y)),f.x),
+               mix(hashCell(vec2(a.x,b.y)),hashCell(b),f.x),f.y);
+}
+
+float flank(float v) { return step(0.0,v)*2.0-1.0; }
+float pathX(float z) {
+    float k = 0.628318531*z;
+    return 0.274*sin(k)+0.084*sin(2.0*k-0.79);
+}
+float soilAt(float x) { return 0.061*x+0.041*abs(x); }
+vec3 camera() {
+    float t = wave();
+    float z = 10.0*fract(time)+0.327*(approach-0.5);
+    return vec3(0.831*pathX(z)+0.203*(travel-0.5)+0.051*sin(t*2.0),0.978+0.267*(altitude-0.59)+0.037*sin(t*3.0),z);
+}
+vec3 viewRay(vec2 uv) {
+    float t = wave();
+    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.23);
+    film = turn(film,0.013*cos(2.0*t+0.5));
+    vec2 yz = turn(vec2(film.y,0.954),0.081+0.019*sin(t+0.86));
+    vec2 xz = turn(vec2(film.x,yz.y),0.103*(travel-0.5)-0.021*cos(t)+0.023*sin(2.0*t));
+    return normalize(vec3(xz.x,yz.x,xz.y));
+}
+vec3 sun() { return normalize(vec3(-0.497,0.119+0.061*sunset,1.0)); }
+// Place a new bed behind the eye before the old one clears the valley.
+// The texture keeps roots, flowering heads and joint positions coherent.
 vec4 draw(vec2 pixel) {
-    float t = fract(time)*6.28318531;
-    float i = floor(pixel.y);
-    float k = floor(i*0.5);
-    float signX = 1.0-4.0*fract(i*0.5);
-    float a = hashCell(vec2(i,13.0));
-    float b = hashCell(vec2(i,37.0));
-    float c = hashCell(vec2(i,79.0));
-    float z = 10.0*fract((k+0.73*b)/18.0+0.09-fract(time))-0.51;
-    float x = signX*(0.39+1.41*sq(a));
-    float r = 0.045+0.107*sq(c);
-    float h = 0.38+0.74*b;
-    if (fract(k*0.25) == 0.0) {
-        x = signX*(0.42+0.23*c);
-        r = 0.171+0.089*a;
-        h = 0.49+0.33*c;
+    int i = int(pixel.y);
+    float f = float(i);
+    float a = hashCell(vec2(f,13.0));
+    float b = hashCell(vec2(f,37.0));
+    float c = hashCell(vec2(f,79.0));
+    float side = 1.0-4.0*fract(f*0.5);
+    float t = wave();
+    float z = (f+0.739*b)/6.0;
+    if (i>=60) { z = (f-60.0+0.811*c)*0.5; }
+    if (i>=80) { z = (f-80.0+0.811*a)*0.125; }
+    float r = 0.043+0.087*sq(c);
+    float h = 0.401+0.541*b;
+    float off = side*(0.459+1.571*sq(a));
+    float bow = -0.091-0.543*a;
+    if (i<60 && (i%10)==0) {
+        off = 0.431+0.271*c;
+        r = 0.193+0.095*a;
+        h = 0.539+0.277*c;
     }
-    if (i == 0.0) { x = 0.62; z = 10.0*fract(0.151-fract(time))-0.51; h = 0.59; r = 0.34; }
-    float u = 3.0*t+1.31*x+1.1*k;
-    float swing = wind*(0.13*sin(u)+0.081*cos(t*2.0+7.4*c));
-    float lean = 0.091*(a-0.47)+swing;
-    float bow = -0.036-0.54*a;
-    if (r > 0.19) { bow = -0.74; }
-    vec3 axis = normalize(vec3(-0.33*signX+lean,0.61+0.46*b,bow));
-    vec3 root = vec3(x,-0.16,z);
-    vec3 joint = vec3(x+0.26*lean,0.46*h,z+0.071*cos(u));
-    vec3 tip = vec3(x+lean,h+0.31*swing,z+0.074*sin(u));
-    if (pixel.x < 1.0) { return vec4(tip,r); }
-    if (pixel.x < 2.0) { return vec4(axis,a); }
-    if (pixel.x < 3.0) { return vec4(joint,b); }
+    if (i>=60) {
+        off = side*(0.297+0.817*sq(a));
+        h = 0.433+0.594*b;
+        r = 0.023+0.017*c;
+    }
+    if (i>=80) {
+        h += 0.216*a;
+        r *= 0.457;
+    }
+    if (i==0) { off = 0.429; z = 1.067; h = 0.387; r = 0.467; bow = 0.079; }
+    if (i==1) { off = -1.221; z = 1.017; h = 1.013; r = 0.203; bow = -0.484; }
+    if (i==3) { off = -1.361; z = 1.317; h = 0.389; r = 0.151; }
+    if (i==5) { off = -0.637; z = 1.827; h = 0.991; r = 0.094; }
+    if (i==11) { off = -0.569; z = 2.631; h = 0.88; r = 0.093; }
+    if (i==61) { off = -0.811; z = 1.101; h = 0.691; r = 0.033; }
+    if (i==63) { off = -0.717; z = 1.167; h = 0.379; r = 0.023; }
+    if (i==81) { off = -1.361; z = 1.361; h = 1.517; }
+    if (i==83) { off = -1.141; z = 1.011; h = 1.137; }
+    if (i==6 || i==8) { off += 0.531; }
+    if (i==10) { off = 0.537; h = 0.911; r = 0.081; }
+    if (i==12) { off += 0.423; h = 0.941; r = 0.069; }
+    if (i==86) { off -= 0.231; h -= 0.331; }
+    if (i==89 || i==95) { off -= 0.557; }
+    if (i>=80 && abs(off)<0.31) { off = 0.33*flank(off); }
+    if (i==66 || i==142 || i==144) { off += 0.731; }
+    if (i==106 || i==108) { off += 0.617; }
+    if (i==20) { off += 0.061; h = 0.469; r = 0.387; bow = -0.169; }
+    if (i==50) { off += 0.263; h = 0.516; r = 0.317; bow = -0.211; }
+    if (i==81) { h -= 0.051; }
+    if (i==85) { z = 1.133; h = 1.317; off = -1.167; }
+    if (i==76 || i==74 || i==78) { off += 1.157; }
+    if (i==146 || i==140) { off += 0.519; }
+    if (i==7) { off = -0.623; h = 0.399; r = 0.057; bow = -0.177; }
+    if (i==5) { off -= 0.271; }
+    if (i==11) { off -= 0.371; }
+    if (i==9) { off -= 0.219; h -= 0.199; }
+    if (i==81) { off += 0.239; }
+    if (i==83) { off -= 0.053; h = 1.29; }
+    if (i==82 || i==84) { off += 0.57; }
+    if (i==91 || i==97) { h += 0.171; }
+    if (i==88 || i==90) { off += 0.673; h += 0.201; }
+    if (i==48) { off += 0.671; h -= 0.211; }
+    if (i==145) { off = -0.811; h = 0.691; }
+    float eyeZ = camera().z;
+    z = eyeZ-0.673+10.0*fract((z-eyeZ+0.673)*0.1);
+    float x = pathX(z)+off;
+    float u = 3.0*t+1.31*x+7.913*a;
+    float swing = wind*(0.117*sin(u)+0.073*cos(t*2.0+7.4*c));
+    float lean = 0.163*(a-0.47)+swing;
+    vec3 axis = normalize(vec3(-0.287*side+lean,0.718+0.407*b,bow));
+    if (r>0.291) { axis = normalize(vec3(-0.581+0.11*lean,0.831,bow)); }
+    float y = soilAt(x);
+    vec3 root = vec3(x,y-0.089,z);
+    vec3 joint = vec3(x+0.243*lean,y+0.453*h,z+0.041*cos(u));
+    vec3 tip = vec3(x+lean,y+h+0.231*swing,z+0.063*sin(u));
+    if (i>=60) {
+        float span = 0.193+0.137*a;
+        if (i>=80) { span = 0.263+0.377*c; }
+        float k = 0.813+0.433*b;
+        if (i>=80) { k = 0.353+0.591*b; }
+        // Root the culm below the bend at rest. Keep the grain head
+        // free to swing, even when a short plant bows close to the soil.
+        float rootX = x+side*span;
+        float rootZ = z-0.079*c;
+        float drop = 0.223*k;
+        if (i>=80) {
+            rootX = x-span+0.167;
+            rootZ = z-0.127*a;
+            drop = 0.817*k;
+        }
+        // Keep rooted stalks in the planted verge. The overhanging
+        // tassels can still sweep across the open track in a gust.
+        float bank = flank(off);
+        float lane = pathX(rootZ);
+        float verge = 0.299+0.211*sq(c)+0.107*b;
+        rootX = lane+bank*max(verge,bank*(rootX-lane));
+        float ground = soilAt(rootX);
+        root = vec3(rootX,ground-0.089,rootZ);
+        float height = max(0.101,tip.y-ground);
+        float rise = max(0.117,height-min(drop,0.641*height));
+        joint = vec3(rootX+0.257*lean,ground+rise,rootZ+0.031*sin(u));
+        axis = vec3(k,0.0,0.0);
+    }
+    if (pixel.x<1.0) { return vec4(tip,r); }
+    if (pixel.x<2.0) { return vec4(axis,a); }
+    if (pixel.x<3.0) { return vec4(joint,b); }
     return vec4(root,c);
 }
 

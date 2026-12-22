@@ -15,6 +15,8 @@ uniform float sunset;
 uniform float motes;
 uniform float focus;
 uniform highp sampler2D plantsTex;
+uniform highp sampler2D binsTex;
+uniform highp sampler2D valleyTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -51,234 +53,269 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
-vec3 camera() {
-    float t = fract(time)*6.28318531;
-    return vec3(0.21*(travel-0.5)+0.057*sin(t*2.0),0.87+0.33*(altitude-0.5)+0.039*sin(t*3.0),0.47*(approach-0.5));
+float wave() { return 6.28318530718*fract(time); }
+float bell(float x) { return exp(-x*x); }
+float cp(float q) { return 6.28318530718*fract(q/24.0); }
+float tile(vec2 p, vec2 count) {
+    vec2 l = floor(p);
+    vec2 f = fract(p);
+    f *= f*(vec2(3.0)-2.0*f);
+    vec2 a = l-count*floor(l/count);
+    vec2 b = a+vec2(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2(b.x,a.y)),f.x),
+               mix(hashCell(vec2(a.x,b.y)),hashCell(b),f.x),f.y);
 }
 
+float flank(float v) { return step(0.0,v)*2.0-1.0; }
+float pathX(float z) {
+    float k = 0.628318531*z;
+    return 0.274*sin(k)+0.084*sin(2.0*k-0.79);
+}
+float soilAt(float x) { return 0.061*x+0.041*abs(x); }
+vec3 camera() {
+    float t = wave();
+    float z = 10.0*fract(time)+0.327*(approach-0.5);
+    return vec3(0.831*pathX(z)+0.203*(travel-0.5)+0.051*sin(t*2.0),0.978+0.267*(altitude-0.59)+0.037*sin(t*3.0),z);
+}
 vec3 viewRay(vec2 uv) {
-    float t = fract(time)*6.28318531;
-    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.32);
-    film = turn(film,0.017*cos(2.0*t+0.5));
-    vec2 yz = turn(vec2(film.y,0.96),0.077+0.033*sin(t+0.86));
-    vec2 xz = turn(vec2(film.x,yz.y),0.083*(travel-0.5)+0.047*cos(2.0*t));
+    float t = wave();
+    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.23);
+    film = turn(film,0.013*cos(2.0*t+0.5));
+    vec2 yz = turn(vec2(film.y,0.954),0.081+0.019*sin(t+0.86));
+    vec2 xz = turn(vec2(film.x,yz.y),0.103*(travel-0.5)-0.021*cos(t)+0.023*sin(2.0*t));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
-
-vec3 sun() { return normalize(vec3(-0.58,0.123+0.071*sunset,1.0)); }
-
-// Curves are evaluated at their own depths. The farm sits on the last meadow ridge.
-float groundLine(float x) {
-    return 0.111+0.091*sin(2.74*x-0.22)+0.009*sin(5.1*x+0.3);
+vec3 sun() { return normalize(vec3(-0.497,0.119+0.061*sunset,1.0)); }
+float curveError(vec2 p, vec2 v, float k, float u) {
+    vec2 gap = p+u*(v-vec2(0.0,u*k));
+    return dot(gap,gap);
 }
 
-vec3 valley(vec3 eye, vec3 ray, float t) {
-    vec2 s = ray.xy/ray.z;
-    vec2 uv = s+eye.xy/78.0;
-    float solar = length(ray-sun());
-    vec3 gold = vec3(2.41,1.02,0.29);
-    vec3 sky = vec3(0.0);
-    float below = groundLine(uv.x)-uv.y;
-    if (below <= 0.0) {
-        vec2 skyUV = s*vec2(2.81,7.4)+0.18*vec2(sin(t),cos(t));
-        float vapor = fbm(skyUV+vec2(1.86*fbm(skyUV*0.67)));
-        float cloud = smoothstep(0.49,0.63,vapor);
-        float lining = exp(-49.0*abs(vapor-0.54));
-        sky = mix(vec3(0.089,0.39,0.78),vec3(1.71,0.84,0.42),exp(-6.1*max(s.y-0.11,0.0)));
-        sky = mix(sky,vec3(0.091,0.057,0.084)+gold*(0.51+lining)*exp(-2.71*solar),cloud);
-        sky += gold*(0.51+sunset)*(0.27+0.39*(1.0-cloud))*exp(-4.1*solar);
-        sky += vec3(4.1,2.91,1.6)*(1.0-smoothstep(0.017,0.019,solar)+0.17*exp(-24.0*solar));
-        for (int j = 0; j < 4; j++) {
-            float k = 3.0-float(j);
-            float x = 3.1*(s.x+eye.x/(337.0-68.0*k))+11.71*k;
-            float top = 0.089+0.131*fbm(vec2(x,1.71))-0.042*k;
-            float drop = top-s.y;
-            if (drop > 0.0) {
-                vec2 field = vec2(7.14*x,drop*88.0+3.2*x);
-                float crop = fbm(field+vec2(noise2(field*0.41)));
-                vec3 ridge = mix(vec3(0.16,0.21,0.29),vec3(0.21,0.26,0.041)*crop,0.28*k);
-                sky = ridge+vec3(0.59,0.31,0.16)*(0.41+drop*3.1)*exp(-0.49*k)+gold*exp(-4.3*solar)*0.29;
-                break;
-            }
-        }
-    } else {
-        vec2 cropUV = vec2(uv.x*9.1,below*39.1);
-        float furrow = fbm(cropUV+vec2(0.37*sin(3.14*uv.x)));
-        float meadow = noise2(uv*vec2(189.0,317.0));
-        float bank = smoothstep(0.019,0.13,below);
-        float red = smoothstep(0.32,0.76,furrow+0.77*meadow-0.39)*bank;
-        sky = mix(vec3(0.39,0.29,0.041),vec3(0.12,0.14,0.013),furrow);
-        sky *= 0.41+1.31*meadow;
-        sky += vec3(2.91,0.011,0.002)*red*red;
-        float lane = abs(below-0.049-0.008*sin(uv.x*7.1));
-        float hedge = exp(-206.0*abs(lane-0.009-0.006*furrow));
-        sky *= 1.0-0.47*hedge;
-        sky += gold*exp(-4.61*solar)*0.19;
+// Find a projected point on the leaf. Both branches of a grain head
+// are visible where it bends over, even if the curve is nearly vertical.
+float closestArc(vec2 p, vec2 v, float k) {
+    float base = sat(-p.x*flank(v.x)/max(0.00001,abs(v.x)));
+    float h = 0.5*v.y/k;
+    float dx = sqrt(max(0.0,h*h+p.y/k));
+    float a = sat(h-dx);
+    float b = sat(h+dx);
+    float u = base;
+    if (curveError(p,v,k,a)<curveError(p,v,k,u)) { u = a; }
+    if (curveError(p,v,k,b)<curveError(p,v,k,u)) { u = b; }
+    for (int k2 = 0; k2<2; k2++) {
+        vec2 gap = p+u*(v-vec2(0.0,u*k));
+        vec2 dir = v-vec2(0.0,2.0*k*u);
+        u = sat(u-dot(gap,dir)/max(0.000001,dot(dir,dir)));
     }
-    // A farmhouse with two wings, hipped tiled roofs and a chimney.
-    vec2 p = uv-vec2(0.561,groundLine(0.561)-0.006);
-    if (abs(p.x) < 0.156 && p.y > -0.027 && p.y < 0.128) {
-        for (int j = 0; j < 2; j++) {
-            float k = float(j);
-            vec2 q = (p-vec2(0.071*k,-0.012*k))/(1.0-0.28*k);
-            float roof = 0.061-0.166*abs(q.x);
-            float side = smoothstep(-0.031,-0.029,q.x);
-            float y = q.y+0.211*abs(q.x+0.031);
-            float stone = noise2(q*vec2(641.0,811.0));
-            if (abs(q.x) < 0.082 && y > 0.0 && y < 0.061) {
-                float windows = length((fract(vec2(q.x*46.0,y*34.0))-vec2(0.5))*vec2(1.46,0.87));
-                sky = vec3(1.97,0.79,0.24)*(0.46+stone)*(1.0-0.81*side);
-                sky *= 0.136+0.864*smoothstep(0.16,0.22,windows);
-            }
-            if (abs(q.x) < 0.087 && y > 0.057 && q.y < roof+0.013) {
-                sky = vec3(0.31,0.051,0.013)*(0.43+0.51*stone+0.36*cos(1840.0*q.x));
-            }
-            if (abs(q.x+0.024) < 0.0039 && q.y > 0.062 && q.y < 0.085) { sky = vec3(0.39,0.12,0.023); }
-        }
-    }
-    for (int i = 0; i < 12; i++) {
-        float k = float(i);
-        float a = hashCell(vec2(k,61.0));
-        float x = 0.106+0.024*k+0.00191*k*k+0.034*a;
-        if (i > 8) { x += 0.199; }
-        float h = 0.047+0.102*x+0.061*a;
-        vec2 tree = (uv-vec2(x,groundLine(x)-0.007))/h;
-        if (abs(tree.x) > 0.17 || tree.y < -0.051 || tree.y > 1.16) { continue; }
-        float leaf = fbm(tree*vec2(39.0,31.0));
-        float r = length(vec2(8.7*tree.x+0.18*(tree.y-0.61),2.21*(tree.y-0.58)));
-        if (abs(tree.x) < 0.017 && tree.y < 0.32) { sky = vec3(0.037,0.019,0.004); }
-        if (r+0.31*tree.y < 0.91+0.61*leaf) {
-            sky = vec3(0.029,0.031,0.003)*(0.31+leaf)+vec3(0.33,0.21,0.011)*sq(leaf)*sat(-9.0*tree.x);
-        }
-    }
-    // Olive crowns break up the exposed break in slope.
-    if (below > -0.071 && below < 0.14) {
-        float grove = uv.x*13.71;
-        float a = hashCell(vec2(floor(grove),6.1));
-        float h = 0.016+0.014*a;
-        float x = (floor(grove)+0.5)/13.71;
-        vec2 q = vec2(uv.x-x,uv.y-groundLine(x)+0.041*(1.0-a))/h;
-        float foliage = fbm(q*5.1);
-        float d = length(q*vec2(0.93,1.26));
-        if (a > 0.17 && abs(q.x) < 0.071 && q.y < -0.29 && q.y > -1.17) { sky *= 0.47; }
-        if (d < 0.66+0.69*foliage && a > 0.17) {
-            sky = vec3(0.12,0.15,0.041)*(0.21+foliage)*sat(0.46+q.y-q.x);
-            sky += vec3(0.31,0.21,0.091)*sq(foliage)*sat(-q.x+0.63);
-        }
-    }
-    return sky;
+    return u;
 }
 
-// Perspective into the wheel ruts. Advect the near plants by a full field length.
-vec4 track(vec3 eye, vec3 ray, float t) {
-    float d = min(87.0,eye.y/max(-ray.y,0.001));
-    vec3 pos = eye+ray*d;
-    vec3 color = vec3(0.0);
-    if (d > 3.9) { color = valley(eye,ray,t); }
-    float depth = 149.0;
-    if (ray.y < -0.003) {
-        float theta = pos.z*0.62831853+t;
-        float cut = pos.x-0.18*sin(theta)-0.013*pos.z;
-        vec2 soil = vec2(8.0*pos.x+2.7*sin(theta),6.1*cos(theta)+1.7*pos.x);
-        float pebble = fbm(soil*7.6+vec2(1.7*noise2(soil*14.0)));
-        float gravel = noise2(vec2(57.1*pos.x,28.11*sin(theta*3.0)));
-        float moss = fbm(soil*0.77);
-        vec3 path = vec3(0.143,0.067,0.017)*(0.19+1.61*sq(pebble)+0.61*sq(gravel));
-        float clover = smoothstep(0.191,0.46,abs(cut)+0.24*pebble+0.19*moss);
-        path = mix(path,vec3(0.071,0.081,0.009)*(0.22+pebble),clover);
-        color = mix(path,color,smoothstep(3.9,10.1,d));
-        depth = d;
-    }
-    return vec4(color,depth);
-}
-
-// Solve the ray against a cupped corolla in its own moving frame.
-// Evaluate both roots so a near notch can reveal the opposite petal.
-vec4 poppy(vec3 eye, vec3 ray, vec4 tip, vec4 pose, vec4 back, float t) {
-    vec3 axis = pose.xyz;
-    vec3 right = normalize(cross(axis,vec3(0.0,0.0,1.0)));
-    vec3 up = cross(axis,right);
-    vec3 v = eye-tip.xyz;
-    vec3 o = vec3(dot(v,right),dot(v,up),dot(v,axis))/tip.w;
-    vec3 d = vec3(dot(ray,right),dot(ray,up),dot(ray,axis));
-    float cup = 0.72-0.41*bloom+0.11*sin(3.0*t+pose.w*7.1);
-    float aa = max(0.000001,cup*dot(d.xy,d.xy));
-    float ab = cup*dot(o.xy,d.xy)-0.5*d.z;
-    float ac = cup*dot(o.xy,o.xy)-o.z;
-    float det = ab*ab-aa*ac;
-    vec4 hit = back;
-    if (det > 0.0) {
-        for (int j = 0; j < 2; j++) {
-            float root = (-ab+(1.0-2.0*float(j))*sqrt(det))/aa;
-            if (root <= 0.01 || tip.w*root > hit.a) { continue; }
-            vec3 p = o+d*root;
-            // Tilt neighbouring petals and slide along the ray to the folded surface.
-            float len = length(p.xy);
-            if (len > 1.18) { continue; }
-            vec2 uv = p.xy/max(0.001,len);
-            float fluteZ = 0.057*sin(7.1*uv.x+5.71*uv.y+t)+0.041*cos(11.0*uv.y+pose.w*14.1);
-            float jacobian = d.z-2.0*cup*dot(d.xy,p.xy);
-            if (abs(jacobian) > 0.081) {
-                root += clamp(fluteZ*len*len/jacobian,-0.083,0.083);
-                if (root <= 0.01 || root*tip.w >= hit.a) { continue; }
-                p = o+d*root;
-            }
-            float r = length(p.xy);
-            if (r > 1.13) { continue; }
-            vec2 radial = turn(p.xy/max(0.0001,r),pose.w*5.9+wind*0.11*sin(3.0*t+11.0*pose.w));
-            float lobe = sq(2.0*radial.x*radial.y);
-            float flute = noise2(radial*17.0+vec2(2.81*r));
-            float flutter = 0.049*sin(11.1*radial.x+6.4*radial.y+2.0*t);
-            float lip = 0.876+0.09*sqrt(sat(lobe))+0.061*flute+flutter-0.113*pow(sat(1.0-lobe),16.0);
-            if (r > lip) { continue; }
-            float crease = fbm(p.xy*5.9+radial*4.2);
-            vec2 silkUV = radial+vec2(0.064*crease,0.036*flute);
-            float tissue = fbm(silkUV*29.0+p.xy*2.71);
-            float wrinkle = noise2(silkUV*84.1+vec2(4.21*crease));
-            float strand = noise2(silkUV*131.1+vec2(3.81*tissue+r*7.0));
-            float groove = 1.0-smoothstep(0.003,0.036,lobe);
-            vec3 tangent = right*radial.y-up*radial.x;
-            vec3 normal = normalize(axis-2.0*cup*(right*p.x+up*p.y)+tangent*(0.91*(flute-0.5)+1.87*(crease-0.5)+0.61*(tissue-0.5)));
-            float trans = sat(-dot(normal,sun()));
-            float fold = (0.14+0.91*sq(trans)+0.43*sat(normal.y))*(0.41+1.27*crease);
-            fold *= 0.54+0.64*lobe;
-            float speck = sq(sat(1.0-abs(dot(ray,normal))));
-            float edge = exp(-61.0*(lip-r));
-            vec3 silk = mix(vec3(0.17,0.001,0.004),vec3(4.91,0.137,0.015),sq(r)*0.83+0.28*tissue);
-            silk *= (0.06+1.69*sq(tissue)+0.81*sq(strand)+0.34*wrinkle)*fold*(1.0-0.63*groove);
-            silk += vec3(1.27,0.13,0.037)*(0.26*speck+edge*0.91+0.13*pow(wrinkle,4.0))*trans;
-            silk *= 0.22+0.78*smoothstep(0.11,0.31,r+0.057*flute);
-            hit = vec4(silk,root*tip.w);
+// The fluted capsule is anchored in the receptacle. Each filament
+// starts around its foot and carries its own gilded, ovoid anther.
+vec4 crown(vec3 o, vec3 d, vec3 light, vec4 old, float radius, float seed) {
+    vec4 hit = old;
+    vec3 base = o-vec3(0.0,0.0,0.137);
+    vec3 proj = base-d*dot(base,d);
+    if (dot(proj,proj)>0.1369) { return old; }
+    vec3 scale = vec3(1.0,1.0,0.807);
+    vec3 p = base*scale;
+    vec3 v = d*scale;
+    float mid = -dot(p,v)/dot(v,v);
+    vec3 n = p+mid*v;
+    float det = 0.015129-dot(n,n);
+    if (det>0.0) {
+        float depth = mid-sqrt(det/dot(v,v));
+        if (depth>0.01 && depth*radius<hit.a) {
+            vec3 normal = normalize((p+depth*v)*scale);
+            float theta = atan(normal.y,normal.x+0.000001);
+            float ridge = pow(sat(0.5+0.5*cos(12.0*theta+0.071*normal.z)),4.71);
+            float cap = smoothstep(0.53,0.771,normal.z);
+            float dust = noise2(normal.xy*24.0);
+            float lit = sat(dot(normal,light)*0.891+0.31+0.199*dust);
+            float rim = pow(sat(1.0+dot(normal,d)),3.0);
+            vec3 velvet = mix(vec3(0.023,0.009,0.019),vec3(0.131,0.063,0.029),cap);
+            velvet *= (0.4+1.91*lit)*(0.53+0.831*dust);
+            velvet += vec3(0.611,0.391,0.137)*(0.059+lit+rim)*(0.53+0.77*cap)*ridge;
+            velvet += vec3(0.693,0.437,0.133)*sq(lit)*pow(dust,4.0);
+            hit = vec4(velvet,depth*radius);
         }
     }
-    // Fluted capsule with a crown of anthers.
-    vec3 seed = o-vec3(0.0,0.0,0.139);
-    float mid = -dot(seed,d);
-    vec3 projected = seed+mid*d;
-    float r2 = dot(projected,projected);
-    if (mid > 0.0 && mid*tip.w < hit.a && r2 < 0.081) {
-        float rho = sqrt(r2);
-        vec2 dir = projected.xy/max(length(projected.xy),0.0001);
-        float pods = noise2(dir*31.0);
-        float spikes = noise2(dir*79.0+vec2(rho*6.1));
-        float rim = 0.161+0.087*pods;
-        if (rho < 0.127) {
-            float cap = sqrt(0.016129-r2);
-            vec3 normal = (projected-d*cap)/0.127;
-            float flutes = 2.0*dir.x*dir.y;
-            float ribs = sq(1.0-2.0*sq(flutes));
-            vec3 velvet = vec3(0.54,0.29,0.069)*(0.21+0.51*pods+0.36*ribs)*(0.31+0.81*sat(normal.y-normal.x));
-            velvet += vec3(1.1,0.54,0.21)*pow(sat(-normal.x),6.0)*ribs;
-            hit = vec4(velvet,(mid-cap)*tip.w);
-        } else if (rho < rim && spikes > 0.29) {
-            float dust = smoothstep(rim-0.041,rim,rho)*sq(spikes);
-            hit = vec4(vec3(0.019,0.006,0.004)+vec3(2.61,1.24,0.16)*dust,mid*tip.w);
-        }
+    float blur = clamp(0.71*length(o)/resolution.y,0.002,0.029);
+    for (int i = 0; i<97; i++) {
+        if (i>=37 && radius<0.171) { break; }
+        float f = float(i);
+        float b = hashCell(vec2(f,41.0));
+        float a = 2.399963*f+0.147*b+1.31*seed;
+        vec2 dir = vec2(cos(a),sin(a));
+        float h = hashCell(vec2(f,13.0));
+        vec3 root = vec3(dir*(0.093+0.061*b),0.031);
+        vec3 stem = vec3(dir*(0.099+0.081*b)+vec2(dir.y,-dir.x)*0.031,0.107+0.119*h);
+        vec3 to = root-o;
+        vec3 span = stem-d*dot(stem,d);
+        float u = sat(-dot(span,to)/max(0.000001,dot(span,span)));
+        vec3 delta = to+u*stem;
+        float depth = dot(delta,d);
+        if (depth<0.01 || depth*radius>=hit.a) { continue; }
+        vec3 norm = d*depth-delta;
+        float r = length(norm);
+        float pollen = smoothstep(0.887,0.961,u);
+        float size = 0.0043+0.0051*pollen;
+        if (r>size+blur) { continue; }
+        float coat = sat(0.34+0.83*dot(norm,light)/size+0.391*b);
+        float t = 1.0-smoothstep(size-blur,size+blur,r);
+        vec3 stamen = vec3(0.021,0.007,0.015)*(0.47+coat);
+        stamen += vec3(0.291,0.159,0.041)*sq(coat)*(0.39+0.73*pollen);
+        stamen += vec3(2.73,1.381,0.151)*pollen*sq(coat)*sq(h);
+        hit = vec4(mix(hit.rgb,stamen,t),mix(hit.a,depth*radius,step(0.5,t)));
     }
     return hit;
 }
-
-vec4 stalk(vec3 eye, vec3 ray, vec3 a, vec3 b, vec4 behind, float width, float headZ) {
+// Intersect overlapping quadratic petals in their own rotated frames.
+// Separate curvature along and across the petal allows a rolled lip
+// to eclipse the stamens, and the opposite petal to show through a cleft.
+vec4 poppy(vec3 eye, vec3 ray, vec4 tip, vec4 pose, vec4 back, float t) {
+    vec3 axis = pose.xyz;
+    vec3 pole = vec3(0.0,0.0,1.0);
+    if (abs(axis.z)>0.95) { pole = vec3(0.0,1.0,0.0); }
+    vec3 right = normalize(cross(axis,pole));
+    vec3 up = cross(axis,right);
+    vec3 p = (eye-tip.xyz)/tip.w;
+    vec3 o = vec3(dot(p,right),dot(p,up),dot(p,axis));
+    vec3 d = vec3(dot(ray,right),dot(ray,up),dot(ray,axis));
+    vec3 light = vec3(dot(sun(),right),dot(sun(),up),dot(sun(),axis));
+    vec4 hit = back;
+    vec3 pos = vec3(0.0);
+    vec4 frame = vec4(0.0);
+    float lipGap = 0.0;
+    float cup = 0.674-0.253*bloom;
+    for (int k = 0; k<4; k++) {
+        float f = float(k);
+        float a = pose.w*6.137+1.57079633*f+0.073*wind*sin(3.0*t+2.91*f);
+        vec2 vo = turn(o.xy,a);
+        vec2 vd = turn(d.xy,a);
+        float lift = 0.167+0.139*sin(f*5.11+7.31*pose.w+0.34*sin(t*2.0));
+        lift += 0.087*sat(-sin(a))*smoothstep(0.391,0.463,tip.w);
+        vec2 bend = vec2(cup+0.137*cos(a*3.0),0.647+0.141*sin(3.0*a));
+        float qa = max(0.0000001,dot(vd*vd,bend));
+        float qb = dot(vo*vd,bend)+0.5*(lift*vd.x-d.z);
+        float qc = dot(vo*vo,bend)+lift*vo.x-o.z;
+        float disc = qb*qb-qa*qc;
+        if (disc<=0.0) { continue; }
+        float sr = sqrt(disc);
+        float u = -qb-flank(qb)*sr;
+        for (int j = 0; j<2; j++) {
+            float root = u/qa;
+            if (j==1) { root = qc/u; }
+            if (root<=0.01 || root*tip.w>=hit.a) { continue; }
+            vec2 q = vo+root*vd;
+            if (q.x<0.0 || q.x>1.17 || abs(q.y)>0.811) { continue; }
+            vec2 rad = q/max(0.0001,length(q));
+            float pleat = noise2(rad*11.7+q*2.63+vec2(f));
+            float lip = 0.987+0.051*(pleat-0.5)+0.024*sin(11.3*rad.y+2.0*t+f);
+            lip += 0.037*noise2(q*4.73+vec2(f))-0.071*sq(abs(rad.y));
+            float lobe = abs(q.y)-0.889*sqrt(sat(1.0-sq((q.x-0.631)/0.657)));
+            float rim = max(lobe,length(q)-lip);
+            if (rim>0.0) { continue; }
+            hit.a = root*tip.w;
+            frame = vec4(a,bend,lift);
+            pos = vec3(q,pleat);
+            lipGap = -rim;
+        }
+    }
+    if (hit.a<back.a) {
+        float r = length(pos.xy);
+        vec2 radial = pos.xy/max(r,0.0001);
+        vec2 uv = pos.xy+vec2(0.071*pos.z,0.043*frame.w);
+        float crease = fbm(uv*8.11+radial*4.141);
+        float pleat = noise2(uv*3.71+radial*4.13);
+        float basin = smoothstep(0.441,0.71,r)*smoothstep(0.09,0.69,pleat);
+        vec2 threads = radial+vec2(0.047*crease+0.031*pos.z,0.051*pos.z+0.047*crease);
+        float tissue = fbm(threads*27.73+uv*4.31);
+        float veins = noise2(threads*83.11+vec2(2.41*tissue+5.471*r));
+        float wrinkle = fbm(pos.xy*26.1+radial*13.73+vec2(1.27*tissue,2.93*crease));
+        float vein = sat(veins+0.91*(wrinkle-0.5));
+        float velvetVein = bell((veins-0.379)*24.0)*smoothstep(0.43,0.91,r);
+        float ripple = 0.217*sin(41.711*radial.y+1.93*crease)+1.751*(crease-0.5)+0.673*(tissue-0.5);
+        vec2 nq = -2.0*frame.yz*pos.xy-vec2(frame.w,0.0);
+        nq += vec2(-radial.y,radial.x)*ripple;
+        vec3 normal = normalize(vec3(turn(nq,-frame.x),1.0));
+        float trans = sat(0.177+0.851*abs(dot(normal,light)));
+        float velvet = 1.0-smoothstep(0.19,0.437,r+0.073*pos.z);
+        float streak = smoothstep(0.647,0.967,vein);
+        float rim = exp(-69.0*lipGap);
+        float gloss = pow(sat(1.0-abs(dot(d,normal))),3.0);
+        float sheen = pow(sat(dot(reflect(d,normal),light)),13.0);
+        float fold = (0.39+1.247*sq(trans))*(0.211+1.773*sq(crease));
+        fold *= (0.331+0.781*pos.z)*(0.069+1.637*sq(tissue)+1.117*sq(wrinkle)+0.173*streak);
+        vec3 silk = mix(vec3(0.61,0.004,0.009),vec3(3.91,0.093,0.013),sq(r))*fold;
+        silk += vec3(1.49,0.341,0.087)*trans*(0.211*streak+rim*0.471);
+        silk += vec3(0.767,0.391,0.29)*(0.021*gloss+0.091*sheen)*tissue;
+        float veinCut = smoothstep(0.63,0.93,veins)*smoothstep(0.391,0.791,r);
+        float peach = trans*trans*sq(tissue+0.079)*sq(r);
+        silk += vec3(1.79,0.281,0.037)*(0.109*veinCut+0.71*peach);
+        float border = bell(pos.y*1.53);
+        float groove = 0.473+0.611*smoothstep(0.073,0.631,0.711*border+0.319*pos.z+0.273*wrinkle);
+        silk *= 0.427+0.631*basin+0.491*sq(pleat);
+        silk += vec3(1.371,0.141,0.011)*basin*(0.39+0.871*vein);
+        vec3 transmitted = vec3(3.53,0.221,0.031)*(0.037+0.491*sq(vein)+1.331*sq(wrinkle));
+        if (dot(d,normal)>0.0) {
+            silk = mix(silk,transmitted,0.519)+vec3(1.93,0.571,0.13)*rim*sq(tissue);
+            silk += vec3(1.431,0.681,0.351)*(0.211*gloss+1.313*sheen)*tissue;
+        }
+        silk *= (1.0-0.49*velvetVein)*groove*(0.429+1.167*sq(wrinkle)+0.317*tissue);
+        silk = mix(silk,vec3(0.037,0.001,0.009)*(0.137+sq(crease)),velvet);
+        hit = vec4(silk,hit.a);
+    }
+    return crown(o,d,light,hit,tip.w,pose.w);
+}
+vec4 tassel(vec2 slope, vec3 ray, vec3 joint, vec3 top, vec4 old, float width, float bend, float seed, int i) {
+    vec2 p = joint.xy-slope*joint.z;
+    vec3 v = top-joint;
+    vec2 vel = v.xy-v.z*slope+vec2(0.0,bend);
+    float u = closestArc(p,vel,bend);
+    vec2 gap = p+u*(vel-vec2(0.0,bend*u));
+    float radius = length(gap);
+    float dist = (joint.z+u*v.z)/ray.z;
+    if (dist<=0.137 || dist>=old.a || radius>1.81*width+0.009) { return old; }
+    vec2 tangent = vel-vec2(0.0,2.0*bend*u);
+    float side = flank(tangent.y*gap.x-tangent.x*gap.y);
+    float x = side*radius/width;
+    float footprint = max(0.00031,0.673*dist/resolution.y);
+    float grain = hashCell(floor(vec2(371.0*u,19.71*x)));
+    float r = 0.0049-0.0011*u;
+    vec3 color = vec3(0.097,0.081,0.013)*(0.31+grain);
+    float hair = 0.0;
+    float sunward = sat(-x*0.51+0.57);
+    if (i<80) {
+        float cap = sqrt(sat(1.0-sq((u-0.899)*10.093)));
+        r += 0.836*width*cap;
+        hair = 0.0113*pow(grain,1.511);
+        float ridge = 0.491+0.289*sq(cos(x*5.69+0.313*u));
+        float tint = sat(0.371+0.61*grain+0.493*x);
+        color = mix(vec3(0.057,0.039,0.007),vec3(0.199,0.207,0.033),tint)*ridge;
+        color += vec3(0.271,0.039,0.007)*bell(x*9.31)*cap*grain;
+        color += vec3(2.811,1.673,0.311)*smoothstep(0.711,1.117,radius/r)*grain;
+    } else {
+        float tip = smoothstep(0.29,0.47,u);
+        float tuft = sqrt(sat(1.0-sq((u-0.673)*3.061)));
+        float tier = u*(22.31+7.1*seed)+seed*7.39+0.31*side;
+        float hull = smoothstep(0.09,0.56,fract(tier-0.43*abs(x)));
+        r = (0.0039-0.0029*u)+tuft*width*(0.227+0.329*hull);
+        float silk = abs(fract(tier-5.973*abs(x)-1.317*sq(x)+0.891*seed+0.071*grain)-0.5);
+        float edge = (silk-0.051)*width*0.371;
+        float awn = max(edge,(abs(x)-(1.519+0.231*grain)*tuft)*width);
+        r = max(r,radius-awn);
+        float lit = 0.071+0.69*sq(grain)+0.461*sunward+0.331*hull;
+        color = mix(vec3(0.113,0.079,0.011),vec3(0.573,0.197,0.014),tip)*lit;
+        color += vec3(3.31,1.79,0.591)*tip*(0.037+0.43*sq(sunward))*lit*sq(hull);
+        color += vec3(3.171,1.731,0.571)*sq(grain)*smoothstep(0.491,0.871,abs(x));
+    }
+    float cover = (1.0-smoothstep(r-footprint,r+footprint+hair,radius))*smoothstep(0.14,0.371,dist);
+    cover *= 1.0-smoothstep(7.4,9.041,top.z);
+    return vec4(mix(old.rgb,color,cover),mix(old.a,dist,step(0.5,cover)));
+}
+vec4 stalk(vec3 eye, vec3 ray, vec3 a, vec3 b, vec4 behind, float baseWidth, float headZ, float neck) {
     vec3 seg = b-a;
     vec3 perp = seg-ray*dot(seg,ray);
     vec3 p = a-eye;
@@ -287,112 +324,71 @@ vec4 stalk(vec3 eye, vec3 ray, vec3 a, vec3 b, vec4 behind, float width, float h
     float dist = dot(pos,ray);
     vec3 separation = ray*dist-pos;
     float r = length(separation);
+    float taper = smoothstep(0.147,1.0,u);
+    float width = mix(baseWidth,neck,taper);
     float pixel = max(0.0001,dist/resolution.y);
-    if (r > width+pixel || dist >= behind.a || dist < 0.12) { return behind; }
+    if (r > width+pixel+0.002 || dist >= behind.a || dist < 0.12) { return behind; }
+    float fuzz = hashCell(floor(vec2(411.0*u,159.0*separation.y)));
     float light = dot(separation,sun())/width;
     vec3 hue = mix(vec3(0.011,0.024,0.001),vec3(0.53,0.46,0.046),sq(sat(0.61+light)));
-    float cover = 1.0-smoothstep(width-pixel,width+pixel,r);
+    float silk = 1.0-smoothstep(0.0053,0.0061,neck);
+    float cover = 1.0-smoothstep(width-pixel,width+pixel+0.002*fuzz*(1.0-taper*silk),r);
+    hue *= 0.43+0.71*fuzz;
+    hue += vec3(0.91,0.527,0.113)*smoothstep(0.67,1.0,r/width)*sq(fuzz);
+    vec3 straw = vec3(0.113,0.079,0.011)*(0.517+0.59*fuzz+0.19*clamp(light,-1.0,1.0));
+    hue = mix(hue,straw,silk*smoothstep(0.413,0.971,u));
+    hue *= mix(1.0,0.41+0.59*smoothstep(0.161,0.911,u),silk);
     cover *= smoothstep(0.12,0.33,dist)*(1.0-smoothstep(7.4,9.41,headZ));
     return vec4(mix(behind.rgb,hue,cover),mix(behind.a,dist,step(0.5,cover)));
 }
 
-vec4 grasses(vec3 eye, vec3 ray, vec4 back, float t) {
-    vec4 sf = back;
-    float start = 10.0*fract(time);
-    float invZ = 1.0/ray.z;
-    float shift = floor(start*3.0);
-    for (int i = 0; i < 30; i++) {
-        float k = 28.0-float(i);
-        float z = (k+shift)/3.0-start;
-        float dist = (z-eye.z)*invZ;
-        if (dist < 0.13 || dist > sf.a) { continue; }
-        vec2 p = eye.xy+ray.xy*dist;
-        if (p.y < -0.081 || p.y > 1.27+0.041*p.x) { continue; }
-        float id = floor(30.0*fract((k+shift)/30.0)+0.17);
-        float x = p.x-0.18*sin((k+shift)*0.20943951)-0.013*z;
-        if (abs(x) < 0.16) { continue; }
-        float verge = smoothstep(0.17,0.64,abs(x));
-        float h = p.y-0.047*max(p.x,0.0);
-        float gust = wind*sin(2.0*t+0.56*id+x*1.14);
-        float tend = sin(id*6.13+2.66*x);
-        float w = 0.26*gust+0.19*tend+0.09*sin(id*4.1);
-        // This slice passes through an integral row of the noise lattice.
-        float u0 = 9.1*x;
-        float fracX = fract(u0);
-        float strawNoise = mix(hashCell(vec2(floor(u0),id)),hashCell(vec2(floor(u0)+1.0,id)),fracX*fracX*(3.0-2.0*fracX));
-        h += 0.23*strawNoise-0.079;
-        float bend = x-h*h*w-0.24*h*sin(id*1.47);
-        float u = bend*33.0+id*7.11;
-        float herb = h-0.11*sin(1.41*x+id);
-        float shoots = abs(fract(8.71*bend+id*9.11+herb*herb*tend*2.49)-0.5);
-        float frond = (1.0-smoothstep(0.006,0.021,shoots))*(1.0-smoothstep(0.13,0.63,herb));
-        float cover = frond*(1.0-smoothstep(7.0,9.09,z))*smoothstep(0.16,0.41,abs(x))*smoothstep(0.23,0.74,dist);
-        if (cover > 0.5) { sf.a = min(sf.a,dist); }
-        sf = vec4(mix(sf.rgb,vec3(0.081,0.13,0.014)*(0.36+strawNoise+herb+0.46*tend),cover),sf.a);
-        vec2 cell = vec2(floor(u),id);
-        float a = hashCell(cell);
-        float b = hashCell(cell+vec2(11.0,61.0));
-        float height = (0.16+0.46*a+0.54*b)*verge;
-        if (h > height || height < 0.01) { continue; }
-        float y = h/height;
-        float dx = (fract(u)-0.5)+(0.5-b)*0.47*y;
-        float grain = fract(y*11.31+a);
-        float radius = (0.071+0.181*b)*(1.0-y*0.96);
-        float wheat = smoothstep(0.79,0.89,y)*step(0.71,a);
-        radius += wheat*((0.119+0.055*sin(26.41*grain))*sqrt(sat(5.9*(1.0-y))));
-        float foot = min(0.41,19.1*dist/resolution.y);
-        float coverage = 1.0-smoothstep(radius-foot,radius+foot,abs(dx));
-        float lit = sat(0.41+0.47*gust+0.27*a-0.84*dx);
-        vec3 straw = mix(vec3(0.029,0.046,0.004),vec3(1.21,0.54,0.046),sat(0.66*lit+0.26*b));
-        straw *= (0.16+1.01*sat(y))*(0.091+0.69*sq(a)+0.39*strawNoise);
-        straw += vec3(1.61,0.83,0.24)*wheat*grain*lit;
-        float fade = smoothstep(-0.057,0.16,h)*smoothstep(0.14,0.46,dist)*(1.0-smoothstep(7.0,9.09,z));
-        sf = vec4(mix(sf.rgb,straw,fade*coverage),sf.a);
-        if (fade*coverage > 0.5) { sf.a = min(sf.a,dist); }
-    }
-    return sf;
-}
 vec4 draw(vec2 uv) {
-    float t = fract(time)*6.28318531;
+    ivec2 pixel = ivec2(uv*vec2(textureSize(valleyTex,0)));
+    vec4 scene = texelFetch(valleyTex,pixel,0);
     vec3 eye = camera();
     vec3 ray = viewRay(uv);
-    vec4 pixel = track(eye,ray,t);
-    if (ray.y < 0.61) {
-        for (int i = 0; i < 36; i++) {
-            vec4 head = texelFetch(plantsTex,ivec2(0,i),0);
-            float d = (head.z-eye.z)/ray.z;
-            if (d < -0.34 || d-0.84 > pixel.a) { continue; }
-            float x = eye.x+ray.x*d;
-            float y = eye.y+ray.y*d;
-            float reach = 1.61*head.w;
-            if (y > head.y+max(0.04+0.15*abs(ray.y/ray.z),reach*length(vec2(1.0,ray.y/ray.z)))) { continue; }
-            if (abs(x-head.x) > 0.36+head.w*1.66) { continue; }
-
-            if (abs(x-head.x) < 0.291+0.15*abs(ray.x/ray.z) && y < head.y+0.041+0.15*abs(ray.y/ray.z)) {
+    vec2 slope = ray.xy/max(ray.z,0.05);
+    vec2 cell = floor(slope*vec2(32.0,48.0)+vec2(64.0,48.0));
+    vec4 crop = scene;
+    float t = wave();
+    for (int layer = 0; layer<2; layer++) {
+        vec4 words = vec4(1048575.0);
+        if (cell.x>=0.0 && cell.y>=0.0 && cell.x<128.0 && cell.y<96.0) {
+            words = texelFetch(binsTex,ivec2(cell)+ivec2(0,96*(layer)),0);
+        }
+        for (int lane = 0; lane<4; lane++) {
+            uint bits = uint(words[lane]);
+            for (int j = 0; j<20; j++) {
+                if (bits==0u) { break; }
+                int i = 80*layer+20*lane+int(floatBitsToUint(float(bits & (~bits+1u)))>>23u)-127;
+                bits = bits & (bits-1u);
+                vec4 head = texelFetch(plantsTex,ivec2(0,i),0);
+                vec3 top = head.xyz-eye;
+                if (top.z+1.57*head.w<0.0 || top.z-1.57*head.w>crop.a*ray.z+0.191) { continue; }
                 vec3 joint = texelFetch(plantsTex,ivec2(2,i),0).xyz;
-                vec3 base = texelFetch(plantsTex,ivec2(3,i),0).xyz;
-                pixel = stalk(eye,ray,base,joint,pixel,0.0091,head.z);
-                pixel = stalk(eye,ray,joint,head.xyz,pixel,0.0071,head.z);
-            }
-            vec4 prev = pixel;
-            vec3 offset = head.xyz-eye;
-            float closest = length(offset-ray*dot(offset,ray));
-            if (closest < 1.61*head.w) {
-                pixel = poppy(eye,ray,head,texelFetch(plantsTex,ivec2(1,i),0),pixel,t);
-            }
-            if (pixel.a < prev.a) {
-                float fade = smoothstep(0.08,0.33,pixel.a)*(1.0-smoothstep(7.4,9.41,head.z));
-                // A barely visible petal must not occlude the next plant.
-                pixel = vec4(mix(prev.rgb,pixel.rgb,fade),mix(prev.a,pixel.a,step(0.5,fade)));
+                vec3 root = texelFetch(plantsTex,ivec2(3,i),0).xyz;
+                vec4 pose = texelFetch(plantsTex,ivec2(1,i),0);
+                float neck = 0.0073;
+                if (i>=60) { neck = 0.0049; }
+                if (i>=80) { neck = 0.0039; }
+                crop = stalk(eye,ray,root,joint,crop,0.0073,top.z,neck);
+                if (i<60) {
+                    crop = stalk(eye,ray,joint,head.xyz,crop,0.0061,top.z,0.0061);
+                    vec3 offset = top-ray*dot(top,ray);
+                    if (dot(offset,offset)<sq(1.571*head.w)) {
+                        vec4 blossom = poppy(eye,ray,head,pose,crop,t);
+                        if (blossom.a<crop.a) {
+                            float fade = smoothstep(0.091,0.29,blossom.a)*(1.0-smoothstep(7.13,9.03,top.z));
+                            crop = vec4(mix(crop.rgb,blossom.rgb,fade),mix(crop.a,blossom.a,step(0.5,fade)));
+                        }
+                    }
+                } else {
+                    crop = tassel(slope,ray,joint-eye,top,crop,head.w,pose.x,pose.w,i);
+                }
             }
         }
-        pixel = grasses(eye,ray,pixel,t);
     }
-    float flare = length(ray-sun());
-    float rays = fbm(vec2(ray.x*6.81,ray.y*5.1)+vec2(0.26*sin(t),0.17*cos(t)));
-    float haze = (0.051+0.43*smoothstep(0.3,3.41,pixel.a))*exp(-4.82*flare);
-    vec3 light = vec3(2.81,1.21,0.21)*(0.081+1.01*rays*rays)*haze;
-    return vec4(pixel.rgb+light,pixel.a);
+    return crop;
 }
 
 void main() { fragColor = draw(v_texCoord); }

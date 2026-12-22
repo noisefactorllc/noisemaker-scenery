@@ -48,37 +48,148 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
-// Store the moving receptacle, corolla axis, root and joint once per plant.
+fn wave() -> f32 { return 6.28318530718*fract(uniforms.time); }
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn cp(q: f32) -> f32 { return 6.28318530718*fract(q/24.0); }
+fn tile(p: vec2f, count: vec2f) -> f32 {
+    var l: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f *= f*(vec2f(3.0)-2.0*f);
+    var a: vec2f = l-count*floor(l/count);
+    var b: vec2f = a+vec2f(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2f(b.x,a.y)),f.x),
+               mix(hashCell(vec2f(a.x,b.y)),hashCell(b),f.x),f.y);
+}
+
+fn flank(v: f32) -> f32 { return step(0.0,v)*2.0-1.0; }
+fn pathX(z: f32) -> f32 {
+    var k: f32 = 0.628318531*z;
+    return 0.274*sin(k)+0.084*sin(2.0*k-0.79);
+}
+fn soilAt(x: f32) -> f32 { return 0.061*x+0.041*abs(x); }
+fn camera() -> vec3f {
+    var t: f32 = wave();
+    var z: f32 = 10.0*fract(uniforms.time)+0.327*(uniforms.approach-0.5);
+    return vec3f(0.831*pathX(z)+0.203*(uniforms.travel-0.5)+0.051*sin(t*2.0),0.978+0.267*(uniforms.altitude-0.59)+0.037*sin(t*3.0),z);
+}
+fn viewRay(uv: vec2f) -> vec3f {
+    var t: f32 = wave();
+    var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.23);
+    film = turn(film,0.013*cos(2.0*t+0.5));
+    var yz: vec2f = turn(vec2f(film.y,0.954),0.081+0.019*sin(t+0.86));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.103*(uniforms.travel-0.5)-0.021*cos(t)+0.023*sin(2.0*t));
+    return normalize(vec3f(xz.x,yz.x,xz.y));
+}
+fn sun() -> vec3f { return normalize(vec3f(-0.497,0.119+0.061*uniforms.sunset,1.0)); }
+// Place a new bed behind the eye before the old one clears the valley.
+// The texture keeps roots, flowering heads and joint positions coherent.
 fn draw(pixel: vec2f) -> vec4f {
-    var t: f32 = fract(uniforms.time)*6.28318531;
-    var i: f32 = floor(pixel.y);
-    var k: f32 = floor(i*0.5);
-    var signX: f32 = 1.0-4.0*fract(i*0.5);
-    var a: f32 = hashCell(vec2f(i,13.0));
-    var b: f32 = hashCell(vec2f(i,37.0));
-    var c: f32 = hashCell(vec2f(i,79.0));
-    var z: f32 = 10.0*fract((k+0.73*b)/18.0+0.09-fract(uniforms.time))-0.51;
-    var x: f32 = signX*(0.39+1.41*sq(a));
-    var r: f32 = 0.045+0.107*sq(c);
-    var h: f32 = 0.38+0.74*b;
-    if (fract(k*0.25) == 0.0) {
-        x = signX*(0.42+0.23*c);
-        r = 0.171+0.089*a;
-        h = 0.49+0.33*c;
+    var i: i32 = i32(pixel.y);
+    var f: f32 = f32(i);
+    var a: f32 = hashCell(vec2f(f,13.0));
+    var b: f32 = hashCell(vec2f(f,37.0));
+    var c: f32 = hashCell(vec2f(f,79.0));
+    var side: f32 = 1.0-4.0*fract(f*0.5);
+    var t: f32 = wave();
+    var z: f32 = (f+0.739*b)/6.0;
+    if (i>=60) { z = (f-60.0+0.811*c)*0.5; }
+    if (i>=80) { z = (f-80.0+0.811*a)*0.125; }
+    var r: f32 = 0.043+0.087*sq(c);
+    var h: f32 = 0.401+0.541*b;
+    var off: f32 = side*(0.459+1.571*sq(a));
+    var bow: f32 = -0.091-0.543*a;
+    if (i<60 && (i%10)==0) {
+        off = 0.431+0.271*c;
+        r = 0.193+0.095*a;
+        h = 0.539+0.277*c;
     }
-    if (i == 0.0) { x = 0.62; z = 10.0*fract(0.151-fract(uniforms.time))-0.51; h = 0.59; r = 0.34; }
-    var u: f32 = 3.0*t+1.31*x+1.1*k;
-    var swing: f32 = uniforms.wind*(0.13*sin(u)+0.081*cos(t*2.0+7.4*c));
-    var lean: f32 = 0.091*(a-0.47)+swing;
-    var bow: f32 = -0.036-0.54*a;
-    if (r > 0.19) { bow = -0.74; }
-    var axis: vec3f = normalize(vec3f(-0.33*signX+lean,0.61+0.46*b,bow));
-    var root: vec3f = vec3f(x,-0.16,z);
-    var joint: vec3f = vec3f(x+0.26*lean,0.46*h,z+0.071*cos(u));
-    var tip: vec3f = vec3f(x+lean,h+0.31*swing,z+0.074*sin(u));
-    if (pixel.x < 1.0) { return vec4f(tip,r); }
-    if (pixel.x < 2.0) { return vec4f(axis,a); }
-    if (pixel.x < 3.0) { return vec4f(joint,b); }
+    if (i>=60) {
+        off = side*(0.297+0.817*sq(a));
+        h = 0.433+0.594*b;
+        r = 0.023+0.017*c;
+    }
+    if (i>=80) {
+        h += 0.216*a;
+        r *= 0.457;
+    }
+    if (i==0) { off = 0.429; z = 1.067; h = 0.387; r = 0.467; bow = 0.079; }
+    if (i==1) { off = -1.221; z = 1.017; h = 1.013; r = 0.203; bow = -0.484; }
+    if (i==3) { off = -1.361; z = 1.317; h = 0.389; r = 0.151; }
+    if (i==5) { off = -0.637; z = 1.827; h = 0.991; r = 0.094; }
+    if (i==11) { off = -0.569; z = 2.631; h = 0.88; r = 0.093; }
+    if (i==61) { off = -0.811; z = 1.101; h = 0.691; r = 0.033; }
+    if (i==63) { off = -0.717; z = 1.167; h = 0.379; r = 0.023; }
+    if (i==81) { off = -1.361; z = 1.361; h = 1.517; }
+    if (i==83) { off = -1.141; z = 1.011; h = 1.137; }
+    if (i==6 || i==8) { off += 0.531; }
+    if (i==10) { off = 0.537; h = 0.911; r = 0.081; }
+    if (i==12) { off += 0.423; h = 0.941; r = 0.069; }
+    if (i==86) { off -= 0.231; h -= 0.331; }
+    if (i==89 || i==95) { off -= 0.557; }
+    if (i>=80 && abs(off)<0.31) { off = 0.33*flank(off); }
+    if (i==66 || i==142 || i==144) { off += 0.731; }
+    if (i==106 || i==108) { off += 0.617; }
+    if (i==20) { off += 0.061; h = 0.469; r = 0.387; bow = -0.169; }
+    if (i==50) { off += 0.263; h = 0.516; r = 0.317; bow = -0.211; }
+    if (i==81) { h -= 0.051; }
+    if (i==85) { z = 1.133; h = 1.317; off = -1.167; }
+    if (i==76 || i==74 || i==78) { off += 1.157; }
+    if (i==146 || i==140) { off += 0.519; }
+    if (i==7) { off = -0.623; h = 0.399; r = 0.057; bow = -0.177; }
+    if (i==5) { off -= 0.271; }
+    if (i==11) { off -= 0.371; }
+    if (i==9) { off -= 0.219; h -= 0.199; }
+    if (i==81) { off += 0.239; }
+    if (i==83) { off -= 0.053; h = 1.29; }
+    if (i==82 || i==84) { off += 0.57; }
+    if (i==91 || i==97) { h += 0.171; }
+    if (i==88 || i==90) { off += 0.673; h += 0.201; }
+    if (i==48) { off += 0.671; h -= 0.211; }
+    if (i==145) { off = -0.811; h = 0.691; }
+    var eyeZ: f32 = camera().z;
+    z = eyeZ-0.673+10.0*fract((z-eyeZ+0.673)*0.1);
+    var x: f32 = pathX(z)+off;
+    var u: f32 = 3.0*t+1.31*x+7.913*a;
+    var swing: f32 = uniforms.wind*(0.117*sin(u)+0.073*cos(t*2.0+7.4*c));
+    var lean: f32 = 0.163*(a-0.47)+swing;
+    var axis: vec3f = normalize(vec3f(-0.287*side+lean,0.718+0.407*b,bow));
+    if (r>0.291) { axis = normalize(vec3f(-0.581+0.11*lean,0.831,bow)); }
+    var y: f32 = soilAt(x);
+    var root: vec3f = vec3f(x,y-0.089,z);
+    var joint: vec3f = vec3f(x+0.243*lean,y+0.453*h,z+0.041*cos(u));
+    var tip: vec3f = vec3f(x+lean,y+h+0.231*swing,z+0.063*sin(u));
+    if (i>=60) {
+        var span: f32 = 0.193+0.137*a;
+        if (i>=80) { span = 0.263+0.377*c; }
+        var k: f32 = 0.813+0.433*b;
+        if (i>=80) { k = 0.353+0.591*b; }
+        // Root the culm below the bend at rest. Keep the grain head
+        // free to swing, even when a short plant bows close to the soil.
+        var rootX: f32 = x+side*span;
+        var rootZ: f32 = z-0.079*c;
+        var drop: f32 = 0.223*k;
+        if (i>=80) {
+            rootX = x-span+0.167;
+            rootZ = z-0.127*a;
+            drop = 0.817*k;
+        }
+        // Keep rooted stalks in the planted verge. The overhanging
+        // tassels can still sweep across the open track in a gust.
+        var bank: f32 = flank(off);
+        var lane: f32 = pathX(rootZ);
+        var verge: f32 = 0.299+0.211*sq(c)+0.107*b;
+        rootX = lane+bank*max(verge,bank*(rootX-lane));
+        var ground: f32 = soilAt(rootX);
+        root = vec3f(rootX,ground-0.089,rootZ);
+        var height: f32 = max(0.101,tip.y-ground);
+        var rise: f32 = max(0.117,height-min(drop,0.641*height));
+        joint = vec3f(rootX+0.257*lean,ground+rise,rootZ+0.031*sin(u));
+        axis = vec3f(k,0.0,0.0);
+    }
+    if (pixel.x<1.0) { return vec4f(tip,r); }
+    if (pixel.x<2.0) { return vec4f(axis,a); }
+    if (pixel.x<3.0) { return vec4f(joint,b); }
     return vec4f(root,c);
 }
 

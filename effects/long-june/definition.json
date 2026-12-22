@@ -119,10 +119,53 @@
   "textures": {
     "_plants": {
       "width": 4,
-      "height": 36,
+      "height": 160,
       "format": "rgba32f"
     },
     "_world": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_mist": {
+      "width": 640,
+      "height": 640,
+      "format": "rgba16f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_bins": {
+      "width": 128,
+      "height": 192,
+      "format": "rgba32f"
+    },
+    "_windrow": {
+      "width": 56,
+      "height": 1,
+      "format": "rgba32f"
+    },
+    "_stand": {
+      "width": 1024,
+      "height": 60,
+      "format": "rgba16f"
+    },
+    "_valley": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_grass": {
       "width": {
         "scale": 1.0
       },
@@ -142,20 +185,90 @@
       }
     },
     {
+      "name": "mist",
+      "program": "mist",
+      "inputs": {},
+      "outputs": {
+        "color": "_mist"
+      }
+    },
+    {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "plantsTex": "_plants"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
+      "name": "windrow",
+      "program": "windrow",
+      "inputs": {},
+      "outputs": {
+        "color": "_windrow"
+      }
+    },
+    {
+      "name": "stand",
+      "program": "stand",
+      "inputs": {},
+      "outputs": {
+        "color": "_stand"
+      }
+    },
+    {
+      "name": "valley",
+      "program": "valley",
+      "inputs": {
+        "mistTex": "_mist",
+        "vaporTex": "_vapor"
+      },
+      "outputs": {
+        "color": "_valley"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
-        "plantsTex": "_plants"
+        "plantsTex": "_plants",
+        "binsTex": "_bins",
+        "valleyTex": "_valley"
       },
       "outputs": {
         "color": "_world"
       }
     },
     {
+      "name": "grass",
+      "program": "grass",
+      "inputs": {
+        "worldTex": "_world",
+        "standTex": "_stand",
+        "windrowTex": "_windrow"
+      },
+      "outputs": {
+        "color": "_grass"
+      }
+    },
+    {
       "name": "finish",
       "program": "finish",
       "inputs": {
-        "worldTex": "_world"
+        "grassTex": "_grass"
       },
       "outputs": {
         "color": "outputTex"

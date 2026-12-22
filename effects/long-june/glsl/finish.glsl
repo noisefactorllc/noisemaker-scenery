@@ -14,7 +14,7 @@ uniform float bloom;
 uniform float sunset;
 uniform float motes;
 uniform float focus;
-uniform highp sampler2D worldTex;
+uniform highp sampler2D grassTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -51,6 +51,40 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
+float wave() { return 6.28318530718*fract(time); }
+float bell(float x) { return exp(-x*x); }
+float cp(float q) { return 6.28318530718*fract(q/24.0); }
+float tile(vec2 p, vec2 count) {
+    vec2 l = floor(p);
+    vec2 f = fract(p);
+    f *= f*(vec2(3.0)-2.0*f);
+    vec2 a = l-count*floor(l/count);
+    vec2 b = a+vec2(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2(b.x,a.y)),f.x),
+               mix(hashCell(vec2(a.x,b.y)),hashCell(b),f.x),f.y);
+}
+
+float flank(float v) { return step(0.0,v)*2.0-1.0; }
+float pathX(float z) {
+    float k = 0.628318531*z;
+    return 0.274*sin(k)+0.084*sin(2.0*k-0.79);
+}
+float soilAt(float x) { return 0.061*x+0.041*abs(x); }
+vec3 camera() {
+    float t = wave();
+    float z = 10.0*fract(time)+0.327*(approach-0.5);
+    return vec3(0.831*pathX(z)+0.203*(travel-0.5)+0.051*sin(t*2.0),0.978+0.267*(altitude-0.59)+0.037*sin(t*3.0),z);
+}
+vec3 viewRay(vec2 uv) {
+    float t = wave();
+    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.23);
+    film = turn(film,0.013*cos(2.0*t+0.5));
+    vec2 yz = turn(vec2(film.y,0.954),0.081+0.019*sin(t+0.86));
+    vec2 xz = turn(vec2(film.x,yz.y),0.103*(travel-0.5)-0.021*cos(t)+0.023*sin(2.0*t));
+    return normalize(vec3(xz.x,yz.x,xz.y));
+}
+vec3 sun() { return normalize(vec3(-0.497,0.119+0.061*sunset,1.0)); }
 vec3 expose(vec3 c) {
     vec3 light = max(c,vec3(0.0));
     float peak = max(light.r,max(light.g,light.b));
@@ -62,28 +96,12 @@ vec3 expose(vec3 c) {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
-vec3 camera() {
-    float t = fract(time)*6.28318531;
-    return vec3(0.21*(travel-0.5)+0.057*sin(t*2.0),0.87+0.33*(altitude-0.5)+0.039*sin(t*3.0),0.47*(approach-0.5));
-}
-
-vec3 viewRay(vec2 uv) {
-    float t = fract(time)*6.28318531;
-    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.32);
-    film = turn(film,0.017*cos(2.0*t+0.5));
-    vec2 yz = turn(vec2(film.y,0.96),0.077+0.033*sin(t+0.86));
-    vec2 xz = turn(vec2(film.x,yz.y),0.083*(travel-0.5)+0.047*cos(2.0*t));
-    return normalize(vec3(xz.x,yz.x,xz.y));
-}
-
-vec3 sun() { return normalize(vec3(-0.58,0.123+0.071*sunset,1.0)); }
-
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     vec3 light = vec3(0.0);
     for (int k = 0; k < 7; k++) {
-        float z = float(k)*2.45+1.5;
-        float dist = (z-eye.z)/max(0.05,ray.z);
+        float z = float(k)*2.45+1.5+0.53*cos(t+float(k));
+        float dist = z/max(0.05,ray.z);
         if (dist <= 0.25 || dist >= depth) { continue; }
         vec2 p = eye.xy+ray.xy*dist;
         float span = 0.56+0.04*z;
@@ -91,33 +109,35 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         vec2 cell = floor(flow);
         float id = hashCell(cell);
         vec2 shift = vec2(id,hashCell(cell+vec2(3.0,27.0)));
-        vec2 delta = fract(flow)-vec2(0.5)-(shift-vec2(0.5))*0.65;
+        vec2 delta = fract(flow)-vec2(0.5)-(shift-vec2(0.5))*0.559;
         delta += vec2(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
         float blur = 0.0024*abs(dist-6.0*focus-1.2);
         float rad = (0.0027+0.004*id+blur+dist*0.00074)/span;
         float r = dot(delta,delta)/sq(rad);
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
-        float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
+        vec2 edge = abs(fract(flow)-vec2(0.5));
+        float aperture = 1.0-smoothstep(0.373,0.499,max(edge.x,edge.y));
+        float fade = aperture* smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
         light += vec3(2.1,1.24,0.31)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
     return light*motes*0.31;
 }
 
 vec4 draw(vec2 uv) {
-    ivec2 pixel = ivec2(uv*vec2(textureSize(worldTex,0)));
-    vec4 sampleColor = texelFetch(worldTex,pixel,0);
+    ivec2 pixel = ivec2(uv*vec2(textureSize(grassTex,0)));
+    vec4 sampleColor = texelFetch(grassTex,pixel,0);
     vec3 radiance = sampleColor.rgb;
     // Shift attention between the meadow and the close petals.
     float nearBlur = 1.0-smoothstep(0.28,0.96+0.41*focus,sampleColor.a);
-    float defocus = (nearBlur*3.41+0.49*focus*smoothstep(5.0,19.0,sampleColor.a))*resolution.y/720.0;
+    float defocus = (nearBlur*2.137+0.49*focus*smoothstep(5.0,19.0,sampleColor.a))*resolution.y/720.0;
     if (defocus > 0.41) {
-        ivec2 last = ivec2(textureSize(worldTex,0))-ivec2(1);
+        ivec2 last = ivec2(textureSize(grassTex,0))-ivec2(1);
         vec3 sum = radiance;
         float weight = 1.0;
         for (int i = 0; i < 9; i++) {
             float a = 2.399963*float(i);
             ivec2 p = pixel+ivec2(round(vec2(cos(a),sin(a))*defocus*sqrt((float(i)+0.5)*0.11)));
-            vec4 s = texelFetch(worldTex,clamp(p,ivec2(0),last),0);
+            vec4 s = texelFetch(grassTex,clamp(p,ivec2(0),last),0);
             float valid = 1.0-smoothstep(0.1,0.67,abs(s.a-sampleColor.a));
             sum += valid*s.rgb;
             weight += valid;
