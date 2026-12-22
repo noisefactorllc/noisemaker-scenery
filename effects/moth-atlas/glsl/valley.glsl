@@ -19,6 +19,10 @@ uniform float motes;
 uniform float focus;
 uniform highp sampler2D bedTex;
 uniform highp sampler2D fieldTex;
+uniform highp sampler2D soilTex;
+uniform highp sampler2D groveTex;
+uniform highp sampler2D shineTex;
+uniform highp sampler2D peakTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -55,6 +59,8 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
+float polarity(float x) { return 2.0*step(0.0,x)-1.0; }
+
 float phase() { return 6.28318530718*fract(time); }
 vec3 camera() {
     float a = phase();
@@ -90,132 +96,81 @@ vec3 nearest(vec3 eye, vec3 rd, vec3 root, vec3 tip) {
     float d = dot(t,rd);
     return vec3(length(t-d*rd),u,d);
 }
+
+vec2 lattice(vec2 p) {
+    return p/0.0546875+vec2(384.0,12.0);
+}
 float bank(vec2 p) {
-    float x = abs(p.x+0.071*sin(2.11*p.y+0.029*p.x));
-    float coast = x-0.627-0.087*sin(p.y*1.761)+0.074*cos(p.y*4.81);
-    float h = 0.537*coast+0.163*max(0.0,x-1.311);
-    float rocks = noise2(p*vec2(3.367,2.714))+0.43*noise2(p*11.91);
-    return h+0.306*(rocks-0.697)+0.041*cos(5.81*x+2.311*p.y);
+    vec2 q = clamp(lattice(p),vec2(0.0),vec2(766.999));
+    ivec2 i = ivec2(q);
+    vec2 f = fract(q);
+    float a = mix(texelFetch(soilTex,i,0).x,texelFetch(soilTex,i+ivec2(1,0),0).x,f.x);
+    float b = mix(texelFetch(soilTex,i+ivec2(0,1),0).x,texelFetch(soilTex,i+ivec2(1,1),0).x,f.x);
+    return mix(a,b,f.y);
 }
-
-vec3 moonlight(vec3 rd, float t) {
-    vec2 u = rd.xy/max(0.031,rd.z);
-    vec2 q = u-vec2(0.231,0.704);
-    float r = length(q);
-    vec3 c = mix(vec3(0.014,0.094,0.139),vec3(0.089,0.51,0.63),exp(-4.11*r));
-    float veil = fbm(u*vec2(4.27,7.61)+vec2(sin(t),cos(t))*0.17);
-    c *= 0.61+0.76*veil;
-    c += vec3(0.817,1.916,2.461)*(1.0-smoothstep(0.039,0.044,r))*(0.47+0.76*fbm(q*121.0));
-    return c;
+vec4 forest(vec2 uv) {
+    ivec2 hi = ivec2(textureSize(groveTex,0))-ivec2(1);
+    vec2 p = uv*(vec2(hi)+vec2(1.0))-vec2(0.5);
+    ivec2 i = ivec2(floor(p));
+    ivec2 j = min(i+ivec2(1),hi);
+    i = max(i,ivec2(0));
+    vec2 f = fract(p);
+    vec4 a = mix(texelFetch(groveTex,i,0),texelFetch(groveTex,ivec2(j.x,i.y),0),f.x);
+    vec4 b = mix(texelFetch(groveTex,ivec2(i.x,j.y),0),texelFetch(groveTex,j,0),f.x);
+    return mix(a,b,f.y);
 }
-
-// Depth-ordered, tapered boughs growing toward the light.
-vec4 canopy(vec3 eye, vec3 rd, float t) {
-    vec3 color = moonlight(rd,t);
-    vec2 plane = rd.xy/max(0.051,rd.z);
-    float depth = 91.0;
-    vec2 delta = plane-vec2(0.231,0.704);
-    float angle = atan(delta.y,delta.x);
-    float shaft = noise2(vec2(17.1*angle,2.73+0.271*sin(t)));
-    float vapor = fbm(plane*vec2(7.13,9.76)+vec2(0.179*sin(t),0.131*cos(t)));
-    float streak = exp(-2.07*length(delta))*smoothstep(-0.1,0.44,-delta.x-0.41*delta.y);
-    for (int j = 0; j < 11; j++) {
-        float k = float(j);
-        float z = 2.771+1.41*k+0.091*k*k;
-        float side = sign(eye.x+rd.x*z);
-        float id = hashCell(vec2(k,11.0*side));
-        float span = 1.986+0.19*k+0.79*id;
-        float yaw = -0.081+0.171*sin(k*2.73);
-        float top = 2.91+1.11*k;
-        if (side > 0.0) { span += smoothstep(0.71,3.0,k)*0.619; }
-        // Let the crowns on either side grow toward an opening in the canopy.
-        if (side > 0.0) {
-            float toLight = 0.231*z-yaw*(0.704*z+0.981);
-            float gap = 0.754+0.077*z;
-            if (span > toLight-0.411) { span = max(span,toLight+gap); }
-            else { span = min(span,toLight-gap); }
-        }
-        vec3 root = vec3(side*span,-0.71,z);
-        float crown = max(top+2.91,1.419*z+2.0);
-        vec3 end = root+vec3(side*crown*yaw,crown,0.471*cos(2.1*k));
-        vec3 stem = nearest(eye,rd,root,end);
-        float radius = (0.281+0.381*id+0.27*exp(-1.31*stem.y*top));
-        float gap = stem.x-radius;
-        vec3 center = mix(root,end,stem.y);
-        float at = stem.z;
-        float amount = 1.0;
-        vec3 a = mix(root,end,(top+2.91)/crown*(0.241+0.143*id+0.139*cos(k*2.147+side)));
-        vec3 b = a+vec3(-side*span*(0.296+0.571*id),-0.411+id*1.793+0.731*sin(k+side*1.81),0.619+id);
-        b.x = side*max(0.171,side*b.x);
-        vec3 middle = mix(a,b,0.53)+vec3(0.0,0.247+0.341*sin(4.1*k+side),0.227);
-        vec3 first = nearest(eye,rd,a,middle);
-        vec3 second = nearest(eye,rd,middle,b);
-        vec3 fork = first;
-        vec3 branch = mix(a,middle,first.y);
-        fork.y *= 0.53;
-        if (second.x < first.x) {
-            fork = second;
-            branch = mix(middle,b,second.y);
-            fork.y = 0.53+0.47*second.y;
-        }
-        float arm = (0.106+0.081*id)*(1.0-0.83*fork.y);
-        if (fork.x-arm < gap) {
-            center = branch;
-            gap = fork.x-arm;
-            radius = arm;
-            at = fork.z;
-            amount = 0.341;
-        }
-        if (gap > 0.619) { continue; }
-        vec3 p = eye+rd*at;
-        vec2 q = vec2(p.x+p.z*0.413,p.y);
-        float moss = noise2(q*vec2(5.37,3.817));
-        float tuft = noise2(q*vec2(53.7,9.41));
-        float cover = (0.101+0.181*(1.0-amount))*sq(tuft)*(0.29+1.19*sq(moss));
-        cover += 0.093*noise2(q*vec2(2.71,5.413))*amount;
-        if (gap > cover) { continue; }
-        float edge = gap-cover;
-        float d = at-sqrt(max(0.0,-edge*(2.0*radius+edge)));
-        if (d >= depth) { continue; }
-        vec3 n = normalize(eye+d*rd-center+vec3(0.001));
-        float key = sat(dot(n,normalize(vec3(-side,0.631,1.391)))+0.13);
-        float grit = fbm(q*vec2(21.7,1.911));
-        vec3 foliage = mix(vec3(0.007,0.011,0.008),vec3(0.089,0.171,0.036),sq(moss));
-        float fissure = noise2(q*vec2(53.11,4.151)+vec2(1.841*grit));
-        foliage *= (0.131+0.981*sq(tuft)+0.721*grit)*(0.51+1.137*fissure)*(0.161+1.79*sq(key));
-        foliage += vec3(0.173,0.49,0.341)*exp(33.0*edge)*sq(tuft)*(0.181+key);
-        float haze = 1.0-exp(-0.081*(d-1.41));
-        vec3 fog = vec3(0.056,0.239,0.273)*(0.39+0.73*vapor+0.71*streak);
-        depth = d;
-        color = mix(foliage,fog,haze);
-        if (gap < -0.13) { break; }
-    }
-    float fog = smoothstep(1.61,19.41,depth);
-    float light = exp(-5.1*length(delta))*fog;
-    color += vec3(0.111,0.317,0.341)*light*(0.34+0.89*vapor);
-    color += vec3(0.117,0.551,0.581)*fog*(0.081+0.411*sq(shaft))*streak;
-    color += vec3(0.116,0.314,0.301)*mist*sq(vapor)*exp(-4.71*abs(plane.y-0.151));
-    return vec4(color,depth);
-}
-float hill(vec3 eye, vec3 rd, float limit) {
-    if (eye.y > 0.17 && rd.y > 0.68*abs(rd.x)+0.071) { return 112.0; }
-    float d = 0.041;
-    float last = 0.0;
-    for (int j = 0; j < 63; j++) {
-        if (d >= min(limit,29.0)) { break; }
-        vec3 p = eye+d*rd;
-        float height = p.y-bank(p.xz);
-        if (height < 0.001) {
-            for (int k = 0; k < 6; k++) {
-                float mid = 0.5*(last+d);
-                vec3 q = eye+mid*rd;
-                if (q.y > bank(q.xz)) { last = mid; }
-                else { d = mid; }
+// Skip empty tiles. Within a cell the height along the ray is quadratic
+// because the same bilinear floor is used for contact and shading.
+float hill(vec3 eye, vec3 ray, float limit) {
+    vec2 origin = lattice(eye.xz);
+    vec2 velocity = ray.xz/0.0546875;
+    vec2 dir = step(vec2(0.0),velocity);
+    vec2 inv = (dir*2.0-vec2(1.0))/max(abs(velocity),vec2(0.0000001));
+    float span = min(28.0,limit);
+    float a = 0.0;
+    float checkTo = 0.0;
+    for (int k = 0; k<256; k++) {
+        if (a>=span) { break; }
+        float h = eye.y+ray.y*a;
+        if (ray.y>0.0 && h>3.167) { break; }
+        vec2 g = origin+velocity*(a+0.000015);
+        if (min(g.x,g.y)<0.0 || g.x>=767.0 || g.y>=767.0) { break; }
+        if (a>=checkTo-0.000001) {
+            vec2 tile = floor(g*0.125);
+            vec2 boundary = ((tile+dir)*8.0-origin)*inv;
+            checkTo = min(span,min(boundary.x,boundary.y));
+            float ceiling = texelFetch(peakTex,ivec2(tile),0).x;
+            if (min(h,eye.y+ray.y*checkTo)>ceiling) {
+                a = max(a+0.00001,checkTo);
+                continue;
             }
-            return d;
         }
-        last = d;
-        d += max(0.027+0.047*d,0.461*height);
+        vec2 cell = floor(g);
+        vec2 next = (cell+dir-origin)*inv;
+        float b = min(span,min(next.x,next.y));
+        ivec2 i = ivec2(cell);
+        float h00 = texelFetch(soilTex,i,0).x;
+        float h10 = texelFetch(soilTex,i+ivec2(1,0),0).x;
+        float h01 = texelFetch(soilTex,i+ivec2(0,1),0).x;
+        float h11 = texelFetch(soilTex,i+ivec2(1,1),0).x;
+        if (min(h,eye.y+ray.y*b)<=max(max(h00,h10),max(h01,h11))) {
+            vec2 uv = origin+velocity*a-cell;
+            vec2 sl = vec2(h10-h00,h01-h00);
+            float twist = h00-h10-h01+h11;
+            float c = h-h00-dot(uv,sl)-twist*uv.x*uv.y;
+            if (c<=0.0) { return a; }
+            float m = ray.y-dot(velocity,sl)-twist*dot(uv,velocity.yx);
+            float q = -twist*velocity.x*velocity.y;
+            float disc = m*m-4.0*q*c;
+            if (disc>=0.0) {
+                float denom = sqrt(disc)-m;
+                if (denom>0.0000001) {
+                    float root = a+2.0*c/denom;
+                    if (root<=b) { return root; }
+                }
+            }
+        }
+        a = max(a+0.00001,b);
     }
     return 112.0;
 }
@@ -232,47 +187,112 @@ vec3 peat(vec3 p, vec3 rd, float depth) {
     vec3 src = normalize(vec3(0.24,0.61,0.981));
     float rim = fourth(1.0-sat(-dot(rd,normal)));
     float light = sat(0.31+0.91*dot(src,normal));
-    vec3 green = mix(vec3(0.009,0.033,0.005),vec3(0.391,0.513,0.057),sq(flock));
+    vec3 green = mix(vec3(0.009,0.033,0.005),vec3(0.283,0.593,0.049),sq(flock));
     vec3 rock = vec3(0.031,0.036,0.034)*(0.27+0.76*grain);
     vec3 base = mix(green,rock,stone);
     base *= (0.14+1.97*grain)*(0.26+1.47*sq(flock));
-    float amber = exp(-2.36*abs(abs(p.x)-1.071))*(0.63+0.37*cos(3.41*p.z));
-    vec3 gold = vec3(3.139,1.091,0.071)*(0.24+lanterns)*amber;
+    float amber = exp(-2.36*abs(abs(p.x)-1.071))*(0.71+0.29*cos(3.41*p.z));
+    vec3 gold = vec3(3.17,1.083,0.063)*(0.24+lanterns)*amber;
     gold *= 0.49+1.87*smoothstep(0.023,0.31,p.y);
+    float dew = smoothstep(0.681,0.83,grain);
+    float glow = sq(1.0-stone)*sat(0.41+1.19*flock)*pow(sat(dot(reflected,src)),7.0);
+    gold += vec3(0.49,0.43,0.147)*dew*glow;
     float spec = pow(sat(dot(reflected,src)),43.0);
-    float flint = pow(sat(dot(reflected,normalize(vec3(-sign(p.x),0.631,0.479)))),37.0);
-    vec3 outCol = base*(vec3(0.071,0.211,0.146)+gold*(0.23+sq(light))+vec3(0.537,0.899,0.329)*sq(light));
+    float flint = pow(sat(dot(reflected,normalize(vec3(-polarity(p.x),0.631,0.479)))),37.0);
+    vec3 outCol = base*(vec3(0.067,0.231,0.141)+gold*(0.23+sq(light))+vec3(0.537,0.899,0.329)*sq(light));
     outCol += (0.026+wet+0.101*stone)*(vec3(0.177,0.611,0.979)*spec+gold*flint)*(0.491+grain*1.36);
+    outCol += vec3(0.433,0.593,0.319)*glow*(0.17+1.49*dew);
     outCol += rim*vec3(0.099,0.191,0.049)*(0.11+0.37*light);
     return mix(outCol,vec3(0.026,0.147,0.167),smoothstep(2.19,23.0,depth)*(0.31+mist));
 }
 
+vec3 honeyCap(float kind, vec3 st, vec3 normal, vec3 axis, vec3 rd, vec3 src, float id, float pulse) {
+    float spec = pow(sat(dot(reflect(rd, normal), src)), 56.0);
+    float rim = fourth(1.0 - sat(-dot(rd, normal)));
+    vec3 amberGlow = vec3(1.719, 0.531, 0.039) * pulse;
+    if (kind == 0.0) {
+        // Slender luminous cream-gold translucent mushroom stem glowing brightest just under the gills
+        float striae = noise2(vec2(19.0*sin(st.x),4.5*st.y+17.0*cos(st.x)));
+        float subGlow = 0.057 + 0.873 * pow(sat(st.y), 1.65);
+        vec3 stemCol = mix(vec3(0.153, 0.051, 0.009), vec3(1.391, 0.679, 0.167) * pulse, subGlow);
+        stemCol *= (0.56 + 0.64 * striae) * (0.64 + 0.59 * sat(0.35 + dot(normal, src)));
+        stemCol += vec3(0.413, 0.217, 0.057) * rim;
+        return stemCol;
+    }
+    vec3 acrossRef = vec3(0.0, 0.0, 1.0);
+    if (abs(axis.z) > 0.95) { acrossRef = vec3(1.0, 0.0, 0.0); }
+    vec3 across = normalize(cross(axis, acrossRef));
+    float theta = atan(dot(st, cross(axis, across)), dot(st, across) + 0.00001);
+    float r = length(st - dot(st, axis) * axis);
+    float gills = 0.5 + 0.5 * sin(theta * floor(38.0 + 22.0 * id) + 0.38 * sin(5.5 * r));
+    vec2 disk = vec2(dot(st,across),dot(st,cross(axis,across)));
+    float skin = fbm(disk*31.71);
+    if (kind > 1.5) {
+        // Incandescent backlit radial gills glowing molten cream-gold at the stipe center
+        vec3 gillCol = amberGlow * (0.119 + 2.417 * fourth(gills) + 0.161 * skin) * (1.16 - 0.44 * r);
+        gillCol += vec3(3.31, 1.37, 0.237) * pulse * exp(-5.6 * r * r);
+        gillCol += vec3(1.01, 0.411, 0.046) * pulse * smoothstep(0.92, 1.0, r);
+        return gillCol;
+    }
+    // Wet glossy chestnut-amber cap crown with bright translucent honey rim & crystal moonlit dewdrop sheen
+    vec3 capCrown = vec3(0.297, 0.081, 0.007) * (0.55 + 0.65 * skin);
+    vec3 capRimGlow = vec3(0.717, 0.197, 0.013) * pulse;
+    vec3 capCol = mix(capCrown, capRimGlow, smoothstep(0.69, 0.993, fourth(r)) * 0.67);
+    capCol *= 0.81 + 0.27 * gills;
+    // Crisp wet lacquer moonlit cyan-white specular highlights & edge dewdrops
+    vec2 condensation = disk*27.31;
+    vec2 bead = fract(condensation)-vec2(0.5);
+    float dewBead = exp(-19.0*dot(bead,bead))*smoothstep(0.739,0.973,hashCell(floor(condensation)))*smoothstep(0.93,0.991,r);
+    vec3 reflected = reflect(rd,normal);
+    float lacquer = exp(-sq((reflected.y-0.391)*4.77))*sq(sat(reflected.x*0.57+0.63));
+    capCol += vec3(0.361,0.739,0.847)*lacquer*(0.47+0.711*skin);
+    capCol *= 0.831+0.331*skin;
+    capCol += vec3(0.68, 1.38, 1.85) * (0.35 + 1.45 * sq(skin)) * (spec * 1.93 + rim * 0.14);
+    capCol += vec3(2.95, 2.55, 1.65) * dewBead * (0.5 + 1.2 * rim);
+    capCol += amberGlow * 0.691 * smoothstep(0.987, 1.0, r);
+    return capCol;
+}
+
 vec4 toadstools(vec3 eye, vec3 rd, vec4 bg, int reflected, float t) {
-    ivec2 tile = clamp(ivec2(floor(32.0*rd.xy/rd.z))+ivec2(48,24),ivec2(0),ivec2(95,79));
+    ivec2 tile = clamp(ivec2(floor(32.0*rd.xy/max(0.00001,rd.z)))+ivec2(48,24),ivec2(0),ivec2(95,79));
     tile.y += 80*reflected;
     vec4 hit = bg;
     float halo = 0.0;
-    float glow = 0.436+1.13*lanterns;
+    float glow = 0.411+1.361*lanterns;
     float kind = -1.0;
     vec3 normal = vec3(0.0);
     vec3 axis = normal;
     vec3 st = normal;
     float id = 0.0;
-    for (int g = 0; g < 5; g++) {
+    for (int g = 0; g < 8; g++) {
+        if (reflected==1 && g>=5) { break; }
         vec4 bins = texelFetch(fieldTex,tile+ivec2(96*g,0),0);
+        if (dot(bins,vec4(1.0))<0.5) { continue; }
         for (int c = 0; c < 4; c++) {
             uint bits = uint(bins[c]);
             for (int j = 0; j < 24; j++) {
                 if (bits == 0u) { break; }
-                uint on = bits & 1u;
-                bits = bits >> 1u;
-                if (on == 0u) { continue; }
-                int i = g*96+c*24+j;
+                uint first = bits & (~bits+1u);
+                bits = bits & (bits-1u);
+                int i = g*96+c*24+int(floatBitsToUint(float(first))>>23u)-127;
                 vec4 stem = texelFetch(bedTex,ivec2(0,i),0);
                 vec4 head = texelFetch(bedTex,ivec2(1,i),0);
                 float r = stem.w;
                 vec3 up = normalize(head.xyz-stem.xyz);
                 vec3 foot = nearest(eye,rd,stem.xyz,head.xyz);
+                if (i>=480) {
+                    if (foot.x>r || foot.z-r>hit.a) { continue; }
+                    float width = r*(0.11+0.89*sqrt(max(0.0,1.0-sq(2.0*foot.y-1.0))));
+                    if (foot.x>width) { continue; }
+                    float d = foot.z-sqrt(max(0.0,sq(width)-sq(foot.x)));
+                    if (d>=hit.a) { continue; }
+                    kind = 7.0;
+                    normal = normalize(eye+rd*d-mix(stem.xyz,head.xyz,foot.y)+vec3(0.000001));
+                    st = vec3(foot.x/width,foot.y,float(i));
+                    id = head.w;
+                    hit.a = d;
+                    continue;
+                }
                 if (i >= 384) {
                     if (head.w < 0.0) {
                         if (foot.x < r && foot.z < hit.a) {
@@ -304,7 +324,7 @@ vec4 toadstools(vec3 eye, vec3 rd, vec4 bg, int reflected, float t) {
                     hit.a = d;
                     kind = 5.0;
                     st = vec3(u,v,width-abs(u));
-                    normal = -sign(den)*normalize(face+0.41*sign(u)*across-0.473*cos(v*3.14159)*up);
+                    normal = -polarity(den)*normalize(face+0.41*polarity(u)*across-0.473*cos(v*3.14159)*up);
                     id = head.w;
                     continue;
                 }
@@ -333,27 +353,48 @@ vec4 toadstools(vec3 eye, vec3 rd, vec4 bg, int reflected, float t) {
                     }
                     continue;
                 }
-                float thickness = r*(0.071+0.041*sq(foot.y)+0.047*(1.0-foot.y));
-                if (foot.x < thickness) {
-                    float d = foot.z-sqrt(max(0.0,thickness*thickness-foot.x*foot.x));
-                    if (d < hit.a) {
-                        normal = normalize(eye+rd*d-mix(stem.xyz,head.xyz,foot.y));
-                        st = vec3(foot.x/thickness,foot.y,0.0);
-                        kind = 0.0;
-                        id = head.w;
-                        hit.a = d;
+                // Nearest point on a bowed stipe in the plane normal
+                // to this ray. Then intersect the local tapered tube.
+                vec3 axis0 = head.xyz-stem.xyz;
+                vec3 bow = vec3(0.671*(head.w-0.31)+0.219*sin(float(i)*13.3),0.0,0.19*cos(float(i)*7.13))*r;
+                if (foot.x<0.911*r) {
+                    float u = foot.y;
+                    for (int j1 = 0; j1<2; j1++) {
+                        vec3 tangent = axis0+4.0*(1.0-2.0*u)*bow;
+                        vec3 side = tangent-rd*dot(rd,tangent);
+                        vec3 pos = stem.xyz+u*axis0+bow*(4.0*u*(1.0-u));
+                        u = sat(u+dot(eye-pos,side)/max(0.000001,dot(side,side)));
+                    }
+                    vec3 axisPoint = stem.xyz+u*axis0+bow*(4.0*u*(1.0-u));
+                    vec3 line = normalize(axis0+4.0*(1.0-2.0*u)*bow);
+                    vec3 offset = axisPoint-eye;
+                    float at = dot(offset,rd);
+                    float thickness = r*(0.061+0.055*sq(u)+0.057*(1.0-u)+0.009*cos(16.3*u+head.w));
+                    vec3 closest = offset-rd*at;
+                    float chord = sq(thickness)-dot(closest,closest);
+                    if (chord>0.0) {
+                        float d = at-sqrt(chord/max(0.011,1.0-sq(dot(rd,line))));
+                        if (d<hit.a) {
+                            vec3 n = rd*d-offset;
+                            normal = normalize(n-line*dot(n,line)+vec3(0.000001));
+                            st = vec3(atan(normal.x,normal.z),u,0.0);
+                            kind = 0.0;
+                            id = head.w;
+                            hit.a = d;
+                        }
                     }
                 }
+                up = normalize(up+vec3(0.21*(head.w-0.51),0.0,0.22*cos(float(i)*5.137)));
                 vec3 rel = eye-head.xyz;
                 float mid = -dot(rd,rel);
                 vec3 q = (rel+rd*mid)/r;
                 float dist = dot(q,q);
-                if (dist > 4.81 || mid-r > bg.a) { continue; }
-                halo += exp(-1.691*dist)*(0.31+0.69*head.w)*(1.0-smoothstep(11.0,29.0,mid));
+                if (dist > 2.31 || mid-r > bg.a) { continue; }
+                halo += exp(-1.691*dist)*(1.0-smoothstep(1.71,2.31,dist))*(0.31+0.69*head.w)*(1.0-smoothstep(11.0,29.0,mid));
                 if (dist > 1.0 || mid-r > hit.a) { continue; }
                 float tilt = dot(rd,up);
                 float h = dot(q,up);
-                float aspect = 0.427+0.271*head.w;
+                float aspect = 0.453+0.183*head.w;
                 float e = 1.0/(aspect*aspect)-1.0;
                 float a = 1.0+e*tilt*tilt;
                 float b = e*h*tilt;
@@ -370,7 +411,8 @@ vec4 toadstools(vec3 eye, vec3 rd, vec4 bg, int reflected, float t) {
                 float d = mid+r*dx;
                 if (d < hit.a) {
                     st = q+rd*dx;
-                    normal = normalize(st+e*up*dot(st,up));
+                    normal = normalize(st+e*up*dot(st,up)+0.000001*up);
+                    if (cap>1.5) { normal = -up; }
                     axis = up;
                     kind = cap;
                     id = head.w;
@@ -385,19 +427,26 @@ vec4 toadstools(vec3 eye, vec3 rd, vec4 bg, int reflected, float t) {
         vec3 src = normalize(vec3(0.161,0.61,0.819));
         float spec = pow(sat(dot(reflect(rd,normal),src)),41.0);
         float rim = fourth(1.0-sat(-dot(rd,normal)));
-        vec3 amber = vec3(1.71,0.53,0.041)*pulse;
-        if (kind == 6.0) {
+
+        if (kind==7.0) {
+            float tip = sq(st.y);
+            float vein = 1.0-smoothstep(0.0,0.211,st.x);
+            color = mix(vec3(0.009,0.046,0.004),vec3(0.141,0.337,0.013),id);
+            color *= (0.27+0.77*tip+0.43*vein)*(0.419+1.07*sat(dot(normal,src)));
+            color += vec3(0.493,0.631,0.083)*(rim*0.79+tip*0.33);
+            color += vec3(1.21,1.51,0.983)*spec;
+        } else if (kind == 6.0) {
             color = vec3(0.027,0.027,0.013);
         } else if (kind == 5.0) {
             float vein = repeatAt(9.11*st.y-0.961*abs(st.x)+0.171*sq(st.x));
             float blade = 1.0-smoothstep(0.021,0.061,abs(st.x));
             float crystal = noise2(st.xy*vec2(37.0,171.0));
-            color = mix(vec3(0.004,0.027,0.007),vec3(0.109,0.269,0.027),id);
+            color = mix(vec3(0.011,0.043,0.003),vec3(0.173,0.323,0.029),id);
             color *= 0.27+0.31*sq(crystal)+0.39*sat(dot(normal,src))+0.29*rim;
-            color *= 0.43+0.57*smoothstep(0.021,0.079,vein);
+            color *= 0.311+0.689*smoothstep(0.021,0.079,vein);
             color += vec3(0.167,0.207,0.046)*(0.41*blade+exp(-26.1*st.z))*crystal;
             color += vec3(0.213,0.871,1.471)*spec*sq(crystal);
-            color += vec3(0.317,1.13,1.73)*sq(crystal)*smoothstep(0.641,0.921,crystal)*exp(-14.3*st.z);
+            color += vec3(0.317,1.13,1.73)*sq(crystal)*smoothstep(0.573,0.879,crystal)*exp(-14.3*st.z);
         } else if (kind == 4.0) {
             vec3 key = reflect(rd,normal);
             vec3 transmission = refract(rd,normal,0.751);
@@ -409,33 +458,16 @@ vec4 toadstools(vec3 eye, vec3 rd, vec4 bg, int reflected, float t) {
             color += vec3(0.961,0.681,0.136)*gleam*(0.11+rim);
         } else if (kind == 3.0) {
             float velvet = noise2(st.xy*47.13+vec2(st.z));
-            color = vec3(0.51,0.611,0.047)*(0.411+0.841*sq(velvet));
-            color *= 0.27+1.771*sat(0.261+dot(normal,src))+1.261*rim;
+            color = vec3(0.739,0.921,0.083)*(0.411+0.841*sq(velvet));
+            color *= 0.41+1.661*sat(0.47+dot(normal,src))+2.419*rim;
+            color += vec3(0.617,0.811,0.137)*pow(sat(st.x),7.3)*(0.291+0.69*velvet);
             if (st.z >= 288.0) { color *= 0.23; }
-        } else if (kind == 0.0) {
-            color = amber*(0.013+0.781*sq(st.y))*(0.31+0.69*sat(0.41+dot(normal,src)));
-            float striae = noise2(st.xy*vec2(33.0,4.1));
-            color *= 0.489+0.781*striae;
-            color *= 0.51+0.49*smoothstep(0.29,0.331+0.211*id,abs(st.y-0.33));
-            color += vec3(0.141,0.079,0.021)*(0.31+0.69*sat(dot(src,normal)));
         } else {
-            vec3 across = normalize(cross(axis,vec3(0.0,0.0,1.0)));
-            float theta = atan(dot(st,cross(axis,across)),dot(st,across)+0.00001);
-            float r = length(st-dot(st,axis)*axis);
-            float gills = 0.5+0.5*sin(theta*floor(34.0+19.0*id)+0.41*sin(5.0*r));
-            float skin = fbm(vec2(theta*21.7,r*73.1));
-            if (kind > 1.5) {
-                color = amber*(0.134+2.111*sq(gills)+0.213*skin)*(1.11-0.46*r);
-                color += vec3(3.31,1.47,0.311)*pulse*exp(-6.71*r*r);
-            } else {
-                color = amber*(0.071+0.239*fourth(r)+0.083*gills)*(0.541+0.89*skin);
-                color += vec3(0.491,1.361,1.913)*(0.189+1.81*sq(skin))*(spec+rim*0.319);
-            }
-            color += amber*1.31*smoothstep(0.949,1.0,r);
+            color = honeyCap(kind,st,normal,axis,rd,src,id,pulse);
         }
-        color = mix(color,vec3(0.056,0.196,0.193),smoothstep(2.61,24.0,hit.a)*0.871);
+        color = mix(color,vec3(0.034,0.151,0.149),smoothstep(4.61,33.0,hit.a)*0.871);
     }
-    return vec4(color+vec3(0.381,0.121,0.011)*halo*glow,hit.a);
+    return vec4(color+vec3(0.179,0.047,0.002)*halo*glow,hit.a);
 }
 
 vec4 draw(vec2 uv) {
@@ -445,38 +477,58 @@ vec4 draw(vec2 uv) {
     float d = 110.0;
     if (rd.y < -0.001) { d = -eye.y/rd.y; }
     bool pool = d < 27.0;
-    float stone = hill(eye,rd,d);
+    vec4 woods = forest(uv);
+    float stone = hill(eye,rd,min(d,woods.a));
     vec4 hit = vec4(0.0,0.0,0.0,100.0);
-    if (stone < d) {
+    if (stone < min(d,woods.a)) {
         hit = vec4(peat(eye+rd*stone,rd,stone),stone);
-        if (stone > 3.211 && rd.y > 0.017) {
-            vec4 woods = canopy(eye,rd,t);
-            if (woods.a < stone) { hit = woods; }
-        }
-    } else if (pool) {
+    } else if (pool && d<woods.a) {
         vec3 p = eye+rd*d;
         vec2 flow = vec2(0.51*sin(2.0*t),0.43*cos(t));
         float wave = fbm(p.xz*vec2(8.31,31.91)+flow);
         float ripple = noise2(p.xz*vec2(4.741,17.31)-flow);
         vec3 rr = reflect(rd,vec3(0.0,1.0,0.0));
-        rr = normalize(rr+vec3(0.087*(wave-0.5),0.147*(ripple-0.5),0.0)*(0.19+ripples));
+        rr = normalize(rr+vec3(0.071*(wave-0.5),0.117*(ripple-0.5),0.0)*(0.19+ripples));
         rr.y = max(0.021,rr.y);
         rr = normalize(rr);
         vec3 o = vec3(eye.x,-eye.y,eye.z);
         float waterT = eye.y/max(0.0001,rr.y);
         p = o+rr*waterT;
         float land = hill(p+rr*0.009,rr,19.0);
-        vec3 water = vec3(0.091,0.296,0.36)*(0.19+1.47*sq(wave));
+        vec3 water = vec3(0.011,0.037,0.047)*(0.19+1.47*sq(wave));
         if (land < 24.0) { water = peat(p+rr*(land+0.009),rr,land+d); }
         vec4 mirror = toadstools(o,rr,vec4(water,land+waterT),1,t);
         float shine = smoothstep(0.643,0.771,wave+0.31*ripple);
-        vec3 glint = vec3(0.069,0.299,0.376)*sq(shine);
+        vec3 glint = vec3(0.053,0.211,0.237)*sq(shine);
         hit = vec4(mirror.rgb*(0.57+0.73*ripple)+glint,d);
-        hit = vec4(hit.rgb*(0.067+0.76*fourth(1.0+rd.y))+vec3(0.007,0.017,0.021),d);
+        vec2 slope = rr.xy/max(0.011,rr.z);
+        vec2 grid = slope*vec2(213.33333,133.33333)+vec2(256.0,0.0);
+        vec2 gold = texelFetch(shineTex,clamp(ivec2(grid),ivec2(0),ivec2(511,95)),0).xy;
+        float ridge = noise2(p.xz*vec2(8.11,53.17)-flow);
+        float glimmer = smoothstep(0.34,0.81,wave*0.39+0.61*ridge);
+        float indirect = (gold.x*0.317+gold.y*0.121)*(0.061+2.57*sq(glimmer));
+        float silver = exp(-sq((slope.x-0.063)/0.093))*pow(sat(0.41+ridge-0.57*wave),9.0);
+        vec3 scatter = vec3(1.637,0.517,0.033)*indirect*(0.31+lanterns)+vec3(0.091,0.461,0.591)*silver;
+        hit = vec4(hit.rgb*(0.197+0.65*fourth(1.0+rd.y))+vec3(0.003,0.008,0.011)+scatter,d);
     } else {
-        hit = canopy(eye,rd,t);
+        hit = woods;
     }
-    return toadstools(eye,rd,hit,0,t);
+    // A near, water-polished pebble cuts through the reflection plane.
+    if (rd.y< -0.031) {
+        vec4 stoneHit = orb(eye,rd,vec3(-0.117,-0.063,1.133),vec3(0.193,0.137,0.207));
+        if (stoneHit.a<hit.a) {
+            vec3 p = eye+rd*stoneHit.a;
+            float grade = fbm(p.xz*17.0);
+            vec3 n = normalize(stoneHit.xyz+vec3(0.217*(grade-0.5),0.11,0.163*(noise2(p.xz*93.0)-0.5)));
+            vec3 shine = reflect(rd,n);
+            float flash = pow(sat(dot(shine,normalize(vec3(0.317,0.51,0.871)))),29.0);
+            vec3 polished = vec3(0.003,0.017,0.031)*(0.19+0.81*grade);
+            polished += vec3(0.29,0.93,1.319)*flash+vec3(0.317,0.149,0.031)*fourth(abs(shine.x));
+            hit = vec4(polished,stoneHit.a);
+        }
+    }
+    vec4 result = toadstools(eye,rd,hit,0,t);
+    return result;
 }
 
 void main() { fragColor = draw(v_texCoord); }

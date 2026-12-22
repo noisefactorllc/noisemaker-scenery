@@ -25,7 +25,6 @@ vec3 camera() {
     float a = phase();
     return vec3(0.179*(travel-0.5)+0.041*sin(2.0*a),0.304+0.091*(altitude-0.5)+0.018*sin(a*3.0),0.413*(approach-0.5));
 }
-
 // Index fungi twice, from the eye and from its mirror below the waterline.
 vec4 draw(vec2 pixel) {
     int g = int(floor(pixel.x/96.0));
@@ -47,15 +46,17 @@ vec4 draw(vec2 pixel) {
             vec4 cap = texelFetch(bedTex,ivec2(1,i),0);
             vec3 a = stalk.xyz-eye;
             vec3 b = cap.xyz-eye;
-            vec2 u = a.xy/a.z;
-            vec2 w = b.xy/b.z;
-            float r = 2.231*stalk.w;
-            if (g > 1) { r = 1.111*stalk.w; }
+            vec2 u = a.xy/max(0.0001,a.z);
+            vec2 w = b.xy/max(0.0001,b.z);
+            float r = 1.531*stalk.w;
+            if (g>1) { r = 1.331*stalk.w; }
             vec2 padding = r*(vec2(1.0)+abs(w))/max(0.031,b.z-r);
-            vec2 bark = vec2(0.037);
-            if (g == 4) { bark = r*(vec2(1.0)+abs(u))/max(0.031,a.z-r); }
+            float footWidth = r;
+            if (g<2) { footWidth = 0.781*stalk.w; }
+            vec2 bark = footWidth*(vec2(1.0)+abs(u))/max(0.031,a.z-footWidth);
             vec2 bot = min(u-bark,w-padding);
             vec2 top = max(u+bark,w+padding);
+            if (min(a.z-footWidth,b.z-r)<0.029) { bot = vec2(-100.0); top = vec2(100.0); }
             if (bot.x < hi.x && bot.y < hi.y && top.x >= lo.x && top.y >= lo.y) {
                 bits = bits | (1u << uint(j));
             }

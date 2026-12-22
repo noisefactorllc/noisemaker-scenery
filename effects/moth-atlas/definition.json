@@ -155,11 +155,11 @@
   "textures": {
     "_bed": {
       "width": 2,
-      "height": 480,
+      "height": 768,
       "format": "rgba32f"
     },
     "_field": {
-      "width": 480,
+      "width": 768,
       "height": 160,
       "format": "rgba32f"
     },
@@ -180,13 +180,83 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_soil": {
+      "width": 768,
+      "height": 768,
+      "format": "rgba32f"
+    },
+    "_grove": {
+      "width": {
+        "scale": 0.53
+      },
+      "height": {
+        "scale": 0.53
+      },
+      "format": "rgba16f"
+    },
+    "_shine": {
+      "width": 512,
+      "height": 96,
+      "format": "rgba16f"
+    },
+    "_peak": {
+      "width": 96,
+      "height": 96,
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "soil",
+      "program": "soil",
+      "inputs": {},
+      "outputs": {
+        "color": "_soil"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "soilTex": "_soil"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
+      "name": "grove",
+      "program": "grove",
+      "inputs": {
+        "vaporTex": "_vapor"
+      },
+      "outputs": {
+        "color": "_grove"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
       "name": "bed",
       "program": "bed",
-      "inputs": {},
+      "inputs": {
+        "soilTex": "_soil"
+      },
       "outputs": {
         "color": "_bed"
       }
@@ -202,11 +272,25 @@
       }
     },
     {
+      "name": "shine",
+      "program": "shine",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_shine"
+      }
+    },
+    {
       "name": "valley",
       "program": "valley",
       "inputs": {
         "bedTex": "_bed",
-        "fieldTex": "_field"
+        "fieldTex": "_field",
+        "soilTex": "_soil",
+        "groveTex": "_grove",
+        "shineTex": "_shine",
+        "peakTex": "_peak"
       },
       "outputs": {
         "color": "_valley"

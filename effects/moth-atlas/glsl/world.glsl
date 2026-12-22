@@ -54,6 +54,8 @@ vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
+float polarity(float x) { return 2.0*step(0.0,x)-1.0; }
+
 float phase() { return 6.28318530718*fract(time); }
 vec3 camera() {
     float a = phase();
@@ -90,63 +92,87 @@ vec3 nearest(vec3 eye, vec3 rd, vec3 root, vec3 tip) {
     return vec3(length(t-d*rd),u,d);
 }
 
-// Eye spots consist of an ink ring, a translucent crescent and a pearly inner window.
 vec3 eyeSpot(vec3 base, vec2 delta, float fold) {
     float r = length(delta);
-    if (r > 1.79) { return base; }
-    vec3 c = base*(1.0-0.36*exp(-sq((r-0.99)*3.31)));
-    vec3 rim = vec3(0.039,0.019,0.009);
-    c = mix(c,rim,1.0-smoothstep(0.971,1.051,r));
-    float eye = length(delta-vec2(-0.126,-0.047));
-    float cut = length(delta-vec2(0.46,0.279));
-    vec3 amber = mix(vec3(0.067,0.031,0.009),vec3(2.91,1.331,0.109),smoothstep(0.461,0.69,cut));
-    amber *= 0.59+0.81*fold;
-    c = mix(c,amber,1.0-smoothstep(0.793,0.861,eye));
-    c = mix(c,vec3(1.81,1.79,1.016),1.0-smoothstep(0.476,0.621,length(delta+vec2(0.289,0.121))));
-    c += vec3(1.361,1.161,0.71)*exp(-71.0*dot(delta-vec2(0.34,0.14),delta-vec2(0.34,0.14)));
+    if (r > 1.85) { return base; }
+    vec3 c = base * (1.0 - 0.34 * exp(-sq((r - 1.04) * 3.4)));
+    // Dark velvety sepia-charcoal outer ring
+    vec3 outerInk = vec3(0.022, 0.014, 0.008);
+    c = mix(c, outerInk, 1.0 - smoothstep(0.937, 1.03, r));
+    // Warm golden-amber crescent
+    float eye = length(delta - vec2(-0.10, -0.04));
+    float cut = length(delta - vec2(0.42, 0.24));
+    vec3 amberRing = mix(vec3(0.055, 0.024, 0.006), vec3(1.95, 1.02, 0.14), smoothstep(0.42, 0.68, cut));
+    amberRing *= 0.64 + 0.62 * fold;
+    c = mix(c, amberRing, 1.0 - smoothstep(0.689, 0.749, eye));
+    // Dark obsidian pupil crescent + delicate pearly inner window
+    float pupil = length(delta - vec2(0.18, 0.08));
+    c = mix(c, vec3(0.018, 0.014, 0.012), (1.0 - smoothstep(0.46, 0.56, pupil)) * 0.85);
+    c = mix(c, vec3(1.39, 1.37, 1.48), (1.0 - smoothstep(0.32, 0.48, length(delta + vec2(0.24, 0.10)))) * 0.88);
+    c += vec3(1.15, 1.12, 0.85) * exp(-85.0 * dot(delta - vec2(0.30, 0.14), delta - vec2(0.30, 0.14)));
     return c;
 }
-// Wing coordinates are continuous from the thorax to the scalloped edge.
+
+// Backlit translucent lime-chartreuse Luna moth wing silk with golden costal edge & delicate glowing veins
 vec3 silk(vec2 p, float w, float h, float margin, float upper, float key, float scatter, float side) {
     float r = length(p);
-    float a = atan(p.y,p.x);
-    float rad = noise2(p*613.0);
-    float scale = noise2(vec2(491.0*a,83.0*r));
-    float bend = a+0.243*p.x-0.149*p.y+0.041*sin(5.97*r+2.11*a);
-    float vein = repeatAt(7.91*bend);
-    float secondary = repeatAt(16.5*bend+0.043*sin(14.1*r));
-    float rib = 1.0-smoothstep(0.003,0.019,vein*r);
-    float veinlet = 1.0-smoothstep(0.006,0.041,secondary*r);
+    float a = atan(p.y, p.x);
+    float rad = noise2(p * 620.0);
+    float scale = noise2(vec2(480.0 * a, 86.0 * r));
+    float bend = a + 0.24 * p.x - 0.15 * p.y + 0.038 * sin(6.0 * r + 2.1 * a);
+    float fork = sin(27.0*bend+6.73*r)*0.037*smoothstep(0.37,0.87,r);
+    bend += fork;
+    float vein = repeatAt(7.85 * bend);
+    float secondary = repeatAt(16.2 * bend + 0.04 * sin(14.0 * r));
+    float pixel = 3.71/min(resolution.y,resolution.x*1.33);
+    float blur = min(0.089,7.71*pixel);
+    float rib = (1.0-smoothstep(0.0,0.019+blur,vein*r))*0.035/(0.019+blur);
+    float veinlet = (1.0-smoothstep(0.0,0.034+blur,secondary*r))*0.057/(0.034+blur);
     float trim = min(upper,abs(margin));
-    vec3 membrane = mix(vec3(0.151,0.299,0.051),vec3(0.391,0.813,0.441),silkTint);
-    membrane *= 0.41+0.841*scatter+0.21*key;
-    membrane *= 0.67+0.211*cos(48.1*bend)+0.39*rad+0.29*scale;
-    membrane += vec3(0.21,0.173,0.047)*(0.5+0.5*cos(11.41*r+2.03*a))*scatter;
-    membrane = mix(membrane,vec3(0.679,0.623,0.221),0.29*veinlet);
-    float rootVein = abs(dot(p,normalize(vec2(0.213,-1.0)))-0.049*sin(p.x*6.761));
-    if (w > 0.5) { rootVein = abs(dot(p,normalize(vec2(1.0,0.714)))-0.051*sin(h*8.13)); }
-    membrane *= (1.0-rib*0.54)*(1.0-0.51*exp(-201.0*rootVein));
-    membrane += vec3(0.421,0.38,0.196)*(1.0-smoothstep(0.0,0.008,abs(0.014-vein*r)));
+
+    // Luminous yellow-chartreuse to pale seafoam-lime translucent wing membrane
+    vec3 limeCore = mix(vec3(0.091, 0.367, 0.037), vec3(0.123, 0.537, 0.237), silkTint);
+    vec3 warmTrans = vec3(0.693, 1.039, 0.201);
+    vec3 membrane = mix(limeCore, warmTrans, sat(0.22 + 0.52 * scatter) * (1.0 - smoothstep(0.18, 0.92, r)));
+    membrane *= 0.571 + 0.57 * scatter + 0.237 * key;
+    membrane *= 0.63 + 0.119 * cos(46.0 * bend) + 0.31 * rad + 0.17 * scale;
+
+    // Warm sunlit vein glow and delicate golden secondary reticulation
+    membrane = mix(membrane, vec3(0.95, 0.88, 0.34), 0.127 * veinlet);
+    float rootVein = abs(dot(p, normalize(vec2(0.213, -1.0))) - 0.049 * sin(p.x * 6.76));
+    if (w > 0.5) { rootVein = abs(dot(p, normalize(vec2(1.0, 0.714))) - 0.051 * sin(h * 8.13)); }
+    membrane *= (1.0 - rib * 0.42) * (1.0 - 0.38 * exp(-210.0 * rootVein));
+    membrane += vec3(0.167, 0.177, 0.037) * (1.0 - smoothstep(0.0, 0.019+blur, abs(0.031 - vein * r)));
+
     if (w < 0.5) {
-        float hook = length((p-vec2(0.143,-0.034))*vec2(2.79,7.3));
-        membrane *= 1.0-0.37*(1.0-smoothstep(0.017,0.079,abs(hook-0.831)));
-        membrane = eyeSpot(membrane,(p-vec2(0.437,0.131))*vec2(21.9,14.31),scatter);
-        membrane = mix(membrane,vec3(0.094,0.041,0.024),1.0-smoothstep(0.009,0.041,upper));
+        float hook = length((p - vec2(0.143, -0.034)) * vec2(2.79, 7.3));
+        membrane *= 1.0 - 0.28 * (1.0 - smoothstep(0.017, 0.079, abs(hook - 0.831)));
+        membrane = eyeSpot(membrane, (p - vec2(0.437, 0.131)) * vec2(21.1, 14.1), scatter);
+        // Characteristic warm amber-russet Luna moth leading costal border
+        vec3 costalTrim = vec3(0.051, 0.013, 0.003) * (0.65 + 0.65 * key);
+        membrane = mix(membrane, costalTrim, 1.0 - smoothstep(0.034, 0.061, upper));
     } else {
-        membrane = eyeSpot(membrane,(p-vec2(0.267,-0.44))*vec2(16.21,17.41),scatter);
-        membrane += vec3(0.351,0.251,0.073)*exp(-sq(12.0*(h-0.93)));
+        membrane = eyeSpot(membrane, (p - vec2(0.267, -0.44)) * vec2(16.8, 18.0), scatter);
+        // Glowing golden-lime translucent hindwing swallowtail ribbon
+        membrane += vec3(0.55, 0.48, 0.12) * exp(-sq(11.0 * (h - 0.90)));
     }
-    float edge = exp(-241.0*max(0.0,trim));
-    membrane *= 0.413+0.587*smoothstep(0.041,0.299,r);
-    membrane += vec3(1.911,1.49,0.573)*edge*(0.63+0.49*rad);
-    return membrane*(0.691+0.34*scatter+0.18*key+0.071*side);
+
+    // Fine warm golden-cream silk fringe around scalloped outer margin
+    float edge = exp(-210.0 * max(0.0, trim));
+    membrane += vec3(0.081,0.197,0.157)*smoothstep(0.53,0.967,r);
+    membrane *= 0.54 + 0.46 * smoothstep(0.035, 0.28, r);
+    membrane += vec3(2.15, 1.62, 0.58) * edge * (0.65 + 0.45 * rad);
+    float veinRoot = exp(-17.1*abs(r-0.71));
+    float comb = repeatAt(23.71*bend+0.13*sin(47.0*r));
+    membrane += vec3(0.61,0.53,0.19)*veinRoot*exp(-19.0*comb);
+    float rootHeat = (0.19+0.81*smoothstep(0.027,0.097,upper))*exp(-sq(r*1.69))*(0.39+0.91*rib+0.491*veinlet);
+    membrane += vec3(0.391,0.457,0.087)*rootHeat;
+    return membrane * (0.631 + 0.291 * scatter + 0.161 * key + 0.06 * side);
 }
 
-// Solve a cambered membrane in the moving hinge frame. Each fore and hind wing
-// has its own beat delay, twist, veins and eyespot.
 vec4 wing(vec3 eye, vec3 rd, float side, float w, float t, vec4 bg) {
     float flutter = t*7.0+0.67*sin(t*3.0)-0.61*w+0.14*side;
-    float swing = (0.18+0.673*wingbeat)*sin(flutter)-0.141+0.141*w;
+    float swing = (0.097+0.517*wingbeat)*sin(flutter)-0.107+0.107*w;
     vec3 across = vec3(side*cos(swing),0.0,sin(swing));
     vec3 up = vec3(0.0,1.0,0.0);
     vec3 normal = vec3(-side*sin(swing),0.0,cos(swing));
@@ -175,20 +201,20 @@ vec4 wing(vec3 eye, vec3 rd, float side, float w, float t, vec4 bg) {
         float margin = 0.0;
         float upper = 0.0;
         if (w < 0.5) {
-            float tip = sqrt(max(0.0,1.0-fourth(u)));
-            float lead = 0.038+0.291*(1.0-exp(-6.1*u))+0.131*sin(3.471*u);
+            float tip = pow(max(0.0,1.0-fourth(u)),0.719);
+            float lead = 0.073+0.29*(1.0-exp(-5.1*u))+0.139*sin(2.977*u);
             float mid = lead-0.229;
             float top = mid+0.229*tip;
-            float bottom = mid-(0.249+0.246*sq(sin(2.431*u+0.117)))*tip;
-            bottom += 0.0081*sin(67.0*u)*smoothstep(0.43,0.81,u);
+            float bottom = mid-(0.219+0.153*sq(sin(2.431*u+0.117)))*tip;
+            bottom += 0.0231*(abs(sin(31.0*u))-0.39)+0.0031*sin(127.0*u)*smoothstep(0.43,0.81,u);
             upper = top-p.y;
             margin = min(p.y-bottom,upper);
         } else {
             if (h < 0.0 || h > 1.19) { continue; }
             float tail = smoothstep(0.59,0.919,h);
-            float center = 0.239+0.071*sin(h*6.17)+0.043*tail*sin(h*16.41);
+            float center = 0.217+0.121*sin(h*5.31)+tail*(0.047*sin(h*17.0+t*2.0+side)+0.047*sin(flutter));
             float halfSpan = (0.091+0.236*sin(3.89*h+0.31))*(1.0-tail);
-            halfSpan = max(0.0,halfSpan)+tail*(0.019+0.007*sin(29.0*h))*smoothstep(0.0,0.079,1.19-h);
+            halfSpan = max(0.0,halfSpan)+tail*(0.023+0.014*sin(21.0*h+2.0*t+side))*smoothstep(0.0,0.079,1.19-h);
             halfSpan += 0.013*sin(41.0*h+1.411)*(1.0-tail);
             margin = halfSpan-abs(u-center);
             upper = h;
@@ -198,69 +224,143 @@ vec4 wing(vec3 eye, vec3 rd, float side, float w, float t, vec4 bg) {
         float key = sat(0.27+0.79*dot(n,normalize(vec3(0.41,0.77,0.39))));
         float scatter = sat(0.258+0.741*dot(n,normalize(vec3(-0.721,0.41,0.871))));
         vec3 cWing = silk(p.xy,w,h,margin,upper,key,scatter,side);
-        float alpha = 0.871+0.051*sq(1.0-abs(dot(n,rd)))+0.067*key;
+        float alpha = 0.791+0.118*sq(1.0-abs(dot(n,rd)))+0.016*key;
+        alpha += 0.031*(1.0-smoothstep(0.0,0.041,margin));
+        float body = exp(-sq(p.x/0.141)-sq((p.y+0.057)/0.231));
+        cWing *= 1.0-0.517*body;
         hit = vec4(mix(bg.rgb,cWing,alpha),d);
     }
     return hit;
 }
 
+// A combed coat in the moth's local frame. Roots repeat around each
+// latitude. The growing tips drift outward from the spine as they turn.
+vec2 filaments(float arc, float y, float loft, float collar, float part, float px) {
+    float flare = sin(arc)*(0.159+0.253*collar);
+    float lean = 0.31*flare+0.061*sin(arc*5.0+5.7*y+part);
+    float s = arc+0.071*sin(y*37.0+arc*2.0)-lean*(loft+0.17)+y*(1.7*flare+0.64*sin(3.0*arc));
+    float v = y+0.045*loft+0.017*cos(arc*3.0);
+    float bunch = noise2(vec2(7.1*s+part,v*11.0));
+    s += 0.057*(bunch-0.5);
+    float count = 23.0+23.0*collar;
+    float family = s*count;
+    float line = floor(family);
+    float tip = v*(9.0-2.9*collar)+hashCell(vec2(line,part));
+    vec2 id = vec2(line,floor(tip));
+    float seed = hashCell(id);
+    float depth = fract(tip);
+    float strand = abs(fract(family)-0.5+(seed-0.5)*(0.23+depth*0.57));
+    float width = (0.29-0.19*loft)*(0.47+0.53*depth);
+    float aa = clamp(0.31*px*count/(0.067+0.043*collar),0.061,0.32);
+    float hair = (1.0-smoothstep(width-aa,width+aa,strand))*smoothstep(0.0,0.27,depth)*(1.0-smoothstep(0.83,1.0,depth));
+    return vec2(hair,0.41*seed+0.31*bunch+0.28*noise2(vec2(19.0*s+0.71,v*8.9)));
+}
+
+vec4 coat(vec3 eye, vec3 rd, vec3 root, vec3 size, int j, vec4 bg) {
+    vec3 q = (eye-root)/size;
+    vec3 v = rd/size;
+    float a = dot(v,v);
+    float mid = -dot(q,v)/a;
+    vec3 axis = q+v*mid;
+    if (dot(axis,axis)>2.91 || mid<0.0) { return bg; }
+    float collar = 0.0;
+    if (j==1) { collar = 1.0; }
+    float part = float(j)*11.0;
+    float px = mid/min(resolution.y,resolution.x*1.33);
+    vec4 hit = bg;
+    for (int i = 0; i<8; i++) {
+        float loft = float(i)/7.0;
+        vec3 offset = vec3(0.0,-loft*(0.021+0.013*collar),0.0);
+        vec3 cap = size+loft*vec3(0.014+0.013*collar,0.009,0.013+0.017*collar);
+        vec4 face = orb(eye,rd,root+offset,cap);
+        if (face.a>=hit.a || face.a>=120.0) { continue; }
+        vec3 n = face.xyz;
+        vec3 p = eye-root+rd*face.a-offset;
+        float arc = atan(p.x,max(0.0001,-p.z));
+        float wave = 0.11*cos(arc*2.0)+0.013*sin(5.0*arc);
+        float segment = repeatAt(p.y*17.3+wave);
+        float band = smoothstep(0.019,0.29,segment);
+        float mane = collar*exp(-sq((p.y-0.041)/0.083));
+        float depth = 1.0-sat(-dot(n,rd));
+        float warm = sat(0.53+dot(n,vec3(0.417,0.49,-0.21)));
+        vec2 tufts = filaments(arc,p.y,loft,collar,part,px);
+        float locks = tufts.y;
+        float tip = tufts.x;
+        float guard = smoothstep(0.067,0.27,abs(p.x/cap.x));
+        float extinction = (1.0-smoothstep(0.13,0.55,loft-0.53*locks-0.21*mane*guard));
+        float alpha = sat(extinction*(0.17+0.76*tip+0.25*locks)+tip*smoothstep(0.39,0.89,locks));
+        float join = 1.0;
+        if (i==0) { alpha = 1.0; }
+        if (j==0) {
+            join = (0.49+0.51*band)*(0.57+0.43*smoothstep(0.0,0.129,-p.y));
+            join *= 0.79+0.27*sat(-p.y*3.0);
+        }
+        if (j==1) { join *= 0.83+0.17*smoothstep(-0.15,-0.061,p.y); }
+        float ao = 1.0-0.419*mane*sq(sin(arc));
+        float shade = (0.049+0.691*locks+0.53*tip)*(0.317+0.791*warm)*join*ao;
+        vec3 col = mix(vec3(0.059,0.026,0.011),vec3(1.471,1.129,0.579),sat(shade));
+        col += vec3(1.21,1.139,0.797)*(0.97*sq(tip)+0.16*sq(loft)+0.13*mane)*locks;
+        col += vec3(1.511,1.19,0.703)*sq(depth)*(0.097+0.731*locks);
+        if (alpha>0.019) { hit = vec4(mix(hit.rgb,col,alpha),face.a); }
+    }
+    return hit;
+}
 vec4 down(vec3 eye, vec3 rd, vec4 bg, float t) {
     vec4 hit = bg;
     for (int j = 0; j < 5; j++) {
-        vec3 root = vec3(0.0,-0.319,-0.034);
-        vec3 size = vec3(0.063,0.303,0.061);
-        if (j == 1) { root = vec3(0.0,-0.079,-0.047); size = vec3(0.11,0.149,0.097); }
-        if (j == 2) { root = vec3(0.0,0.061,-0.059); size = vec3(0.079,0.069,0.071); }
-        if (j > 2) { root = vec3(0.127*float(j)-0.444,0.084,-0.104); size = vec3(0.0271); }
-        vec4 face = orb(eye,rd,root,size);
-        if (face.a >= 120.0 || face.a >= hit.a) { continue; }
-        vec3 p = eye+rd*face.a-root;
-        vec3 n = face.xyz;
-        float a = atan(n.x,-n.z);
-        float fur = fbm(vec2(a*24.0,p.y*24.7+sin(a*3.51)));
-        float stripe = 0.76+0.26*smoothstep(0.011,0.197,repeatAt(p.y*17.81+0.141*sin(3.11*a)));
-        float rim = fourth(1.0-sat(-dot(n,rd)));
-        float lit = sat(dot(n,normalize(vec3(0.31,0.84,0.81)))+0.311);
-        vec3 col = mix(vec3(0.131,0.083,0.019),vec3(1.196,1.051,0.514),fur);
-        col *= stripe*(0.241+1.69*lit+2.861*rim);
-        if (j == 1) { col *= 1.37; }
-        if (j > 2) {
-            col = vec3(0.013,0.006,0.003)+vec3(2.941,1.891,0.61)*rim;
-            col += vec3(4.1)*pow(sat(dot(reflect(rd,n),normalize(vec3(0.31,0.61,-0.57)))),14.0);
+        vec3 root = vec3(0.0, -0.319, -0.034);
+        vec3 size = vec3(0.053, 0.291, 0.056);
+        if (j == 1) { root = vec3(0.0, -0.079, -0.083); size = vec3(0.116, 0.154, 0.102); }
+        if (j == 2) { root = vec3(0.0, 0.061, -0.094); size = vec3(0.080, 0.070, 0.072); }
+        if (j > 2) { root = vec3(0.127 * float(j) - 0.444, 0.084, -0.139); size = vec3(0.0265); }
+        if (j<3) {
+            hit = coat(eye,rd,root,size,j,hit);
+            continue;
         }
+        vec4 face = orb(eye, rd, root, size);
+        if (face.a >= 120.0 || face.a >= hit.a) { continue; }
+        vec3 n = face.xyz;
+        float rim = fourth(1.0-sat(-dot(n,rd)));
+        vec3 col = vec3(0.012,0.008,0.006)+vec3(1.95,1.65,0.85)*rim;
+        col += vec3(3.8)*pow(sat(dot(reflect(rd,n),normalize(vec3(0.31,0.61,-0.57)))),22.0);
         hit = vec4(col,face.a);
     }
-    // The antenna rachis and combs curl toward each other, and catch the backlight.
+    // Delicate warm golden-amber feathered comb antennae curving gracefully
     for (int j = 0; j < 2; j++) {
-        float s = 2.0*float(j)-1.0;
-        float d = (-0.153-eye.z)/max(0.001,rd.z);
-        if (d > hit.a) { continue; }
-        vec3 q = eye+d*rd;
-        vec2 uv = turn(vec2(q.x*s-0.033,q.y-0.071),0.49+0.149*sin(3.0*t+s));
-        float v = uv.y/0.323;
+        float s = 2.0 * float(j) - 1.0;
+        float d = (-0.171 - eye.z) / max(0.001, rd.z);
+        if (d<=0.0 || d > hit.a) { continue; }
+        vec3 q = eye + d * rd;
+        vec2 uv = turn(vec2(q.x * s - 0.033, q.y - 0.071), 0.191 + 0.041 * sin(3.0 * t + s));
+        float v = uv.y / 0.427;
         if (v > 0.0 && v < 1.0) {
-            float x = abs(uv.x-0.031*v*v);
-            float width = 0.043*pow(sin(3.14159265*v),0.719);
-            float hairs = 1.0-smoothstep(0.073,0.291,repeatAt((uv.y-x*0.47)*81.3));
-            float alpha = max(1.0-smoothstep(0.001,0.0047,x),hairs*(1.0-smoothstep(width,width+0.004,x)));
-            if (alpha > 0.046) { hit = vec4(mix(hit.rgb,vec3(1.411,1.087,0.516),alpha),d); }
+            float x = abs(uv.x - 0.084 * v * v);
+            float width = 0.051 * pow(max(0.0,sin(3.14159265 * v)), 0.68);
+            float hairs = 1.0-smoothstep(0.071,0.42,repeatAt((uv.y-x*0.77-3.7*x*x)*69.0));
+            hairs *= 0.81+0.19*sin(uv.y*183.0);
+            float alpha = max(1.0 - smoothstep(0.0019, 0.0067, x), hairs * (1.0 - smoothstep(width, width + 0.004, x)));
+            if (alpha > 0.046) {
+                vec3 plumeCol = mix(vec3(0.713, 0.317, 0.079), vec3(1.919, 1.471, 0.711), v);
+                hit = vec4(mix(hit.rgb, plumeCol, alpha), d);
+            }
         }
     }
     return hit;
 }
+
 vec4 mothFlight(vec3 eye, vec3 rd, vec4 bg) {
     float t = phase();
     float frame = smoothstep(0.59,1.56,resolution.x/resolution.y);
     float z = 2.119+0.111*sin(t)+0.081*cos(2.0*t);
-    float x = (-0.277+1.129*(flight-0.51))*(0.21+0.79*frame);
-    float h = 0.219+0.371*z+0.087*sin(2.0*t+0.011)+0.021*cos(t*7.0)+0.073*sin(t);
+    float x = (-0.377+0.791*(flight-0.51))*(0.21+0.79*frame);
+    float h = 0.251-0.231*approach+(0.391+0.063*frame)*z+0.047*sin(2.0*t+0.011)+0.021*cos(t*7.0)+0.11*sin(t);
     vec3 center = vec3(x,h,z);
-    float radius = 0.487+0.157*frame;
+    float radius = 0.437+0.19*frame;
     vec3 o = (eye-center)/radius;
     float distanceTo = -dot(o,rd);
-    if (length(o+distanceTo*rd) > 1.36 || distanceTo*radius > bg.a+0.946) { return bg; }
-    float roll = 0.31+0.213*cos(t)+0.073*sin(3.0*t);
-    float bank = 0.281*sin(t*2.0)+0.131*cos(t);
+    if (length(o+distanceTo*rd) > 1.537 || distanceTo*radius > bg.a+0.946) { return bg; }
+    float roll = 0.623+0.141*cos(t)+0.073*sin(3.0*t);
+    float bank = 0.221*sin(t*2.0)+0.107*cos(t);
     vec3 rel = vec3(turn(o.xy,roll),o.z);
     vec3 dir = vec3(turn(rd.xy,roll),rd.z);
     vec2 xz = turn(rel.xz,bank);

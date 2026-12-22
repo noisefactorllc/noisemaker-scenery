@@ -24,7 +24,6 @@ fn camera() -> vec3f {
     var a: f32 = phase();
     return vec3f(0.179*(uniforms.travel-0.5)+0.041*sin(2.0*a),0.304+0.091*(uniforms.altitude-0.5)+0.018*sin(a*3.0),0.413*(uniforms.approach-0.5));
 }
-
 // Index fungi twice, from the eye and from its mirror below the waterline.
 fn draw(pixel: vec2f) -> vec4f {
     var g: i32 = i32(floor(pixel.x/96.0));
@@ -46,15 +45,17 @@ fn draw(pixel: vec2f) -> vec4f {
             var cap: vec4f = textureLoad(bedTex,vec2i(1,i),0);
             var a: vec3f = stalk.xyz-eye;
             var b: vec3f = cap.xyz-eye;
-            var u: vec2f = a.xy/a.z;
-            var w: vec2f = b.xy/b.z;
-            var r: f32 = 2.231*stalk.w;
-            if (g > 1) { r = 1.111*stalk.w; }
+            var u: vec2f = a.xy/max(0.0001,a.z);
+            var w: vec2f = b.xy/max(0.0001,b.z);
+            var r: f32 = 1.531*stalk.w;
+            if (g>1) { r = 1.331*stalk.w; }
             var padding: vec2f = r*(vec2f(1.0)+abs(w))/max(0.031,b.z-r);
-            var bark: vec2f = vec2f(0.037);
-            if (g == 4) { bark = r*(vec2f(1.0)+abs(u))/max(0.031,a.z-r); }
+            var footWidth: f32 = r;
+            if (g<2) { footWidth = 0.781*stalk.w; }
+            var bark: vec2f = footWidth*(vec2f(1.0)+abs(u))/max(0.031,a.z-footWidth);
             var bot: vec2f = min(u-bark,w-padding);
             var top: vec2f = max(u+bark,w+padding);
+            if (min(a.z-footWidth,b.z-r)<0.029) { bot = vec2f(-100.0); top = vec2f(100.0); }
             if (bot.x < hi.x && bot.y < hi.y && top.x >= lo.x && top.y >= lo.y) {
                 bits = bits | (1u << u32(j));
             }
