@@ -23,60 +23,44 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
+float bell(float a) { return exp(-a*a); }
 
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
-float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
-
-// Store the local frame and the surface key once per solid.
+// Columns interlock from the cliff to the intertidal pavement.
+// Store each cell's cap, inradius and the slopes of its tilted top.
 vec4 draw(vec2 pixel) {
-    float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/12.0);
-    float j = floor(pixel.y)-g*12.0;
-    float seed = hashCell(vec2(g,17.0));
-    float a = hashCell(vec2(g,j));
-    float b = hashCell(vec2(g,j+23.0));
-    float c = hashCell(vec2(g,j+45.0));
-    float side = 1.0-4.0*fract(g*0.5);
-    float key = a;
-
-    float z = g*1.29+1.21;
-    float x = -0.54-1.05*j-0.21*z+2.21*sin(z*0.41);
-    float h = 0.11+0.32*j+0.024*z+1.37*sq(a)+0.34*heave*sin(g*0.6+j)-0.42*seed;
-    if (g < 5.0) { x -= 1.64; h *= 0.46; }
-    float yaw = 0.07*c;
-    vec3 center = vec3(x,h*0.5-0.61,z+0.64*fract(j*0.5)*2.0);
-    vec3 direction = vec3(0.063*(b-0.53),1.0,0.052*seed);
-    vec3 extent = vec3(0.731,h*0.5+0.59,0.641);
-
-    vec3 axis = normalize(direction);
-    vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));
-    vec3 front = cross(right,axis);
-    if (pixel.x < 1.0) { return vec4(center,key); }
-    if (pixel.x < 2.0) { return vec4(right,extent.x); }
-    if (pixel.x < 3.0) { return vec4(axis,extent.y); }
-    return vec4(front,extent.z);
+    vec2 index = floor(pixel)-vec2(28.0,4.0);
+    vec2 p = vec2(index.x+fract(index.y*0.5),index.y*0.8660254);
+    float x = p.x;
+    float z = p.y;
+    float a = hashCell(index);
+    float b = hashCell(index+vec2(71.0,19.0));
+    float c = hashCell(index+vec2(11.0,37.0));
+    float line = -1.131-0.117*z+1.431*sin(0.631*z+1.931)+0.417*cos(0.317*z);
+    float inland = line-x;
+    float uplift = (heave-0.5)*sin(x*1.931+1.371*z);
+    float h = -2.71;
+    if (inland> -1.17 && z>0.0) {
+        h = 0.371+0.611*b+0.171*uplift+0.371*inland;
+        h += 0.671*smoothstep(1.1,2.1,inland)+0.231*cos(0.89*z);
+        h += (0.611+0.919*a)*smoothstep(2.31,3.739,inland);
+        h += min(3.0,0.517*max(0.0,inland-4.0));
+    }
+    if (z<4.51+0.481*sin(1.97*x) && x> -3.0) {
+        h = 0.561+0.197*a+0.119*c+0.231*uplift;
+        if (x==0.0 && z>3.0) { h -= 0.331; }
+        if (x>3.1) { h -= 0.33+0.67*(x-3.1); }
+        if (x< -1.0) { h += 0.171+0.37*b; }
+        if (x>=0.0 && z>3.8) { h -= 0.411; }
+    }
+    if (x==2.0 && index.y==4.0) { h = 1.057+0.131*uplift; }
+    if (z>=4.51 && z<7.11 && x> -1.71 && x<2.731) {
+        h = 0.171+0.319*c+0.161*uplift+0.447*bell(0.911*x);
+        if (b<0.29) { h -= 0.517; }
+    }
+    if (x==0.0 && index.y==6.0) { h -= 0.317; }
+    if (x==0.5 && index.y==7.0) { h = 0.811+0.191*uplift; }
+    if (z>18.1) { h -= 0.79*(z-18.1); }
+    return vec4(h,0.469+0.027*b,0.113*(a-0.5),0.107*(c-0.5));
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

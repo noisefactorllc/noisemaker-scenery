@@ -118,13 +118,13 @@
   },
   "textures": {
     "_pose": {
-      "width": 4,
-      "height": 240,
+      "width": 56,
+      "height": 36,
       "format": "rgba32f"
     },
     "_bounds": {
-      "width": 2,
-      "height": 20,
+      "width": 1,
+      "height": 36,
       "format": "rgba32f"
     },
     "_solar": {
@@ -144,6 +144,36 @@
       "height": {
         "scale": 1.0
       },
+      "format": "rgba16f"
+    },
+    "_roof": {
+      "width": 80,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_ridge": {
+      "width": 256,
+      "height": 3,
+      "format": "rgba32f"
+    },
+    "_arc": {
+      "width": 32,
+      "height": 80,
+      "format": "rgba32f"
+    },
+    "_span": {
+      "width": 80,
+      "height": 1,
+      "format": "rgba32f"
+    },
+    "_mask": {
+      "width": 192,
+      "height": 144,
+      "format": "rgba32f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
       "format": "rgba16f"
     }
   },
@@ -180,9 +210,65 @@
     {
       "name": "land",
       "program": "land",
-      "inputs": {},
+      "inputs": {
+        "poseTex": "_pose"
+      },
       "outputs": {
         "color": "_land"
+      }
+    },
+    {
+      "name": "roof",
+      "program": "roof",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_roof"
+      }
+    },
+    {
+      "name": "ridge",
+      "program": "ridge",
+      "inputs": {},
+      "outputs": {
+        "color": "_ridge"
+      }
+    },
+    {
+      "name": "arc",
+      "program": "arc",
+      "inputs": {},
+      "outputs": {
+        "color": "_arc"
+      }
+    },
+    {
+      "name": "span",
+      "program": "span",
+      "inputs": {
+        "arcTex": "_arc"
+      },
+      "outputs": {
+        "color": "_span"
+      }
+    },
+    {
+      "name": "mask",
+      "program": "mask",
+      "inputs": {
+        "spanTex": "_span"
+      },
+      "outputs": {
+        "color": "_mask"
+      }
+    },
+    {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
       }
     },
     {
@@ -192,7 +278,10 @@
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "roofTex": "_roof",
+        "ridgeTex": "_ridge",
+        "vaporTex": "_vapor"
       },
       "outputs": {
         "color": "_world"
@@ -202,7 +291,9 @@
       "name": "finish",
       "program": "finish",
       "inputs": {
-        "worldTex": "_world"
+        "worldTex": "_world",
+        "maskTex": "_mask",
+        "arcTex": "_arc"
       },
       "outputs": {
         "color": "outputTex"

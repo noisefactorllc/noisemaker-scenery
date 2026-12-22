@@ -18,58 +18,109 @@ uniform highp sampler2D poseTex;
 uniform highp sampler2D boundsTex;
 out vec4 fragColor;
 
-vec3 sun() { return normalize(vec3(-0.49,0.143,1.0)); }
+float polar(float a) { return 2.0*step(0.0,a)-1.0; }
+vec3 sun() { return normalize(vec3(0.739,0.367,1.0)); }
 
-vec3 trace(vec3 eye, vec3 ray, float limit) {
-    vec3 best = vec3(limit,-1.0,0.0);
-    vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
-    for (int g = 0; g < 20; g++) {
-        vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
-        vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
-        vec3 t0g = (lo.xyz-eye)*inv;
-        vec3 t1g = (hi.xyz-eye)*inv;
-        vec3 entry = min(t0g,t1g);
-        vec3 exitT = max(t0g,t1g);
-        float start = max(0.0,max(entry.x,max(entry.y,entry.z)));
-        if (start >= best.x || start > min(exitT.x,min(exitT.y,exitT.z))) { continue; }
-        for (int i = int(lo.w); i < int(hi.w); i++) {
-            vec3 rel = eye-texelFetch(poseTex,ivec2(0,i),0).xyz;
-            vec4 u = texelFetch(poseTex,ivec2(1,i),0);
-            vec4 v = texelFetch(poseTex,ivec2(2,i),0);
-            vec4 w = texelFetch(poseTex,ivec2(3,i),0);
-            vec3 o = vec3(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
-            vec3 d = vec3(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
-            vec3 extent = vec3(u.w,v.w,w.w);
-            vec3 invLocal = vec3(1.0)/(d+vec3(1e-8));
-            vec3 m = -o*invLocal;
-            vec3 r = abs(invLocal)*extent;
-            vec3 a = m-r;
-            vec3 b = m+r;
-            float nearT = max(a.x,max(a.y,a.z));
-            float farT = min(b.x,min(b.y,b.z));
-
-            // Clip both sloped pairs of faces of the hexagonal prism.
-            for (int j = 0; j < 2; j++) {
-                vec2 n = vec2(0.8660254,float(j)-0.5);
-                float id = 1.0/(dot(n,d.xz)+1e-8);
-                float c0 = -dot(n,o.xz)*id;
-                nearT = max(nearT,c0-extent.z*abs(id));
-                farT = min(farT,c0+extent.z*abs(id));
-            }
-            if (nearT > 0.0 && nearT < min(farT,best.x)) {
-                best = vec3(nearT,float(i),farT-nearT);
-            }
-        }
+// The centre is specified as a half-integral column and an integer
+// row. The nearest-site test and the ray walk use the same bisectors.
+vec2 siteAt(vec2 p) {
+    float row = floor(p.y*1.15470054+0.5);
+    float shift = fract(0.5*row);
+    vec2 site = vec2(floor(p.x-shift+0.5)+shift,row);
+    vec2 q = p-vec2(site.x,site.y*0.8660254);
+    if (0.5*abs(q.x)+0.8660254*abs(q.y)>0.5) {
+        site += vec2(0.5*polar(q.x),polar(q.y));
     }
-    return best;
+    return site;
+}
+vec2 centre(vec2 site) { return vec2(site.x,site.y*0.8660254); }
+vec4 basalt(vec2 site) {
+    ivec2 key = ivec2(floor(site)+vec2(28.0,4.0));
+    if (key.x<0 || key.x>=56 || key.y<0 || key.y>=36) { return vec4(-97.0); }
+    return texelFetch(poseTex,key,0);
+}
+vec3 sides(vec2 p) {
+    return vec3(p.x,0.5*p.x+0.8660254*p.y,-0.5*p.x+0.8660254*p.y);
 }
 
-// Parallel solar rays through an orthographic slice shared by surfaces and mist.
+vec3 planeNormal(int i) {
+    if (i==0) { return vec3(1.0,0.0,0.0); }
+    if (i==1) { return vec3(0.5,0.0,0.8660254); }
+    return vec3(-0.5,0.0,0.8660254);
+}
+vec4 columns(vec3 eye,vec3 ray,float start,float limit) {
+    vec2 site = siteAt(eye.xz+ray.xz*start);
+    vec3 speed = sides(ray.xz);
+    vec3 outward = 2.0*step(vec3(0.0),speed)-vec3(1.0);
+    vec3 inverse = outward/max(vec3(0.0000001),abs(speed));
+    float z = start;
+    for (int i = 0; i<87; i++) {
+        if (z>=limit) { break; }
+        if (site.x< -28.0 || site.x>27.51 || site.y< -4.0 || site.y>31.0) { break; }
+        if (ray.z>0.0 && i%4==0) {
+            vec2 bounds = texelFetch(boundsTex,ivec2(0,int(site.y)+4),0).xy;
+            if (ray.x>=0.0 && site.x>bounds.x+0.5) { break; }
+            if (ray.y>=0.0 && eye.y+z*ray.y>bounds.y) { break; }
+        }
+        vec2 rel = eye.xz-centre(site);
+        vec3 q = sides(rel);
+        vec3 exitAt = (outward*0.5-q)*inverse;
+        float end = min(exitAt.x,min(exitAt.y,exitAt.z));
+        vec4 b = basalt(site);
+        if (b.x> -1.71 && eye.y+min(z*ray.y,end*ray.y)<b.x+0.071) {
+            vec3 nearFace = (-outward*b.y-q)*inverse;
+            float entry = max(nearFace.x,max(nearFace.y,nearFace.z));
+            vec3 farFace = (outward*b.y-q)*inverse;
+            float leave = min(limit,min(farFace.x,min(farFace.y,farFace.z)));
+            float h = eye.y-b.x-dot(rel,b.zw);
+            float v = ray.y-dot(ray.xz,b.zw);
+            float top = -h*polar(v)/max(0.0000001,abs(v));
+            if (v>0.0) { leave = min(leave,top); }
+            vec3 n = vec3(0.0,1.0,0.0);
+            if (v<0.0 && top>entry) {
+                entry = top;
+                n = vec3(-b.z,1.0,-b.w);
+            } else {
+                int face = 0;
+                if (entry==nearFace.y) { face = 1; }
+                if (entry==nearFace.z) { face = 2; }
+                n = -outward[face]*planeNormal(face);
+            }
+            if (entry<leave && entry>start) {
+                if (h+v*entry> -0.047) {
+                    vec3 cap = vec3(-b.z,1.0,-b.w);
+                    for (int j = 0; j<3; j++) {
+                        for (int k = 0; k<2; k++) {
+                            float s = 2.0*float(k)-1.0;
+                            float bevel = 0.009+0.031*fract(37.31*b.y+141.37*b.z+0.713*float(j)+0.13*s);
+                            float dv = v+s*speed[j];
+                            float cut = (b.y-bevel-s*q[j]-h)*polar(dv)/max(0.0000001,abs(dv));
+                            if (dv<0.0 && cut>entry) {
+                                entry = cut;
+                                n = cap+planeNormal(j)*s;
+                            }
+                            if (dv>=0.0) { leave = min(leave,cut); }
+                        }
+                    }
+                }
+                if (entry<leave) { return vec4(normalize(n),entry); }
+            }
+        }
+        if (end==exitAt.x) { site.x += outward.x; }
+        else if (end==exitAt.y) { site += outward.y*vec2(0.5,1.0); }
+        else { site += outward.z*vec2(-0.5,1.0); }
+        z = end;
+    }
+    return vec4(0.0,0.0,0.0,limit);
+}
+// Shared orthographic view from the low sun.
 vec4 draw(vec2 pixel) {
     vec3 axis = sun()/sun().z;
-    vec3 start = vec3((pixel-vec2(256.0,128.0))*0.077,0.0)+axis*142.0;
-    vec3 hit = trace(start,-axis,150.0);
-    return vec4(142.0-hit.x,hit.z,0.0,1.0);
+    vec3 base = vec3((pixel-vec2(256.0,128.0))*0.061+vec2(-4.0,2.0),9.0);
+    vec3 eye = base+axis*17.41;
+    float start = max(0.01,(eye.x-27.0)/axis.x);
+    vec4 hit = columns(eye,-axis,start,30.0);
+    return vec4(hit.xyz,eye.z-hit.w);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

@@ -16,23 +16,20 @@ struct Uniforms {
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var poseTex: texture_2d<f32>;
 
-// Cull each moving cluster as a unit. Include the full tilt of every member.
+// Forward bound for a ray moving out to sea. Raised cap edges are
+// covered by the tilt allowance.
 fn draw(pixel: vec2f) -> vec4f {
-    var first: i32 = i32(pixel.y)*12;
-    var lo: vec3f = vec3f(10000.0);
-    var hi: vec3f = vec3f(-10000.0);
-    for (var j: i32 = 0; j < 12; j++) {
-        var i: i32 = first+j;
-        var p: vec3f = textureLoad(poseTex,vec2i(0,i),0).xyz;
-        var u: vec4f = textureLoad(poseTex,vec2i(1,i),0);
-        var v: vec4f = textureLoad(poseTex,vec2i(2,i),0);
-        var w: vec4f = textureLoad(poseTex,vec2i(3,i),0);
-        var r: vec3f = abs(u.xyz)*u.w+abs(v.xyz)*v.w+abs(w.xyz)*w.w;
-        lo = min(lo,p-r);
-        hi = max(hi,p+r);
+    var row: i32 = i32(pixel.y);
+    var right: f32 = -97.0;
+    var top: f32 = -97.0;
+    for (var j: i32 = row; j<36; j++) {
+        for (var i: i32 = 0; i<56; i++) {
+            var h: f32 = textureLoad(poseTex,vec2i(i,j),0).x;
+            if (h> -1.71) { right = max(right,f32(i)-26.81); }
+            top = max(top,h+0.071);
+        }
     }
-    if (pixel.x < 1.0) { return vec4f(lo-vec3f(0.002),f32(first)); }
-    return vec4f(hi+vec3f(0.002),f32(first+12));
+    return vec4f(right,top,0.0,1.0);
 }
 
 @fragment

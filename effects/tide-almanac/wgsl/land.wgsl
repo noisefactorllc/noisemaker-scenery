@@ -14,6 +14,7 @@ struct Uniforms {
     wash: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var poseTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -43,21 +44,74 @@ fn fbm(q: vec2f) -> f32 {
 }
 
 fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+
+fn phaseAngle() -> f32 { return fract(uniforms.time)*6.28318530718; }
+fn bell(a: f32) -> f32 { return exp(-a*a); }
+fn polar(a: f32) -> f32 { return 2.0*step(0.0,a)-1.0; }
+
+// The centre is specified as a half-integral column and an integer
+// row. The nearest-site test and the ray walk use the same bisectors.
+fn siteAt(p: vec2f) -> vec2f {
+    var row: f32 = floor(p.y*1.15470054+0.5);
+    var shift: f32 = fract(0.5*row);
+    var site: vec2f = vec2f(floor(p.x-shift+0.5)+shift,row);
+    var q: vec2f = p-vec2f(site.x,site.y*0.8660254);
+    if (0.5*abs(q.x)+0.8660254*abs(q.y)>0.5) {
+        site += vec2f(0.5*polar(q.x),polar(q.y));
+    }
+    return site;
+}
+fn centre(site: vec2f) -> vec2f { return vec2f(site.x,site.y*0.8660254); }
+fn basalt(site: vec2f) -> vec4f {
+    var key: vec2i = vec2i(floor(site)+vec2f(28.0,4.0));
+    if (key.x<0 || key.x>=56 || key.y<0 || key.y>=36) { return vec4f(-97.0); }
+    return textureLoad(poseTex,key,0);
 }
 
-fn heightAt(p: vec2f, t: f32) -> f32 {
-    return -0.53+0.71*fbm(0.78*p);
+fn hexagon(q: vec2f) -> f32 { return max(abs(q.x),0.5*abs(q.x)+0.8660254*abs(q.y)); }
+fn planeNormal(i: i32) -> vec3f {
+    if (i==0) { return vec3f(1.0,0.0,0.0); }
+    if (i==1) { return vec3f(0.5,0.0,0.8660254); }
+    return vec3f(-0.5,0.0,0.8660254);
 }
 
+// Crests progress toward the shore, with a steep front and long
+// shoulder. Each crest arrives at the rock on the next impact phase.
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
-    var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
-    var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    var p: vec2f = (pixel-vec2f(197.0,0.0))/16.0;
+    var t: f32 = phaseAngle();
+    var drift: vec2f = vec2f(cos(t),sin(t));
+    var sway: f32 = 0.071*sin(0.763*p.x+1.39*p.y+3.0*t);
+    var longWave: f32 = 0.133*cos(1.131*p.y-0.371*p.x+2.0*t);
+    var f: f32 = fbm(p*vec2f(0.91,1.319)+0.771*drift);
+    var front: f32 = p.y-11.971+0.217*p.x+0.187*sin(1.7*p.x)+0.691*(f-0.5);
+    var a: f32 = 5.71*(fract(front/5.71+3.0*fract(uniforms.time)+0.637)-0.5);
+    var high: f32 = 0.891*bell(p.y*0.117-1.291)*smoothstep(4.0,8.91,p.y);
+    var crest: f32 = bell(a*mix(2.19,1.11,smoothstep(-0.09,0.191,a)));
+    var breaking: f32 = smoothstep(0.219,0.79,noise2(p*vec2f(0.471,0.337)+drift*0.711));
+    var crestHeight: f32 = crest*(0.079+0.781*f+0.167*uniforms.wash+0.461*breaking)*high;
+    var y: f32 = sway+longWave+crestHeight+0.311*(f-0.5)+0.103*uniforms.wash;
+    var froth: f32 = 0.0;
+    if (p.x<5.19 && p.y<22.0) {
+        var site: vec2f = siteAt(p);
+        var nearest: f32 = 3.0;
+        for (var i: i32 = 0; i<7; i++) {
+            var other: vec2f = site;
+            if (i<6) {
+                var s: f32 = 2.0*step(3.0,f32(i))-1.0;
+                other += planeNormal(i%3).xz*vec2f(1.0,1.15470054)*s;
+                other.y = floor(other.y+0.5);
+            }
+            var b: vec4f = basalt(other);
+            var d: f32 = hexagon(p-centre(other))-b.y;
+            nearest = min(nearest,max(d,0.131-b.x));
+        }
+        var lather: f32 = sat(1.0-max(0.0,nearest));
+        froth = lather*lather*(0.411+uniforms.wash*0.417);
+        y += froth*(0.017+0.191*f);
+    }
+    y *= 1.0-smoothstep(24.0,31.9,p.y);
+    return vec4f(y,crest*high*(0.739+0.791*breaking),f,froth);
 }
 
 @fragment

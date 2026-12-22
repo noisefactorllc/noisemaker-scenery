@@ -17,58 +17,109 @@ struct Uniforms {
 @group(0) @binding(1) var poseTex: texture_2d<f32>;
 @group(0) @binding(2) var boundsTex: texture_2d<f32>;
 
-fn sun() -> vec3f { return normalize(vec3f(-0.49,0.143,1.0)); }
+fn polar(a: f32) -> f32 { return 2.0*step(0.0,a)-1.0; }
+fn sun() -> vec3f { return normalize(vec3f(0.739,0.367,1.0)); }
 
-fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
-    var best: vec3f = vec3f(limit,-1.0,0.0);
-    var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
-    for (var g: i32 = 0; g < 20; g++) {
-        var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
-        var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
-        var t0g: vec3f = (lo.xyz-eye)*inv;
-        var t1g: vec3f = (hi.xyz-eye)*inv;
-        var entry: vec3f = min(t0g,t1g);
-        var exitT: vec3f = max(t0g,t1g);
-        var start: f32 = max(0.0,max(entry.x,max(entry.y,entry.z)));
-        if (start >= best.x || start > min(exitT.x,min(exitT.y,exitT.z))) { continue; }
-        for (var i: i32 = i32(lo.w); i < i32(hi.w); i++) {
-            var rel: vec3f = eye-textureLoad(poseTex,vec2i(0,i),0).xyz;
-            var u: vec4f = textureLoad(poseTex,vec2i(1,i),0);
-            var v: vec4f = textureLoad(poseTex,vec2i(2,i),0);
-            var w: vec4f = textureLoad(poseTex,vec2i(3,i),0);
-            var o: vec3f = vec3f(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
-            var d: vec3f = vec3f(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
-            var extent: vec3f = vec3f(u.w,v.w,w.w);
-            var invLocal: vec3f = vec3f(1.0)/(d+vec3f(1e-8));
-            var m: vec3f = -o*invLocal;
-            var r: vec3f = abs(invLocal)*extent;
-            var a: vec3f = m-r;
-            var b: vec3f = m+r;
-            var nearT: f32 = max(a.x,max(a.y,a.z));
-            var farT: f32 = min(b.x,min(b.y,b.z));
-
-            // Clip both sloped pairs of faces of the hexagonal prism.
-            for (var j: i32 = 0; j < 2; j++) {
-                var n: vec2f = vec2f(0.8660254,f32(j)-0.5);
-                var id: f32 = 1.0/(dot(n,d.xz)+1e-8);
-                var c0: f32 = -dot(n,o.xz)*id;
-                nearT = max(nearT,c0-extent.z*abs(id));
-                farT = min(farT,c0+extent.z*abs(id));
-            }
-            if (nearT > 0.0 && nearT < min(farT,best.x)) {
-                best = vec3f(nearT,f32(i),farT-nearT);
-            }
-        }
+// The centre is specified as a half-integral column and an integer
+// row. The nearest-site test and the ray walk use the same bisectors.
+fn siteAt(p: vec2f) -> vec2f {
+    var row: f32 = floor(p.y*1.15470054+0.5);
+    var shift: f32 = fract(0.5*row);
+    var site: vec2f = vec2f(floor(p.x-shift+0.5)+shift,row);
+    var q: vec2f = p-vec2f(site.x,site.y*0.8660254);
+    if (0.5*abs(q.x)+0.8660254*abs(q.y)>0.5) {
+        site += vec2f(0.5*polar(q.x),polar(q.y));
     }
-    return best;
+    return site;
+}
+fn centre(site: vec2f) -> vec2f { return vec2f(site.x,site.y*0.8660254); }
+fn basalt(site: vec2f) -> vec4f {
+    var key: vec2i = vec2i(floor(site)+vec2f(28.0,4.0));
+    if (key.x<0 || key.x>=56 || key.y<0 || key.y>=36) { return vec4f(-97.0); }
+    return textureLoad(poseTex,key,0);
+}
+fn sides(p: vec2f) -> vec3f {
+    return vec3f(p.x,0.5*p.x+0.8660254*p.y,-0.5*p.x+0.8660254*p.y);
 }
 
-// Parallel solar rays through an orthographic slice shared by surfaces and mist.
+fn planeNormal(i: i32) -> vec3f {
+    if (i==0) { return vec3f(1.0,0.0,0.0); }
+    if (i==1) { return vec3f(0.5,0.0,0.8660254); }
+    return vec3f(-0.5,0.0,0.8660254);
+}
+fn columns(eye: vec3f, ray: vec3f, start: f32, limit: f32) -> vec4f {
+    var site: vec2f = siteAt(eye.xz+ray.xz*start);
+    var speed: vec3f = sides(ray.xz);
+    var outward: vec3f = 2.0*step(vec3f(0.0),speed)-vec3f(1.0);
+    var inverse: vec3f = outward/max(vec3f(0.0000001),abs(speed));
+    var z: f32 = start;
+    for (var i: i32 = 0; i<87; i++) {
+        if (z>=limit) { break; }
+        if (site.x< -28.0 || site.x>27.51 || site.y< -4.0 || site.y>31.0) { break; }
+        if (ray.z>0.0 && i%4==0) {
+            var bounds: vec2f = textureLoad(boundsTex,vec2i(0,i32(site.y)+4),0).xy;
+            if (ray.x>=0.0 && site.x>bounds.x+0.5) { break; }
+            if (ray.y>=0.0 && eye.y+z*ray.y>bounds.y) { break; }
+        }
+        var rel: vec2f = eye.xz-centre(site);
+        var q: vec3f = sides(rel);
+        var exitAt: vec3f = (outward*0.5-q)*inverse;
+        var end: f32 = min(exitAt.x,min(exitAt.y,exitAt.z));
+        var b: vec4f = basalt(site);
+        if (b.x> -1.71 && eye.y+min(z*ray.y,end*ray.y)<b.x+0.071) {
+            var nearFace: vec3f = (-outward*b.y-q)*inverse;
+            var entry: f32 = max(nearFace.x,max(nearFace.y,nearFace.z));
+            var farFace: vec3f = (outward*b.y-q)*inverse;
+            var leave: f32 = min(limit,min(farFace.x,min(farFace.y,farFace.z)));
+            var h: f32 = eye.y-b.x-dot(rel,b.zw);
+            var v: f32 = ray.y-dot(ray.xz,b.zw);
+            var top: f32 = -h*polar(v)/max(0.0000001,abs(v));
+            if (v>0.0) { leave = min(leave,top); }
+            var n: vec3f = vec3f(0.0,1.0,0.0);
+            if (v<0.0 && top>entry) {
+                entry = top;
+                n = vec3f(-b.z,1.0,-b.w);
+            } else {
+                var face: i32 = 0;
+                if (entry==nearFace.y) { face = 1; }
+                if (entry==nearFace.z) { face = 2; }
+                n = -outward[face]*planeNormal(face);
+            }
+            if (entry<leave && entry>start) {
+                if (h+v*entry> -0.047) {
+                    var cap: vec3f = vec3f(-b.z,1.0,-b.w);
+                    for (var j: i32 = 0; j<3; j++) {
+                        for (var k: i32 = 0; k<2; k++) {
+                            var s: f32 = 2.0*f32(k)-1.0;
+                            var bevel: f32 = 0.009+0.031*fract(37.31*b.y+141.37*b.z+0.713*f32(j)+0.13*s);
+                            var dv: f32 = v+s*speed[j];
+                            var cut: f32 = (b.y-bevel-s*q[j]-h)*polar(dv)/max(0.0000001,abs(dv));
+                            if (dv<0.0 && cut>entry) {
+                                entry = cut;
+                                n = cap+planeNormal(j)*s;
+                            }
+                            if (dv>=0.0) { leave = min(leave,cut); }
+                        }
+                    }
+                }
+                if (entry<leave) { return vec4f(normalize(n),entry); }
+            }
+        }
+        if (end==exitAt.x) { site.x += outward.x; }
+        else if (end==exitAt.y) { site += outward.y*vec2f(0.5,1.0); }
+        else { site += outward.z*vec2f(-0.5,1.0); }
+        z = end;
+    }
+    return vec4f(0.0,0.0,0.0,limit);
+}
+// Shared orthographic view from the low sun.
 fn draw(pixel: vec2f) -> vec4f {
     var axis: vec3f = sun()/sun().z;
-    var start: vec3f = vec3f((pixel-vec2f(256.0,128.0))*0.077,0.0)+axis*142.0;
-    var hit: vec3f = trace(start,-axis,150.0);
-    return vec4f(142.0-hit.x,hit.z,0.0,1.0);
+    var base: vec3f = vec3f((pixel-vec2f(256.0,128.0))*0.061+vec2f(-4.0,2.0),9.0);
+    var eye: vec3f = base+axis*17.41;
+    var start: f32 = max(0.01,(eye.x-27.0)/axis.x);
+    var hit: vec4f = columns(eye,-axis,start,30.0);
+    return vec4f(hit.xyz,eye.z-hit.w);
 }
 
 @fragment

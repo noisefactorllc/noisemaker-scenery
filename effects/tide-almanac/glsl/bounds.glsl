@@ -17,23 +17,20 @@ uniform float wash;
 uniform highp sampler2D poseTex;
 out vec4 fragColor;
 
-// Cull each moving cluster as a unit. Include the full tilt of every member.
+// Forward bound for a ray moving out to sea. Raised cap edges are
+// covered by the tilt allowance.
 vec4 draw(vec2 pixel) {
-    int first = int(pixel.y)*12;
-    vec3 lo = vec3(10000.0);
-    vec3 hi = vec3(-10000.0);
-    for (int j = 0; j < 12; j++) {
-        int i = first+j;
-        vec3 p = texelFetch(poseTex,ivec2(0,i),0).xyz;
-        vec4 u = texelFetch(poseTex,ivec2(1,i),0);
-        vec4 v = texelFetch(poseTex,ivec2(2,i),0);
-        vec4 w = texelFetch(poseTex,ivec2(3,i),0);
-        vec3 r = abs(u.xyz)*u.w+abs(v.xyz)*v.w+abs(w.xyz)*w.w;
-        lo = min(lo,p-r);
-        hi = max(hi,p+r);
+    int row = int(pixel.y);
+    float right = -97.0;
+    float top = -97.0;
+    for (int j = row; j<36; j++) {
+        for (int i = 0; i<56; i++) {
+            float h = texelFetch(poseTex,ivec2(i,j),0).x;
+            if (h> -1.71) { right = max(right,float(i)-26.81); }
+            top = max(top,h+0.071);
+        }
     }
-    if (pixel.x < 1.0) { return vec4(lo-vec3(0.002),float(first)); }
-    return vec4(hi+vec3(0.002),float(first+12));
+    return vec4(right,top,0.0,1.0);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }
