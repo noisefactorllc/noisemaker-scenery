@@ -15,6 +15,7 @@ uniform float focus;
 uniform float wind;
 uniform float runnel;
 uniform highp sampler2D landTex;
+uniform highp sampler2D poseTex;
 out vec4 fragColor;
 
 float hashCell(vec2 p) {
@@ -26,7 +27,7 @@ float hashCell(vec2 p) {
 
 // The creek crosses the fallen shelf before bending toward the clearing.
 float course(float z) {
-    return 0.125*z+0.043*z*z/(1.0+0.034*z)+0.39*sin(z*0.89-0.6)-0.54;
+    return 0.18*z+0.032*z*z/(1.0+0.054*z)+0.37*sin(z*0.91-0.6)-0.38;
 }
 
 float floorAt(vec2 p) {
@@ -49,35 +50,35 @@ vec4 draw(vec2 pixel) {
     float b = hashCell(vec2(g,j+31.0));
     float z = 2.1+floor(g*0.5)*1.09;
     vec3 foot = vec3(course(z)-side*(1.36+0.72*seed),0.42+0.27*seed,z);
-    float scale = 0.38+0.64*seed;
-    if (g == 0.0) { foot = vec3(-1.04,0.49,2.12); scale = 1.17; }
-    if (g == 1.0) { foot = vec3(1.32,0.44,2.14); scale = 1.23; }
-    if (g == 2.0) { foot = vec3(-1.13,0.83,4.88); scale = 1.42; }
-    if (g == 3.0) { foot = vec3(2.07,0.82,3.31); scale = 1.84; }
+    float scale = 0.81+0.51*seed;
+    if (g == 0.0) { foot = vec3(-1.807,0.49,2.09); scale = 0.729; }
+    if (g == 1.0) { foot = vec3(2.16,0.44,2.11); scale = 1.041; }
+    if (g == 2.0) { foot = vec3(-1.271,0.83,4.51); scale = 1.171; }
+    if (g == 3.0) { scale = 1.881; }
     float yaw = -1.03+1.93*b+0.28*sin(j*2.42);
     float sweep = wind*0.093*sin(t*2.0+g*0.86+1.43*a);
-    vec3 chord = vec3(side*cos(yaw)*(0.61+0.44*a),1.07-1.44*j/9.0+sweep,sin(yaw));
+    vec3 chord = vec3(side*cos(yaw)*(0.61+0.44*a),0.611-0.99*j/9.0+sweep,sin(yaw));
     float species = a*0.73;
     if (g >= 16.0) {
         // Sprays on the high boughs and little pendants of lichen.
         float tier = floor((g-16.0)*0.5);
-        float u = 0.23+0.22*seed+0.38*fract(g*0.5)*2.0;
+        float u = 0.27+0.21*seed+0.33*fract(g*0.5)*2.0;
         if (j < 5.0) { u = a; }
-        foot = vec3(-2.46+3.93*u,2.82+0.51*tier+0.37*sin(u*4.3+tier),4.08+tier*1.75+0.47*sin(u*4.0)+0.046*sin(14.0*u));
+        foot = vec3(-2.46+3.93*u,3.219+0.51*tier+0.097*sin(u*13.1)+0.429*sin(u*4.3+tier),4.08+tier*1.75+0.47*sin(u*4.0)+0.046*sin(14.0*u));
         chord = vec3((b-0.47)*1.92,0.68+0.77*(a-0.45)+sweep,0.72*sin(j*2.41));
-        scale = 0.91+seed;
+        scale = 0.83+seed*0.71;
         species = 1.19+0.52*b;
         if (j < 5.0) {
             chord = vec3(sweep+0.04,-1.0,0.06*cos(j*1.96));
-            scale = 0.17+0.52*b;
+            scale = 0.309+0.89*b;
             species = 2.25+0.61*a;
         }
     }
     if (g >= 22.0) {
-        float x = -0.84-0.81*seed;
+        float x = -1.39-0.51*seed;
         foot = vec3(x,0.74+0.18*seed,4.9+1.37*(g-22.0));
-        chord = vec3(0.54+0.97*(a-0.51),b+0.17+sweep,0.56*sin(j*2.41));
-        scale = 1.07+1.47*b;
+        chord = vec3(0.39+0.77*(a-0.51),b+0.17+sweep,0.56*sin(j*2.41));
+        scale = 0.91+1.44*b;
         species = 1.14+0.81*a;
     }
     // Twigs reach past the end of the main bough. Their leaves face
@@ -85,23 +86,34 @@ vec4 draw(vec2 pixel) {
     if (g >= 26.0) {
         float tier = floor((g-26.0)*0.5);
         float u = 0.68+0.31*a;
-        foot = vec3(-2.46+3.93*u,2.82+0.51*tier+0.37*sin(u*4.3+tier),4.08+tier*1.75+0.47*sin(u*4.0)+0.046*sin(14.0*u));
+        foot = vec3(-2.46+3.93*u,3.219+0.51*tier+0.097*sin(u*13.1)+0.429*sin(u*4.3+tier),4.08+tier*1.75+0.47*sin(u*4.0)+0.046*sin(14.0*u));
         chord = vec3(0.63+0.45*cos(j),0.16+1.18*(b-0.46)+sweep,0.68*sin(j*2.4));
-        scale = 0.46+1.05*b;
+        scale = 0.53+1.19*b;
         species = 1.07+0.82*a;
     }
     if (g < 16.0 || (g >= 22.0 && g < 26.0)) {
         foot.y = floorAt(foot.xz)-0.028;
     }
+    // The high rosette sprouts directly from a right-bank root.
+    if (g==3.0) { foot = texelFetch(poseTex,ivec2(0,161),0).xyz; }
+    if (g==14.0 || g==15.0) {
+        int jointId = 150;
+        if (g==15.0) { jointId = 174; }
+        foot = texelFetch(poseTex,ivec2(0,jointId),0).xyz;
+        foot.z -= 0.69*texelFetch(poseTex,ivec2(3,jointId),0).w;
+        chord = vec3(cos(2.39996*j),0.47+0.61*b+sweep,sin(2.39996*j));
+        scale = 0.29+0.182*a;
+        species = 3.11+0.79*b;
+    }
     vec3 along = normalize(chord);
-    vec3 crosswise = normalize(cross(vec3(0.11,0.03,1.0),along));
+    vec3 crosswise = normalize(cross(vec3(0.07,0.22,1.0),along));
     if (species < 2.0 && crosswise.y < 0.0) { crosswise = -crosswise; }
     crosswise = normalize(crosswise+(0.57*sin(3.1*j+seed)+sweep)*cross(along,crosswise));
     vec3 face = normalize(cross(along,crosswise));
     if (pixel.x < 1.0) { return vec4(foot+0.5*along*scale,species); }
     if (pixel.x < 2.0) { return vec4(along,0.5*scale); }
-    if (pixel.x < 3.0) { return vec4(crosswise,0.36*scale); }
-    return vec4(face,0.003);
+    if (pixel.x < 3.0) { return vec4(crosswise,0.39*scale); }
+    return vec4(face,0.139*scale);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

@@ -149,7 +149,7 @@
     },
     "_visibility": {
       "width": 128,
-      "height": 64,
+      "height": 640,
       "format": "rgba32f"
     },
     "_world": {
@@ -176,6 +176,20 @@
       },
       "height": {
         "scale": 0.41
+      },
+      "format": "rgba16f"
+    },
+    "_peak": {
+      "width": 64,
+      "height": 56,
+      "format": "rgba32f"
+    },
+    "_creek": {
+      "width": {
+        "scale": 0.53
+      },
+      "height": {
+        "scale": 0.53
       },
       "format": "rgba16f"
     }
@@ -219,10 +233,21 @@
       }
     },
     {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
       "name": "fronds",
       "program": "fronds",
       "inputs": {
-        "landTex": "_land"
+        "landTex": "_land",
+        "poseTex": "_pose"
       },
       "outputs": {
         "color": "_fronds"
@@ -243,7 +268,9 @@
       "program": "visibility",
       "inputs": {
         "boundsTex": "_bounds",
-        "bowerTex": "_bower"
+        "bowerTex": "_bower",
+        "poseTex": "_pose",
+        "frondsTex": "_fronds"
       },
       "outputs": {
         "color": "_visibility"
@@ -257,10 +284,27 @@
         "boundsTex": "_bounds",
         "solarTex": "_solar",
         "landTex": "_land",
-        "visibilityTex": "_visibility"
+        "visibilityTex": "_visibility",
+        "peakTex": "_peak"
       },
       "outputs": {
         "color": "_world"
+      }
+    },
+    {
+      "name": "creek",
+      "program": "creek",
+      "inputs": {
+        "poseTex": "_pose",
+        "boundsTex": "_bounds",
+        "solarTex": "_solar",
+        "landTex": "_land",
+        "visibilityTex": "_visibility",
+        "peakTex": "_peak",
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_creek"
       }
     },
     {
@@ -271,7 +315,8 @@
         "solarTex": "_solar",
         "frondsTex": "_fronds",
         "bowerTex": "_bower",
-        "visibilityTex": "_visibility"
+        "visibilityTex": "_visibility",
+        "creekTex": "_creek"
       },
       "outputs": {
         "color": "_fern"

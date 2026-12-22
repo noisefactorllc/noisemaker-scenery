@@ -30,13 +30,13 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 }
 
 fn camera() -> vec3f {
-    return vec3f(0.96*(uniforms.travel-0.5),0.575+0.28*(uniforms.altitude-0.5),1.7*(uniforms.approach-0.5));
+    return vec3f(0.791*(uniforms.travel-0.5),0.839+0.37*(uniforms.altitude-0.5),1.37*(uniforms.approach-0.5));
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
-    var yz: vec2f = turn(vec2f(film.y,1.02),-(0.156+0.03*(uniforms.altitude-0.5)));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.13*(uniforms.travel-0.5));
+    var yz: vec2f = turn(vec2f(film.y,0.89),-(0.099+0.033*(uniforms.altitude-0.5)));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.12*(uniforms.travel-0.5)-0.036);
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
@@ -60,7 +60,7 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         if (dist <= 0.25 || dist >= depth) { continue; }
         var p: vec2f = eye.xy+ray.xy*dist;
         var span: f32 = 0.56+0.04*z;
-        var flow: vec2f = (p-(vec2f(1.3*sin(t+z),0.56*cos(t*2.0+z))))/span+vec2f(z*17.0);
+        var flow: vec2f = (p-(vec2f(0.43*sin(t+z)+0.057*sin(t*3.0+z),0.17*cos(t*2.0+z))))/span+vec2f(z*17.0);
         var cell: vec2f = floor(flow);
         var id: f32 = hashCell(cell);
         var shift: vec2f = vec2f(id,hashCell(cell+vec2f(3.0,27.0)));
@@ -93,7 +93,7 @@ fn radianceAt(uv: vec2f, depth: f32) -> vec3f {
     var air: vec3f = sum.rgb/max(0.002,sum.w);
     var ambient: f32 = mix(1.0-exp(-0.055*d*uniforms.veil),air.r,smoothstep(0.04,0.72,sum.a));
     var scatter: f32 = air.g*smoothstep(0.02,0.62,sum.a);
-    return vec3f(0.18,0.41,0.51)*ambient*smoothstep(0.5,9.2,d)+vec3f(1.0,0.81,0.49)*scatter;
+    return vec3f(0.117,0.281,0.391)*ambient*smoothstep(2.37,12.1,d)+vec3f(1.0,0.81,0.49)*scatter;
 }
 
 fn draw(uv: vec2f) -> vec4f {
@@ -103,9 +103,9 @@ fn draw(uv: vec2f) -> vec4f {
     var eye: vec3f = camera();
     var t: f32 = 6.28318530718*fract(uniforms.time);
     var jitter: f32 = hashCell(vec2f(i));
-    var light: vec3f = s.rgb*exp(-0.037*min(s.a,23.0)*uniforms.veil);
+    var light: vec3f = s.rgb*exp(-0.047*min(s.a,23.0)*uniforms.veil);
     light += radianceAt(uv,s.a)+scatter(eye,ray,s.a,t);
-    light *= 1.09;
+    light *= 0.91;
     return vec4f(clamp(expose(light)+vec3f((jitter-0.5)*0.006),vec3f(0.0),vec3f(1.0)),1.0);
 }
 

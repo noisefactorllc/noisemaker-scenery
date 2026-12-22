@@ -40,13 +40,13 @@ vec2 turn(vec2 p, float a) {
 }
 
 vec3 camera() {
-    return vec3(0.96*(travel-0.5),0.575+0.28*(altitude-0.5),1.7*(approach-0.5));
+    return vec3(0.791*(travel-0.5),0.839+0.37*(altitude-0.5),1.37*(approach-0.5));
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    vec2 yz = turn(vec2(film.y,1.02),-(0.156+0.03*(altitude-0.5)));
-    vec2 xz = turn(vec2(film.x,yz.y),0.13*(travel-0.5));
+    vec2 yz = turn(vec2(film.y,0.89),-(0.099+0.033*(altitude-0.5)));
+    vec2 xz = turn(vec2(film.x,yz.y),0.12*(travel-0.5)-0.036);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -81,11 +81,11 @@ vec4 draw(vec2 uv) {
     for (int j = 0; j < 19; j++) {
         float d = (float(j)+seed)*path/19.0;
         vec3 p = eye+ray*d;
-        float bank = 0.37+0.68*exp(-abs(1.07-p.y)*1.07);
+        float bank = (0.36+0.57*exp(-abs(1.07-p.y)*1.07))*smoothstep(1.41,5.71,d);
         float transmission = shaft(p);
         // Louvered gaps in the high crown cast ribbons along the solar axis.
         vec2 aperture = p.xy-p.z*sun().xy/sun().z;
-        float lateral = aperture.y-0.72*aperture.x;
+        float lateral = aperture.y-0.793*aperture.x;
         float sway = wind*0.052*sin(t*2.0+aperture.x*0.71);
         float windowLight = 1.31*exp(-sq((lateral-0.73+sway)*5.2));
         windowLight += 0.96*exp(-sq((lateral-1.16+sway)*5.7));
@@ -93,12 +93,12 @@ vec4 draw(vec2 uv) {
         windowLight += 0.39*exp(-sq((lateral-2.35+sway)*11.4));
         float wisps = noise2(vec2(0.51*p.z+0.32*sin(t),0.68*p.y+0.33*cos(t)));
         haze += bank;
-        sunlit += bank*transmission*(wisps+0.39)*(0.19+1.67*windowLight);
+        sunlit += bank*transmission*(wisps+0.39)*(0.089+1.47*windowLight);
     }
     float strength = (0.25+veil)*path/19.0;
     float air = 1.0-exp(-0.093*haze*strength);
     float halo = exp(-4.13*length(ray-sun()));
-    float scatter = sunlit*strength*(0.077+0.62*halo);
+    float scatter = sunlit*strength*(0.039+0.379*halo);
     return vec4(air,scatter,halo,path);
 }
 

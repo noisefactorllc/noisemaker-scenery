@@ -32,13 +32,13 @@ vec2 turn(vec2 p, float a) {
 }
 
 vec3 camera() {
-    return vec3(0.96*(travel-0.5),0.575+0.28*(altitude-0.5),1.7*(approach-0.5));
+    return vec3(0.791*(travel-0.5),0.839+0.37*(altitude-0.5),1.37*(approach-0.5));
 }
 
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    vec2 yz = turn(vec2(film.y,1.02),-(0.156+0.03*(altitude-0.5)));
-    vec2 xz = turn(vec2(film.x,yz.y),0.13*(travel-0.5));
+    vec2 yz = turn(vec2(film.y,0.89),-(0.099+0.033*(altitude-0.5)));
+    vec2 xz = turn(vec2(film.x,yz.y),0.12*(travel-0.5)-0.036);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -62,7 +62,7 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         if (dist <= 0.25 || dist >= depth) { continue; }
         vec2 p = eye.xy+ray.xy*dist;
         float span = 0.56+0.04*z;
-        vec2 flow = (p-(vec2(1.3*sin(t+z),0.56*cos(t*2.0+z))))/span+vec2(z*17.0);
+        vec2 flow = (p-(vec2(0.43*sin(t+z)+0.057*sin(t*3.0+z),0.17*cos(t*2.0+z))))/span+vec2(z*17.0);
         vec2 cell = floor(flow);
         float id = hashCell(cell);
         vec2 shift = vec2(id,hashCell(cell+vec2(3.0,27.0)));
@@ -95,7 +95,7 @@ vec3 radianceAt(vec2 uv, float depth) {
     vec3 air = sum.rgb/max(0.002,sum.w);
     float ambient = mix(1.0-exp(-0.055*d*veil),air.r,smoothstep(0.04,0.72,sum.a));
     float scatter = air.g*smoothstep(0.02,0.62,sum.a);
-    return vec3(0.18,0.41,0.51)*ambient*smoothstep(0.5,9.2,d)+vec3(1.0,0.81,0.49)*scatter;
+    return vec3(0.117,0.281,0.391)*ambient*smoothstep(2.37,12.1,d)+vec3(1.0,0.81,0.49)*scatter;
 }
 
 vec4 draw(vec2 uv) {
@@ -105,9 +105,9 @@ vec4 draw(vec2 uv) {
     vec3 eye = camera();
     float t = 6.28318530718*fract(time);
     float jitter = hashCell(vec2(i));
-    vec3 light = s.rgb*exp(-0.037*min(s.a,23.0)*veil);
+    vec3 light = s.rgb*exp(-0.047*min(s.a,23.0)*veil);
     light += radianceAt(uv,s.a)+scatter(eye,ray,s.a,t);
-    light *= 1.09;
+    light *= 0.91;
     return vec4(clamp(expose(light)+vec3((jitter-0.5)*0.006),vec3(0.0),vec3(1.0)),1.0);
 }
 

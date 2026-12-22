@@ -48,9 +48,34 @@ fn sq(a: f32) -> f32 { return a*a; }
 
 fn sun() -> vec3f { return normalize(vec3f(0.613,0.554,1.0)); }
 
+// Clip the fitted river stones by bedding and oblique joint planes.
+// The same cuts apply below the surface and in the canopy shadow pass.
+fn joint(side: i32, seed: f32) -> vec4f {
+    if (side==0) { return vec4f(0.28,1.0,0.17,0.74+0.18*seed); }
+    if (side==1) { return vec4f(0.75,0.17,0.68,0.76+0.19*seed); }
+    if (side==2) { return vec4f(-0.69,0.61,-0.51,0.92-0.13*seed); }
+    return vec4f(0.38,0.53,-0.84,0.97-0.27*seed);
+}
+fn brokenStone(p: vec3f, d: vec3f, entry: f32, exitT: f32, seed: f32) -> vec2f {
+    var slab: vec2f = vec2f(entry,exitT);
+    for (var j: i32 = 0; j<4; j++) {
+        var cut: vec4f = joint(j,seed);
+        var delta: f32 = cut.w-dot(cut.xyz,p);
+        var slope: f32 = dot(cut.xyz,d);
+        if (abs(slope)<0.0000001) {
+            if (delta<0.0) { return vec2f(1.0,-1.0); }
+        } else if (slope<0.0) {
+            slab.x = max(slab.x,delta/slope);
+        } else {
+            slab.y = min(slab.y,delta/slope);
+        }
+    }
+    return slab;
+}
+
 fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
     var best: vec3f = vec3f(limit,-1.0,0.0);
-    var inv: vec3f = vec3f(1.0)/(ray+vec3f(1e-8));
+    var inv: vec3f = (2.0*step(vec3f(0.0),ray)-vec3f(1.0))/max(abs(ray),vec3f(0.0000001));
     for (var g: i32 = 0; g < 35; g++) {
         var lo: vec4f = textureLoad(boundsTex,vec2i(0,g),0);
         var hi: vec4f = textureLoad(boundsTex,vec2i(1,g),0);
@@ -78,6 +103,11 @@ fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec3f {
             var halfT: f32 = sqrt(r2*scale);
             var nearT: f32 = mid-halfT;
             var farT: f32 = mid+halfT;
+            if (g>=18 && g<32 && nearT<best.x) {
+                var slab: vec2f = brokenStone(foot,b,-halfT,halfT,fract(textureLoad(poseTex,vec2i(0,i),0).w));
+                nearT = mid+slab.x;
+                farT = mid+slab.y;
+            }
             if (nearT > 0.0 && nearT < min(farT,best.x)) {
                 best = vec3f(nearT,f32(i),farT-nearT);
             }
