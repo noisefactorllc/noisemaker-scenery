@@ -130,7 +130,7 @@ fn drum(hit: vec4f, chord: vec3f, rise: vec2f, band: vec2f, radius: f32, aa: f32
     if (front>=hit.x) { return hit; }
     var y: f32 = rise.x+rise.y*front;
     var h: f32 = abs(y);
-    var dy: f32 = sign(y)*rise.y;
+    var dy: f32 = (2.0*step(0.0,y)-1.0)*rise.y;
     var cap: f32 = 0.0;
     if (h<band.x || h>band.y) {
         // The ray can still strike the annular ledge from above or below.
@@ -138,9 +138,10 @@ fn drum(hit: vec4f, chord: vec3f, rise: vec2f, band: vec2f, radius: f32, aa: f32
         var shift: f32 = (clamp(h,band.x,band.y)-h)/dy;
         if (shift<0.0 || shift>2.0*halfSpan || front+shift>=hit.x) { return hit; }
         front += shift;
-        cap = -sign(dy);
+        cap = -(2.0*step(0.0,dy)-1.0);
     }
-    return vec4f(front,radius,cap,ink(chord.y-radius,aa));
+    var mask: f32 = ink(chord.y-radius,aa);
+    return vec4f(front,radius,cap,max(mask,hit.w));
 }
 
 // A transverse arch is a pointed annulus extruded along the aisle.
@@ -157,7 +158,7 @@ fn vault(hit: vec4f, eye: vec3f, ray: vec3f, bayZ: f32, aa: f32) -> vec4f {
     if (abs(d)<0.042 && v.y>=0.0) {
         return vec4f(nearZ,-0.494,0.0,1.0);
     }
-    var outer: f32 = sign(d);
+    var outer: f32 = (2.0*step(0.0,d)-1.0);
     var radius: f32 = 0.494+0.042*outer;
     var k: f32 = dot(ray.xy,ray.xy);
     if (k<1e-7) { return hit; }
@@ -186,19 +187,36 @@ fn bayHit(eye: vec3f, ray: vec3f, bayZ: f32, aa: f32) -> vec4f {
     var inv: f32 = inverseSqrt(1.0+ray.x*ray.x);
     var across: f32 = abs(x)*inv;
     if (across<0.067+aa) {
-        var mid: f32 = bayZ-x*sign(atBay.x)*ray.x*inv*inv;
+        var mid: f32 = bayZ-x*(2.0*step(0.0,atBay.x)-1.0)*ray.x*inv*inv;
         var chord: vec3f = vec3f(mid,across,inv);
         var rise: vec2f = vec2f(eye.y+0.209-eye.z*ray.y,ray.y);
-        hit = drum(hit,chord,rise,vec2f(0.0,0.017),0.067,aa);
-        hit = drum(hit,chord,rise,vec2f(0.017,0.031),0.057,aa);
-        hit = drum(hit,chord,rise,vec2f(0.031,0.044),0.049,aa);
-        hit = drum(hit,chord,rise,vec2f(0.044,0.376),0.042,aa);
-        hit = drum(hit,chord,rise,vec2f(0.376,0.389),0.048,aa);
-        hit = drum(hit,chord,rise,vec2f(0.389,0.423),0.058,aa);
-        hit = drum(hit,chord,rise,vec2f(0.423,0.438),0.066,aa);
+        hit = drum(hit,chord,rise,vec2f(0.0,0.017),0.058,aa);
+        hit = drum(hit,chord,rise,vec2f(0.017,0.031),0.052,aa);
+        hit = drum(hit,chord,rise,vec2f(0.031,0.044),0.043,aa);
+        hit = drum(hit,chord,rise,vec2f(0.044,0.376),0.030,aa);
+        // Engaged shafts are independent cylinders, including in the floor.
+        if (across<0.039+aa) {
+            for (var j: i32 = 0; j<8; j++) {
+                var azimuth: f32 = f32(j)*0.785398163;
+                var joint: vec2f = unit(azimuth)*0.028;
+                var depth: f32 = bayZ+joint.y;
+                var side: f32 = 2.0*step(0.0,atBay.x)-1.0;
+                var q: f32 = x-joint.x+side*joint.y*ray.x;
+                var center: f32 = depth-q*side*ray.x*inv*inv;
+                var cut: vec3f = vec3f(center,abs(q)*inv,inv);
+                var member: vec4f = drum(hit,cut,rise,vec2f(0.044,0.376),0.0096,aa);
+                if (member.x<hit.x) { hit = vec4f(member.xy,azimuth,max(hit.w,member.w)); }
+                else if (abs(rise.x+rise.y*center)>=0.044 && abs(rise.x+rise.y*center)<=0.376) {
+                    hit.w = max(hit.w,ink(cut.y-0.0096,aa));
+                }
+            }
+        }
+        hit = drum(hit,chord,rise,vec2f(0.376,0.389),0.044,aa);
+        hit = drum(hit,chord,rise,vec2f(0.389,0.423),0.051,aa);
+        hit = drum(hit,chord,rise,vec2f(0.423,0.438),0.058,aa);
     }
-    if (abs(atBay.y+0.209)>0.394 && x<0.13) {
-        var halfSpace: f32 = sign(atBay.y+0.209);
+    if (abs(atBay.y+0.209)+0.039*abs(ray.y)>=0.435 && x<0.13) {
+        var halfSpace: f32 = (2.0*step(0.0,atBay.y+0.209)-1.0);
         var origin: vec3f = vec3f(eye.x,halfSpace*(eye.y+0.209)-0.209,eye.z);
         hit = vault(hit,origin,vec3f(ray.x,halfSpace*ray.y,1.0),bayZ,aa);
     }
@@ -216,25 +234,44 @@ fn suspensionPoint(t: f32, side: f32) -> vec2f {
 
 // Cut the flutes, stone courses and gilt bands in local surface
 // coordinates. Their silhouettes and highlights move at different rates.
+
+fn sat(x: f32) -> f32 { return clamp(x,0.0,1.0); }
+
+fn marbleVeinField(uv: vec2f, seed: f32) -> f32 {
+    var warp: f32 = fbm(uv * vec2f(1.8, 1.3) + vec2f(seed * 7.3, -seed * 4.1));
+    var primary: f32 = abs(sin((uv.x * 4.6 + uv.y * 2.1 + warp * 4.2) * 3.14159));
+    var veinA: f32 = exp(-sq(primary * 6.5));
+    var secondary: f32 = abs(sin((uv.x * 9.2 - uv.y * 5.4 + warp * 6.5) * 3.14159));
+    var veinB: f32 = exp(-sq(secondary * 9.5)) * 0.45;
+    return sat(veinA + veinB);
+}
+
 fn masonry(hit: vec4f, at: vec3f, ray: vec3f, bayZ: f32, t: f32, aa: f32) -> vec3f {
-    var side: f32 = sign(at.x);
+    var side: f32 = (2.0*step(0.0,at.x)-1.0);
     var h: f32 = abs(at.y+0.209);
     var radial: vec2f = vec2f(abs(at.x)-0.384,at.z-bayZ);
     var phi: f32 = atan2(radial.x,-radial.y+1e-7);
+    var azimuth: f32 = phi;
+    if (hit.y>0.0 && hit.y<0.013) {
+        var offset: vec2f = 0.028*unit(hit.z);
+        var u: vec2f = radial-offset;
+        phi = atan2(u.x,-u.y+1e-7);
+    }
     var normal: vec3f = vec3f(0.0);
     var flute: f32 = 0.0;
     var joint: f32 = 0.0;
     var trim: f32 = 0.0;
     var occ: f32 = 1.0;
-    var uv: vec2f = vec2f(0.042*phi,h);
+    var uv: vec2f = vec2f(0.039*azimuth,h);
     if (hit.y>0.0) {
         var top: f32 = hit.z;
-        var f: f32 = phi*24.0;
+        if (hit.y<0.013) { top = 0.0; }
+        var f: f32 = 16.0*azimuth;
         var facing: f32 = abs(cos(phi)-side*ray.x*sin(phi))*inverseSqrt(1.0+sq(ray.x));
         var resolved: f32 = smoothstep(1.5*aa,6.0*aa,0.011*facing);
         flute = (0.5+0.5*cos(f))*resolved;
-        var bend: f32 = 0.34*sin(f)*resolved;
-        joint = abs(fract(0.5+(h-0.044)*24.0964)-0.5)/24.0964;
+        var bend: f32 = 0.096*sin(f)*resolved;
+        joint = abs(fract(0.5+(h-0.044)*12.0482)-0.5)/12.0482;
         if (h<0.044 || h>0.376) {
             var band: f32 = min(abs(h-0.017),abs(h-0.031));
             band = min(band,min(abs(h-0.388),abs(h-0.423)));
@@ -247,6 +284,13 @@ fn masonry(hit: vec4f, at: vec3f, ray: vec3f, bayZ: f32, t: f32, aa: f32) -> vec
             flute *= 0.32;
             joint = band;
             bend = 0.18*sin(32.0*phi)*glow(h-0.406,0.016);
+            var leafH: f32 = sat((h-0.388)/0.036);
+            var lobe: f32 = abs(fract(2.54648*azimuth+smoothstep(0.328,0.73,leafH)*0.5)-0.5);
+            var incision: f32 = abs(lobe-0.21-0.146*sin(20.1*leafH+lobe*5.0));
+            var rib: f32 = glow(lobe,0.064)+0.64*glow(incision,0.056);
+            var relief: f32 = smoothstep(0.0,0.08,leafH)*(1.0-smoothstep(0.78,0.99,leafH));
+            occ *= 1.0-0.34*relief*glow(incision-0.097,0.077);
+            trim += rib*relief*0.51;
             var tip: f32 = length(vec2f(0.019*arc,0.43*(h-0.406)))-0.006;
             trim += 0.43*glow(tip,0.00074)+0.23*glow(bead-0.007,0.00071);
             occ *= 1.0-0.42*glow(leaf+0.0018,0.0011);
@@ -280,21 +324,31 @@ fn masonry(hit: vec4f, at: vec3f, ray: vec3f, bayZ: f32, t: f32, aa: f32) -> vec
         trim = 0.64*glow(abs(offset)-0.033,0.0013)+0.15*glow(offset,0.001);
         uv = vec2f(0.49*theta,offset);
     }
-    var eyeDir: vec3f = normalize(vec3f(-ray.x,-ray.y*sign(at.y+0.209),-1.0));
+    var eyeDir: vec3f = normalize(vec3f(-ray.x,-ray.y*(2.0*step(0.0,at.y+0.209)-1.0),-1.0));
     var towardRose: vec3f = normalize(vec3f(-at.x,0.312-h,1.0-at.z));
     var edge: f32 = sq(1.0-clamp(dot(eyeDir,normal),0.0,1.0));
     var moon: f32 = max(0.0,dot(towardRose,normal));
     var flame: f32 = max(0.0,dot(normal,normalize(vec3f(-0.154*side,0.094-h,-0.097))));
     var gilding: f32 = pow(max(0.0,dot(normal,normalize(eyeDir+towardRose))),18.0);
-    var vein: f32 = noise2(uv*vec2f(135.0,68.0)+vec2f(73.0*bayZ));
-    var marble: f32 = 0.68+0.21*vein+0.19*noise2(uv*449.0+vec2f(vein));
-    var wash: f32 = 0.5+0.5*cos(23.0*h-7.0*bayZ+side*2.0*t+sin(36.0*uv.x));
-    var sky: vec3f = mix(vec3f(0.109,0.037,0.054),vec3f(0.033,0.102,0.223),0.38+0.62*wash);
-    var flameColor: vec3f = vec3f(0.176,0.067,0.018)*glow(h-0.083,0.119);
-    var c: vec3f = vec3f(0.008,0.012,0.024)*(1.18-0.51*flute);
-    c += sky*(0.13+0.87*uniforms.light)*(0.86*moon+0.16*edge+0.21*gilding);
-    c += flameColor*sq(flame)*(0.35+0.36*wash);
-    c *= marble*(1.0-0.28*flute)*(0.52+0.48*smoothstep(0.0,0.0015,joint));
+    var pier: f32 = step(0.0,hit.y);
+    var seed: f32 = bayZ*17.71+side;
+    var chart: vec2f = vec2f(0.9*radial.x+0.53*radial.y,h+0.68*radial.y);
+    if (pier<0.5) { chart = uv; }
+    var grit: f32 = noise2(chart*692.0+vec2f(seed));
+    var swirl: f32 = fbm(chart*vec2f(29.0,17.0)+vec2f(seed,-seed));
+    var vein: f32 = marbleVeinField(chart*vec2f(9.1,5.37)+vec2f(0.034*swirl),seed);
+    var fine: f32 = 0.248*glow(swirl-0.62,0.017);
+    var silica: f32 = sat((0.73*vein+fine)*smoothstep(0.25,0.62,swirl)*sq(0.43+0.81*grit));
+    var marble: vec3f = mix(vec3f(0.014,0.021,0.031),vec3f(0.121,0.139,0.155),silica);
+    var limestone: vec3f = vec3f(0.158,0.136,0.115)*(0.43+0.59*swirl+0.51*grit);
+    var base: vec3f = mix(limestone,marble,pier)*(0.46+0.61*swirl+0.49*grit);
+    var skylight: vec3f = mix(vec3f(0.76,0.67,0.51),vec3f(0.55,0.62,0.76),0.34+uniforms.palette*0.31);
+    var back: vec3f = vec3f(0.96,0.703,0.38)*(0.72*moon+0.17*edge);
+    var candle: vec3f = vec3f(0.62,0.35,0.13)*sq(flame)*glow(h-0.081,0.113);
+    var c: vec3f = base*(vec3f(0.22,0.21,0.218)+(0.27+uniforms.light)*(back+0.24*skylight)+candle);
+    c *= (1.0-0.28*flute)*(0.58+0.42*smoothstep(0.0,0.0014,joint));
+    var shine: f32 = pow(max(0.0,dot(normal,normalize(eyeDir+vec3f(-0.66*side,0.52,0.14)))),33.0);
+    c += skylight*pier*(0.011*edge+0.043*shine)*(0.29+0.71*uniforms.light);
     // A hanging lamp throws a warm, moving reflection across the fluting.
     var bob: vec2f = suspensionPoint(t,side);
     var delta: vec3f = vec3f(bob.x-at.x,bob.y+0.209-h,0.573-at.z);
@@ -302,10 +356,10 @@ fn masonry(hit: vec4f, at: vec3f, ray: vec3f, bayZ: f32, t: f32, aa: f32) -> vec
     var lit: f32 = max(0.0,dot(normal,lamp));
     var spec: f32 = max(0.0,dot(reflect(-lamp,normal),eyeDir));
     var heat: f32 = (0.7+0.24*sin(6.0*t-1.3*side)+0.09*sin(17.0*t+side))/(1.0+66.0*dot(delta,delta));
-    c += vec3f(0.249,0.083,0.021)*heat*lit*(0.43*marble+1.13*pow(spec,14.0));
-    c += vec3f(0.42,0.199,0.043)*trim*(0.31+0.33*flame+0.78*moon+1.82*gilding);
-    c += vec3f(0.31,0.413,0.591)*gilding*(0.1+0.19*uniforms.light);
-    return c*occ+vec3f(0.009,0.014,0.029)*uniforms.incense*bayZ;
+    c += vec3f(0.153,0.064,0.014)*heat*lit*(0.089+0.86*pow(spec,23.0));
+    c += vec3f(0.298,0.171,0.058)*trim*(0.52+0.76*grit)*(0.31+0.33*flame+0.78*moon+1.82*gilding);
+    c += vec3f(0.61,0.573,0.421)*gilding*(0.042+0.075*uniforms.light);
+    return c*occ+vec3f(0.013,0.012,0.011)*uniforms.incense*bayZ;
 }
 
 fn spin(p: vec2f, a: f32) -> vec2f {
@@ -362,6 +416,129 @@ fn thurible(base: vec3f, p: vec2f, t: f32, a: f32, side: f32) -> vec3f {
     return c+vec3f(0.59,0.19,0.017)*halo*heat;
 }
 
+// Longitudinal arcade. The two inner reveal planes are thick enough
+// to see the backs of the arches as the camera crosses the nave.
+fn arcFrame(p: vec3f) -> vec2f {
+    var z: f32 = 0.181*(fract((p.z-0.211)/0.181)-0.5);
+    return vec2f(z,abs(p.y+0.209)-0.435);
+}
+
+fn wallShape(p: vec3f) -> f32 {
+    var q: vec2f = arcFrame(p);
+    var outer: f32 = abs(abs(p.x)-0.384);
+    var end: f32 = max(0.211-p.z,p.z-0.94);
+    var hollow: f32 = 0.112-length(vec2f(abs(q.x)+0.045,q.y));
+    var opening: f32 = max(-q.y,hollow);
+    var wall: f32 = max(outer-0.028,opening);
+    var lintel: f32 = max(outer-0.036,abs(q.y-0.129)-0.005);
+    var frame: f32 = max(outer-0.033,max(abs(hollow+0.006)-0.005,-q.y));
+    var u: f32 = abs(fract(p.z*22.099447+0.337)-0.5)*0.04525;
+    var bay: f32 = 0.025-length(vec2f(u+0.009,max(0.0,q.y-0.16)));
+    var triforium: f32 = min(q.y-0.136,bay);
+    var cut: f32 = max(wall,triforium);
+    return max(end,min(cut,min(frame,lintel)));
+}
+
+fn arcadeDepth(eye: vec3f, ray: vec3f, stopZ: f32) -> f32 {
+    var nearest: f32 = max(0.211,eye.z+(0.348-(2.0*step(0.0,ray.x)-1.0)*eye.x)/max(abs(ray.x),0.00001));
+    var farthest: f32 = min(0.94,stopZ);
+    if (nearest>=farthest) { return stopZ; }
+    var edge: vec3f = eye+ray*(farthest-eye.z);
+    if (abs(edge.y+0.209)<0.434) { return stopZ; }
+    var factor: f32 = 0.98*inverseSqrt(dot(ray,ray));
+    for (var i: i32 = 0; i<40; i++) {
+        if (nearest>=farthest) { break; }
+        var p: vec3f = eye+ray*(nearest-eye.z);
+        var d: f32 = wallShape(p);
+        if (d<0.00017) { return nearest; }
+        nearest += factor*d;
+    }
+    return stopZ;
+}
+
+fn arcadeColor(p: vec3f, ray: vec3f, a: f32) -> vec3f {
+    var q: vec2f = arcFrame(p);
+    var e: vec3f = vec3f(0.00034,0.0,0.0);
+    var n: vec3f = normalize(vec3f(wallShape(p+e.xyy)-wallShape(p-e.xyy),wallShape(p+e.yxy)-wallShape(p-e.yxy),wallShape(p+e.yyx)-wallShape(p-e.yyx))+vec3f(0.0000001));
+    var groove: f32 = length(vec2f(abs(q.x)+0.045,q.y))-0.112;
+    var joint: f32 = abs(fract(atan2(q.y,abs(q.x)+0.045)*13.0)-0.5);
+    var lip: f32 = glow(groove-0.009,0.0012)+0.43*glow(groove-0.015,0.001);
+    var strip: f32 = abs(fract(q.y*34.0)-0.5);
+    var block: f32 = mix(joint,strip,smoothstep(0.017,0.04,groove));
+    // A soffit spans the thickness of the arcade. Include this third
+    // coordinate on the returns or each grain becomes a stripe.
+    var reveal: f32 = smoothstep(0.19,0.87,1.0-abs(n.x));
+    var across: f32 = abs(p.x)-0.384;
+    var bed: vec2f = vec2f(q.x+0.41*across,p.y+0.31*across);
+    var stone: f32 = fbm(bed*vec2f(45.0,68.0)+vec2f(11.0*p.z));
+    var grain: f32 = noise2((vec2f(p.z,p.y)+vec2f(0.81,0.57)*across)*717.0);
+    var shade: f32 = smoothstep(0.0,0.037,across+0.031);
+    block = mix(block,abs(fract(30.0*across+0.359)-0.5),reveal*0.81);
+    var limestone: vec3f = vec3f(0.135,0.108,0.079)*(0.35+0.72*stone+0.56*grain);
+    limestone *= (0.63+0.37*smoothstep(0.01,0.09,block))*(1.0-0.711*reveal*shade);
+    var edge: f32 = 1.0-sat(dot(n,-normalize(ray)));
+    var window: f32 = 1.0-smoothstep(0.0,0.19,abs(q.y-0.15));
+    var facing: f32 = sat(dot(n,normalize(vec3f(-p.x,-0.25,1.0-p.z))));
+    return limestone*(0.14+0.24*edge+0.46*facing+0.4*lip)*(0.53+0.88*uniforms.light)+vec3f(0.065,0.048,0.027)*window*glow(q.y-0.125,a+0.0012);
+}
+
+// Sunward window coordinates stay constant along a beam. Integrate
+// through the air in front of the actual hit, including the paving.
+fn beam(at: vec3f, t: f32) -> f32 {
+    var dx: f32 = 0.547-at.x;
+    var q: vec2f = at.zy+vec2f(0.24+0.059*sin(t),0.60+0.053*cos(t))*dx;
+    var bay: f32 = (q.x-0.095)/0.181;
+    var u: f32 = fract(bay)-0.5;
+    var mullion: f32 = smoothstep(0.018,0.097,abs(u));
+    var opening: f32 = 1.0-smoothstep(0.298,0.454,abs(u)+sq(max(0.0,q.y-0.29)*5.9));
+    var mask: f32 = smoothstep(0.119,0.268,q.y)*(1.0-smoothstep(0.353,0.517,q.y));
+    mask *= smoothstep(0.166,0.45,q.x)*(1.0-smoothstep(0.83,1.09,q.x));
+    // Project both diagonals of the leaded glass through the haze.
+    var panes: f32 = abs(sin(14.3*u+63.1*q.y)*sin(14.3*u-63.1*q.y));
+    var trace: f32 = 0.193+0.439*smoothstep(0.09,0.29,panes);
+    trace *= 0.74+0.29*cos(43.0*q.y+sin(11.17*u));
+    return mask*opening*mullion*trace;
+}
+
+fn lightInAir(eye: vec3f, ray: vec3f, endZ: f32, t: f32, footprint: f32) -> vec3f {
+    var farZ: f32 = min(1.0,endZ);
+    var span: f32 = max(0.0,farZ-eye.z);
+    var width: f32 = span/12.0;
+    var haze: f32 = 0.0;
+    for (var k: i32 = 0; k<12; k++) {
+        var z: f32 = width*(f32(k)+0.5);
+        var p: vec3f = eye+ray*z;
+        var intensity: f32 = beam(p,t);
+        haze += intensity*width;
+    }
+    var shafts: vec3f = vec3f(0.671,0.479,0.231)*haze*uniforms.incense*(0.23+0.95*uniforms.light);
+    // Sparse suspended flecks share the world-space window mask. Each
+    // layer uses its own velocity and parallax, with a finite depth stop.
+    for (var j: i32 = 0; j<7; j++) {
+        var k: f32 = f32(j);
+        var z: f32 = 0.173+0.119*k+0.022*sin(2.0*t+k*3.14);
+        if (z>=farZ || z<=eye.z+0.035) { continue; }
+        var p: vec3f = eye+ray*(z-eye.z);
+        var seed: f32 = rnd(k+39.0);
+        var field: f32 = 17.0+9.0*seed;
+        var u: vec2f = p.xy*field+0.39*unit(t+5.0*seed)+0.18*unit(2.0*t+k);
+        var id: vec2f = floor(u);
+        var r: f32 = hashCell(id+vec2f(76.0,163.0)*k);
+        if (r<0.65) { continue; }
+        var theta: f32 = 73.0*r+2.0*t;
+        var centre: vec2f = vec2f(0.5)+0.283*unit(91.0*r)+0.086*unit(theta);
+        var dist: f32 = length(fract(u)-centre);
+        var aa: f32 = field*footprint*(z-eye.z);
+        var size: f32 = 0.009+0.012*sq(seed)+0.47*aa;
+        var point: f32 = glow(dist,size)*ink(dist-0.081,0.035);
+        var alpha: f32 = smoothstep(0.0,0.032,farZ-z)*smoothstep(0.035,0.103,z-eye.z);
+        var sun: f32 = beam(p,t);
+        var flash: f32 = 0.28+sq(0.5+0.5*sin(t*3.0+80.0*r));
+        shafts += vec3f(0.87,0.56,0.253)*point*uniforms.dust*alpha*flash*(0.021+2.13*sun)*(0.57+uniforms.light);
+    }
+    return shafts;
+}
+
 fn draw(pixel: vec2f) -> vec4f {
     var p: vec2f = nave(pixel);
     var t: f32 = 6.2831853*fract(uniforms.time);
@@ -370,7 +547,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var eye: vec3f = eyePoint();
     var ray: vec3f = vec3f((p-eye.xy)/(1.0-eye.z),1.0);
     var wallZ: f32 = 1.0;
-    if (abs(p.x)>0.547) { wallZ = eye.z+(sign(p.x)*0.547-eye.x)/ray.x; }
+    if (abs(p.x)>0.547) { wallZ = eye.z+((2.0*step(0.0,p.x)-1.0)*0.547-eye.x)/ray.x; }
     var z: f32 = eye.z+(eye.y+0.209)/max(0.0001,-ray.y);
     var floorPoint: vec2f = vec2f(eye.x+ray.x*(z-eye.z),z);
     var bayZ: f32 = 0.0;
@@ -391,9 +568,15 @@ fn draw(pixel: vec2f) -> vec4f {
         }
     }
     var solidZ: f32 = min(hit.x,wallZ);
+    var gallery: f32 = arcadeDepth(eye,ray,solidZ);
+    var screenHit: bool = gallery<solidZ;
+    if (screenHit) { solidZ = gallery; }
     var at: vec3f = eye+ray*(solidZ-eye.z);
     var stone: vec3f = vec3f(0.0);
-    if (hit.w>0.0) { stone = masonry(hit,at,ray,bayZ,t,filterWidth); }
+    if (screenHit) {
+        stone = arcadeColor(at,ray,a*(solidZ-eye.z));
+        hit.w = 1.0;
+    } else if (hit.w>0.0) { stone = masonry(hit,at,ray,bayZ,t,filterWidth); }
     if (z<solidZ) {
         var y: f32 = -at.y-0.209;
         var slab: vec2f = floorPoint*vec2f(7.0,11.0);
@@ -401,16 +584,22 @@ fn draw(pixel: vec2f) -> vec4f {
         var joint: f32 = 0.5-max(abs(uv.x),abs(uv.y));
         var n: f32 = fbm(slab*vec2f(2.0,3.2));
         var marble: f32 = sq(sq(sin(n*13.0+slab.y)));
+        var vein: f32 = marbleVeinField(floorPoint*vec2f(5.2,4.9),0.343);
+        var grain: f32 = noise2(slab*38.0);
         var check: f32 = hashCell(floor(slab));
         var blur: f32 = (0.73+0.55*marble)*(1.19-uniforms.polish)*(0.39+0.87*smoothstep(0.0,0.25,y));
         var virtualPoint: vec3f = vec3f(at.x,-0.209+y,at.z);
         var q: vec2f = project(virtualPoint,eye);
-        var smear: vec2f = vec2f(3.7*(n-0.5),23.0*(marble-0.29))*blur;
+        var smear: vec2f = vec2f(3.7*(n-0.5),13.0*(marble-0.29))*blur;
         var mirror: vec3f = 0.56*sampleScene(q+smear);
         mirror += 0.22*sampleScene(q+smear+vec2f(0.0,14.0*blur));
         mirror += 0.22*sampleScene(q+smear-vec2f(0.0,14.0*blur));
         mirror = mix(mirror,stone,hit.w);
-        c = vec3f(0.019,0.024,0.036)*(0.23+check)*(0.38+0.71*n+0.19*marble)+mirror*(0.139+0.33*uniforms.polish);
+        var grazing: f32 = pow(1.0-sat(-normalize(ray).y),4.0);
+        var strength: f32 = (0.032+0.27*uniforms.polish)*(0.43+0.84*grazing);
+        var slabColor: vec3f = mix(vec3f(0.014,0.017,0.021),vec3f(0.081,0.086,0.089),vein*0.57);
+        c = slabColor*(0.52+check*0.69)*(0.28+0.73*n+0.31*grain)+mirror*strength*(0.63+0.47*n);
+        c += vec3f(0.097,0.061,0.043)*beam(vec3f(floorPoint.x,-0.209,z),t)*uniforms.light*(0.29+1.13*n);
         // Project broken pools of ruby and cobalt through the marble
         // joints in perspective. The glass and sun move at separate rates.
         var sun: vec2f = vec2f(0.243*sin(t+0.87),0.14*cos(t));
@@ -422,13 +611,13 @@ fn draw(pixel: vec2f) -> vec4f {
         var pane: f32 = smoothstep(0.19,0.6,abs(rose))*glow(rho-0.193-0.048*sq(rose),0.058);
         var bevel: f32 = glow(rho-0.342,0.012)*sq(cos(24.0*az-3.0*t));
         var glass: vec3f = mix(vec3f(0.279,0.027,0.011),vec3f(0.011,0.093,0.364),smoothstep(-0.47,0.47,rose));
-        c += glass*(0.19+0.76*uniforms.light)*smoothstep(0.0,0.059,y)*(0.17+0.92*n)*(pane+bevel);
+        c += glass*(0.076+0.269*uniforms.light)*smoothstep(0.0,0.059,y)*(0.17+0.92*n)*(pane+bevel);
         c *= 0.22+0.78*smoothstep(0.003,0.024,joint);
-        c += vec3f(0.036,0.031,0.026)*glow(joint-0.021,0.004);
+        c += vec3f(0.036,0.031,0.026)*glow(joint-0.009,0.003);
         // The cylindrical foot meets the marble at its own distance.
         var row: f32 = clamp(floor((z-0.211)/0.181+0.5),0.0,4.0);
         var foot: vec2f = vec2f(abs(floorPoint.x)-0.384,z-0.211-0.181*row);
-        var contact: f32 = max(0.0,length(foot)-0.067);
+        var contact: f32 = max(0.0,length(foot)-0.058);
         var spill: vec2f = normalize(vec2f(0.384,-1.0+0.181*row));
         var shadow: vec2f = foot-spill*clamp(dot(foot,spill),0.0,0.207);
         var umbra: f32 = ink(length(shadow)-0.058,0.045)*glow(length(foot),0.143);
@@ -445,7 +634,7 @@ fn draw(pixel: vec2f) -> vec4f {
         if (j==5 && solidZ>0.573) {
             var suspension: vec2f = eye.xy+ray.xy*(0.573-eye.z);
             var bowlPos: vec2f = vec2f(suspension.x,abs(suspension.y+0.209)-0.209);
-            var brasswork: vec3f = thurible(c,bowlPos/0.58,t,a*(0.573-eye.z)/0.58,sign(suspension.x));
+            var brasswork: vec3f = thurible(c,bowlPos/0.58,t,a*(0.573-eye.z)/0.58,(2.0*step(0.0,suspension.x)-1.0));
             var amount: f32 = mix(0.071+0.23*uniforms.polish,1.0,step(-0.209,suspension.y));
             c = mix(c,brasswork,amount);
         }
@@ -454,13 +643,13 @@ fn draw(pixel: vec2f) -> vec4f {
         var depth: f32 = standZ-eye.z;
         var pos: vec2f = eye.xy+ray.xy*depth;
         var q: vec2f = vec2f(abs(pos.x)-0.259-0.023*r,pos.y+0.209);
-        if (abs(q.x)>0.085) { continue; }
+        if (abs(q.x)>0.085 || abs(q.y)>0.22) { continue; }
         var aa: f32 = a*depth;
         var under: vec3f = c;
         var reflected: f32 = step(q.y,0.0);
         q.y = abs(q.y);
-        var h: f32 = 0.052+0.048*r;
-        var phase: f32 = 13.0*t+17.4*r+2.3*sign(pos.x);
+        var h: f32 = 0.066+0.047*r;
+        var phase: f32 = 13.0*t+17.4*r+2.3*(2.0*step(0.0,pos.x)-1.0);
         var stir: f32 = sin(phase)+0.49*sin(19.0*t-6.7*r);
         var flame: f32 = h+0.006+0.0027*stir;
         var bowl: f32 = h-0.017;
@@ -481,21 +670,31 @@ fn draw(pixel: vec2f) -> vec4f {
         c += vec3f(0.082,0.197,0.46)*glow(length(vec2f(q.x,height+0.005)),0.00146);
         var flicker: f32 = 0.74+0.17*stir+0.079*sin(18.0*t+123.0*r);
         c += vec3f(2.96,1.33,0.31)*flicker*(glow(d,0.00198)+0.0031*glow(d,0.013))*ink(d-0.06,0.027);
-        c += vec3f(0.113,0.044,0.008)*glow(length(vec2f(q.x+0.58*flick,0.103*(q.y+h))),0.003)*flicker;
-        c = mix(c,under,reflected*(0.94-0.19*uniforms.polish));
+        c += vec3f(0.086,0.033,0.007)*glow(length(vec2f(q.x+0.58*flick,0.103*(q.y+h))),0.003)*flicker;
+        // Pairs of branches grow out of the central stem. The side
+        // candles are shorter and throw separate, time-varying glints.
+        if (j%2==0 && abs(q.x)<0.056) {
+            var local: vec2f = vec2f(abs(q.x),q.y-bowl);
+            var armU: f32 = sat((local.y+0.029)/0.022);
+            var curve: f32 = smoothstep(0.0,1.0,armU);
+            var section: f32 = 0.018*curve;
+            var rod: f32 = max(abs(local.x-section)-0.00117,max(-0.029-local.y,local.y+0.007));
+            var cup: f32 = length((local-vec2f(0.018,-0.008))*vec2f(0.68,1.46))-0.0037;
+            var metal: f32 = glow(local.x-section-0.00057,0.00068);
+            var bronze: vec3f = brass(0.226+0.34*metal+0.11*cos(armU*17.0));
+            c = mix(c,bronze,ink(min(rod,cup),aa));
+            var turn: f32 = phase+1.56*(2.0*step(0.0,q.x)-1.0);
+            var small: f32 = box(local-vec2f(0.018,-0.001),vec2f(0.00195,0.0068));
+            c = mix(c,vec3f(0.33,0.168,0.069)*(0.62+metal),ink(small,aa));
+            var lip: f32 = local.y-0.0094-0.0012*sin(turn);
+            var flex: f32 = smoothstep(-0.0035,0.007,lip)*0.0016*sin(turn+324.0*lip);
+            var flameD: f32 = length(vec2f(local.x-0.018-flex,lip*0.53));
+            var spark: f32 = 0.67+0.14*sin(turn)+0.083*cos(21.0*t+4.0*k);
+            c += vec3f(1.49,0.876,0.247)*spark*(ink(flameD-0.00179,aa)+glow(flameD,0.00169));
+        }
+        c = mix(under,c,(1.0-reflected*(0.951-0.14*uniforms.polish))*ink(abs(q.y)-0.196,0.022));
     }
-    for (var i: i32 = 0; i<6; i++) {
-        var l: f32 = f32(i);
-        var u: vec2f = (p+vec2f(0.11*l*uniforms.travel,0.0))*(6.0+2.0*l)+vec2f(0.0,-5.0*fract(uniforms.time))+0.61*unit(t*2.0+l);
-        u.x += 0.33*sin(6.7*p.y+3.0*t+l);
-        var id: vec2f = floor(u);
-        var r: f32 = hashCell(vec2f(id.x+15.0*l,5.0*fract(id.y/5.0)+0.1));
-        var d: f32 = length(fract(u)-vec2f(0.5+0.29*sin(r*17.0),0.5+0.28*cos(71.0*r)));
-        var sparkle: f32 = sq(0.5+0.49*cos(5.0*t+39.0*r));
-        var bokeh: f32 = 0.005+0.018*sq(l*0.2);
-        var fleck: vec3f = mix(vec3f(0.18,0.64,0.91),vec3f(1.56,1.02,0.53),smoothstep(0.09,0.79,r));
-        c += fleck*sq(r)*uniforms.dust*glow(d,bokeh)*ink(d-0.14,0.05)*(0.38+1.38*sparkle);
-    }
+    c += lightInAir(eye,ray,min(z,solidZ),t,a);
     return vec4f(film(c*1.12),1.0);
 }
 

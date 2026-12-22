@@ -131,7 +131,7 @@ vec4 drum(vec4 hit, vec3 chord, vec2 rise, vec2 band, float radius, float aa) {
     if (front>=hit.x) { return hit; }
     float y = rise.x+rise.y*front;
     float h = abs(y);
-    float dy = sign(y)*rise.y;
+    float dy = (2.0*step(0.0,y)-1.0)*rise.y;
     float cap = 0.0;
     if (h<band.x || h>band.y) {
         // The ray can still strike the annular ledge from above or below.
@@ -139,9 +139,10 @@ vec4 drum(vec4 hit, vec3 chord, vec2 rise, vec2 band, float radius, float aa) {
         float shift = (clamp(h,band.x,band.y)-h)/dy;
         if (shift<0.0 || shift>2.0*halfSpan || front+shift>=hit.x) { return hit; }
         front += shift;
-        cap = -sign(dy);
+        cap = -(2.0*step(0.0,dy)-1.0);
     }
-    return vec4(front,radius,cap,ink(chord.y-radius,aa));
+    float mask = ink(chord.y-radius,aa);
+    return vec4(front,radius,cap,max(mask,hit.w));
 }
 
 // A transverse arch is a pointed annulus extruded along the aisle.
@@ -158,7 +159,7 @@ vec4 vault(vec4 hit, vec3 eye, vec3 ray, float bayZ, float aa) {
     if (abs(d)<0.042 && v.y>=0.0) {
         return vec4(nearZ,-0.494,0.0,1.0);
     }
-    float outer = sign(d);
+    float outer = (2.0*step(0.0,d)-1.0);
     float radius = 0.494+0.042*outer;
     float k = dot(ray.xy,ray.xy);
     if (k<1e-7) { return hit; }
@@ -187,19 +188,36 @@ vec4 bayHit(vec3 eye, vec3 ray, float bayZ, float aa) {
     float inv = inversesqrt(1.0+ray.x*ray.x);
     float across = abs(x)*inv;
     if (across<0.067+aa) {
-        float mid = bayZ-x*sign(atBay.x)*ray.x*inv*inv;
+        float mid = bayZ-x*(2.0*step(0.0,atBay.x)-1.0)*ray.x*inv*inv;
         vec3 chord = vec3(mid,across,inv);
         vec2 rise = vec2(eye.y+0.209-eye.z*ray.y,ray.y);
-        hit = drum(hit,chord,rise,vec2(0.0,0.017),0.067,aa);
-        hit = drum(hit,chord,rise,vec2(0.017,0.031),0.057,aa);
-        hit = drum(hit,chord,rise,vec2(0.031,0.044),0.049,aa);
-        hit = drum(hit,chord,rise,vec2(0.044,0.376),0.042,aa);
-        hit = drum(hit,chord,rise,vec2(0.376,0.389),0.048,aa);
-        hit = drum(hit,chord,rise,vec2(0.389,0.423),0.058,aa);
-        hit = drum(hit,chord,rise,vec2(0.423,0.438),0.066,aa);
+        hit = drum(hit,chord,rise,vec2(0.0,0.017),0.058,aa);
+        hit = drum(hit,chord,rise,vec2(0.017,0.031),0.052,aa);
+        hit = drum(hit,chord,rise,vec2(0.031,0.044),0.043,aa);
+        hit = drum(hit,chord,rise,vec2(0.044,0.376),0.030,aa);
+        // Engaged shafts are independent cylinders, including in the floor.
+        if (across<0.039+aa) {
+            for (int j = 0; j<8; j++) {
+                float azimuth = float(j)*0.785398163;
+                vec2 joint = unit(azimuth)*0.028;
+                float depth = bayZ+joint.y;
+                float side = 2.0*step(0.0,atBay.x)-1.0;
+                float q = x-joint.x+side*joint.y*ray.x;
+                float center = depth-q*side*ray.x*inv*inv;
+                vec3 cut = vec3(center,abs(q)*inv,inv);
+                vec4 member = drum(hit,cut,rise,vec2(0.044,0.376),0.0096,aa);
+                if (member.x<hit.x) { hit = vec4(member.xy,azimuth,max(hit.w,member.w)); }
+                else if (abs(rise.x+rise.y*center)>=0.044 && abs(rise.x+rise.y*center)<=0.376) {
+                    hit.w = max(hit.w,ink(cut.y-0.0096,aa));
+                }
+            }
+        }
+        hit = drum(hit,chord,rise,vec2(0.376,0.389),0.044,aa);
+        hit = drum(hit,chord,rise,vec2(0.389,0.423),0.051,aa);
+        hit = drum(hit,chord,rise,vec2(0.423,0.438),0.058,aa);
     }
-    if (abs(atBay.y+0.209)>0.394 && x<0.13) {
-        float halfSpace = sign(atBay.y+0.209);
+    if (abs(atBay.y+0.209)+0.039*abs(ray.y)>=0.435 && x<0.13) {
+        float halfSpace = (2.0*step(0.0,atBay.y+0.209)-1.0);
         vec3 origin = vec3(eye.x,halfSpace*(eye.y+0.209)-0.209,eye.z);
         hit = vault(hit,origin,vec3(ray.x,halfSpace*ray.y,1.0),bayZ,aa);
     }
@@ -217,25 +235,44 @@ vec2 suspensionPoint(float t, float side) {
 
 // Cut the flutes, stone courses and gilt bands in local surface
 // coordinates. Their silhouettes and highlights move at different rates.
+
+float sat(float x) { return clamp(x,0.0,1.0); }
+
+float marbleVeinField(vec2 uv, float seed) {
+    float warp = fbm(uv * vec2(1.8, 1.3) + vec2(seed * 7.3, -seed * 4.1));
+    float primary = abs(sin((uv.x * 4.6 + uv.y * 2.1 + warp * 4.2) * 3.14159));
+    float veinA = exp(-sq(primary * 6.5));
+    float secondary = abs(sin((uv.x * 9.2 - uv.y * 5.4 + warp * 6.5) * 3.14159));
+    float veinB = exp(-sq(secondary * 9.5)) * 0.45;
+    return sat(veinA + veinB);
+}
+
 vec3 masonry(vec4 hit, vec3 at, vec3 ray, float bayZ, float t, float aa) {
-    float side = sign(at.x);
+    float side = (2.0*step(0.0,at.x)-1.0);
     float h = abs(at.y+0.209);
     vec2 radial = vec2(abs(at.x)-0.384,at.z-bayZ);
     float phi = atan(radial.x,-radial.y+1e-7);
+    float azimuth = phi;
+    if (hit.y>0.0 && hit.y<0.013) {
+        vec2 offset = 0.028*unit(hit.z);
+        vec2 u = radial-offset;
+        phi = atan(u.x,-u.y+1e-7);
+    }
     vec3 normal = vec3(0.0);
     float flute = 0.0;
     float joint = 0.0;
     float trim = 0.0;
     float occ = 1.0;
-    vec2 uv = vec2(0.042*phi,h);
+    vec2 uv = vec2(0.039*azimuth,h);
     if (hit.y>0.0) {
         float top = hit.z;
-        float f = phi*24.0;
+        if (hit.y<0.013) { top = 0.0; }
+        float f = 16.0*azimuth;
         float facing = abs(cos(phi)-side*ray.x*sin(phi))*inversesqrt(1.0+sq(ray.x));
         float resolved = smoothstep(1.5*aa,6.0*aa,0.011*facing);
         flute = (0.5+0.5*cos(f))*resolved;
-        float bend = 0.34*sin(f)*resolved;
-        joint = abs(fract(0.5+(h-0.044)*24.0964)-0.5)/24.0964;
+        float bend = 0.096*sin(f)*resolved;
+        joint = abs(fract(0.5+(h-0.044)*12.0482)-0.5)/12.0482;
         if (h<0.044 || h>0.376) {
             float band = min(abs(h-0.017),abs(h-0.031));
             band = min(band,min(abs(h-0.388),abs(h-0.423)));
@@ -248,6 +285,13 @@ vec3 masonry(vec4 hit, vec3 at, vec3 ray, float bayZ, float t, float aa) {
             flute *= 0.32;
             joint = band;
             bend = 0.18*sin(32.0*phi)*glow(h-0.406,0.016);
+            float leafH = sat((h-0.388)/0.036);
+            float lobe = abs(fract(2.54648*azimuth+smoothstep(0.328,0.73,leafH)*0.5)-0.5);
+            float incision = abs(lobe-0.21-0.146*sin(20.1*leafH+lobe*5.0));
+            float rib = glow(lobe,0.064)+0.64*glow(incision,0.056);
+            float relief = smoothstep(0.0,0.08,leafH)*(1.0-smoothstep(0.78,0.99,leafH));
+            occ *= 1.0-0.34*relief*glow(incision-0.097,0.077);
+            trim += rib*relief*0.51;
             float tip = length(vec2(0.019*arc,0.43*(h-0.406)))-0.006;
             trim += 0.43*glow(tip,0.00074)+0.23*glow(bead-0.007,0.00071);
             occ *= 1.0-0.42*glow(leaf+0.0018,0.0011);
@@ -281,21 +325,31 @@ vec3 masonry(vec4 hit, vec3 at, vec3 ray, float bayZ, float t, float aa) {
         trim = 0.64*glow(abs(offset)-0.033,0.0013)+0.15*glow(offset,0.001);
         uv = vec2(0.49*theta,offset);
     }
-    vec3 eyeDir = normalize(vec3(-ray.x,-ray.y*sign(at.y+0.209),-1.0));
+    vec3 eyeDir = normalize(vec3(-ray.x,-ray.y*(2.0*step(0.0,at.y+0.209)-1.0),-1.0));
     vec3 towardRose = normalize(vec3(-at.x,0.312-h,1.0-at.z));
     float edge = sq(1.0-clamp(dot(eyeDir,normal),0.0,1.0));
     float moon = max(0.0,dot(towardRose,normal));
     float flame = max(0.0,dot(normal,normalize(vec3(-0.154*side,0.094-h,-0.097))));
     float gilding = pow(max(0.0,dot(normal,normalize(eyeDir+towardRose))),18.0);
-    float vein = noise2(uv*vec2(135.0,68.0)+vec2(73.0*bayZ));
-    float marble = 0.68+0.21*vein+0.19*noise2(uv*449.0+vec2(vein));
-    float wash = 0.5+0.5*cos(23.0*h-7.0*bayZ+side*2.0*t+sin(36.0*uv.x));
-    vec3 sky = mix(vec3(0.109,0.037,0.054),vec3(0.033,0.102,0.223),0.38+0.62*wash);
-    vec3 flameColor = vec3(0.176,0.067,0.018)*glow(h-0.083,0.119);
-    vec3 c = vec3(0.008,0.012,0.024)*(1.18-0.51*flute);
-    c += sky*(0.13+0.87*light)*(0.86*moon+0.16*edge+0.21*gilding);
-    c += flameColor*sq(flame)*(0.35+0.36*wash);
-    c *= marble*(1.0-0.28*flute)*(0.52+0.48*smoothstep(0.0,0.0015,joint));
+    float pier = step(0.0,hit.y);
+    float seed = bayZ*17.71+side;
+    vec2 chart = vec2(0.9*radial.x+0.53*radial.y,h+0.68*radial.y);
+    if (pier<0.5) { chart = uv; }
+    float grit = noise2(chart*692.0+vec2(seed));
+    float swirl = fbm(chart*vec2(29.0,17.0)+vec2(seed,-seed));
+    float vein = marbleVeinField(chart*vec2(9.1,5.37)+vec2(0.034*swirl),seed);
+    float fine = 0.248*glow(swirl-0.62,0.017);
+    float silica = sat((0.73*vein+fine)*smoothstep(0.25,0.62,swirl)*sq(0.43+0.81*grit));
+    vec3 marble = mix(vec3(0.014,0.021,0.031),vec3(0.121,0.139,0.155),silica);
+    vec3 limestone = vec3(0.158,0.136,0.115)*(0.43+0.59*swirl+0.51*grit);
+    vec3 base = mix(limestone,marble,pier)*(0.46+0.61*swirl+0.49*grit);
+    vec3 skylight = mix(vec3(0.76,0.67,0.51),vec3(0.55,0.62,0.76),0.34+palette*0.31);
+    vec3 back = vec3(0.96,0.703,0.38)*(0.72*moon+0.17*edge);
+    vec3 candle = vec3(0.62,0.35,0.13)*sq(flame)*glow(h-0.081,0.113);
+    vec3 c = base*(vec3(0.22,0.21,0.218)+(0.27+light)*(back+0.24*skylight)+candle);
+    c *= (1.0-0.28*flute)*(0.58+0.42*smoothstep(0.0,0.0014,joint));
+    float shine = pow(max(0.0,dot(normal,normalize(eyeDir+vec3(-0.66*side,0.52,0.14)))),33.0);
+    c += skylight*pier*(0.011*edge+0.043*shine)*(0.29+0.71*light);
     // A hanging lamp throws a warm, moving reflection across the fluting.
     vec2 bob = suspensionPoint(t,side);
     vec3 delta = vec3(bob.x-at.x,bob.y+0.209-h,0.573-at.z);
@@ -303,10 +357,10 @@ vec3 masonry(vec4 hit, vec3 at, vec3 ray, float bayZ, float t, float aa) {
     float lit = max(0.0,dot(normal,lamp));
     float spec = max(0.0,dot(reflect(-lamp,normal),eyeDir));
     float heat = (0.7+0.24*sin(6.0*t-1.3*side)+0.09*sin(17.0*t+side))/(1.0+66.0*dot(delta,delta));
-    c += vec3(0.249,0.083,0.021)*heat*lit*(0.43*marble+1.13*pow(spec,14.0));
-    c += vec3(0.42,0.199,0.043)*trim*(0.31+0.33*flame+0.78*moon+1.82*gilding);
-    c += vec3(0.31,0.413,0.591)*gilding*(0.1+0.19*light);
-    return c*occ+vec3(0.009,0.014,0.029)*incense*bayZ;
+    c += vec3(0.153,0.064,0.014)*heat*lit*(0.089+0.86*pow(spec,23.0));
+    c += vec3(0.298,0.171,0.058)*trim*(0.52+0.76*grit)*(0.31+0.33*flame+0.78*moon+1.82*gilding);
+    c += vec3(0.61,0.573,0.421)*gilding*(0.042+0.075*light);
+    return c*occ+vec3(0.013,0.012,0.011)*incense*bayZ;
 }
 
 vec2 spin(vec2 p, float a) {
@@ -363,6 +417,129 @@ vec3 thurible(vec3 base, vec2 p, float t, float a, float side) {
     return c+vec3(0.59,0.19,0.017)*halo*heat;
 }
 
+// Longitudinal arcade. The two inner reveal planes are thick enough
+// to see the backs of the arches as the camera crosses the nave.
+vec2 arcFrame(vec3 p) {
+    float z = 0.181*(fract((p.z-0.211)/0.181)-0.5);
+    return vec2(z,abs(p.y+0.209)-0.435);
+}
+
+float wallShape(vec3 p) {
+    vec2 q = arcFrame(p);
+    float outer = abs(abs(p.x)-0.384);
+    float end = max(0.211-p.z,p.z-0.94);
+    float hollow = 0.112-length(vec2(abs(q.x)+0.045,q.y));
+    float opening = max(-q.y,hollow);
+    float wall = max(outer-0.028,opening);
+    float lintel = max(outer-0.036,abs(q.y-0.129)-0.005);
+    float frame = max(outer-0.033,max(abs(hollow+0.006)-0.005,-q.y));
+    float u = abs(fract(p.z*22.099447+0.337)-0.5)*0.04525;
+    float bay = 0.025-length(vec2(u+0.009,max(0.0,q.y-0.16)));
+    float triforium = min(q.y-0.136,bay);
+    float cut = max(wall,triforium);
+    return max(end,min(cut,min(frame,lintel)));
+}
+
+float arcadeDepth(vec3 eye, vec3 ray, float stopZ) {
+    float nearest = max(0.211,eye.z+(0.348-(2.0*step(0.0,ray.x)-1.0)*eye.x)/max(abs(ray.x),0.00001));
+    float farthest = min(0.94,stopZ);
+    if (nearest>=farthest) { return stopZ; }
+    vec3 edge = eye+ray*(farthest-eye.z);
+    if (abs(edge.y+0.209)<0.434) { return stopZ; }
+    float factor = 0.98*inversesqrt(dot(ray,ray));
+    for (int i = 0; i<40; i++) {
+        if (nearest>=farthest) { break; }
+        vec3 p = eye+ray*(nearest-eye.z);
+        float d = wallShape(p);
+        if (d<0.00017) { return nearest; }
+        nearest += factor*d;
+    }
+    return stopZ;
+}
+
+vec3 arcadeColor(vec3 p, vec3 ray, float a) {
+    vec2 q = arcFrame(p);
+    vec3 e = vec3(0.00034,0.0,0.0);
+    vec3 n = normalize(vec3(wallShape(p+e.xyy)-wallShape(p-e.xyy),wallShape(p+e.yxy)-wallShape(p-e.yxy),wallShape(p+e.yyx)-wallShape(p-e.yyx))+vec3(0.0000001));
+    float groove = length(vec2(abs(q.x)+0.045,q.y))-0.112;
+    float joint = abs(fract(atan(q.y,abs(q.x)+0.045)*13.0)-0.5);
+    float lip = glow(groove-0.009,0.0012)+0.43*glow(groove-0.015,0.001);
+    float strip = abs(fract(q.y*34.0)-0.5);
+    float block = mix(joint,strip,smoothstep(0.017,0.04,groove));
+    // A soffit spans the thickness of the arcade. Include this third
+    // coordinate on the returns or each grain becomes a stripe.
+    float reveal = smoothstep(0.19,0.87,1.0-abs(n.x));
+    float across = abs(p.x)-0.384;
+    vec2 bed = vec2(q.x+0.41*across,p.y+0.31*across);
+    float stone = fbm(bed*vec2(45.0,68.0)+vec2(11.0*p.z));
+    float grain = noise2((vec2(p.z,p.y)+vec2(0.81,0.57)*across)*717.0);
+    float shade = smoothstep(0.0,0.037,across+0.031);
+    block = mix(block,abs(fract(30.0*across+0.359)-0.5),reveal*0.81);
+    vec3 limestone = vec3(0.135,0.108,0.079)*(0.35+0.72*stone+0.56*grain);
+    limestone *= (0.63+0.37*smoothstep(0.01,0.09,block))*(1.0-0.711*reveal*shade);
+    float edge = 1.0-sat(dot(n,-normalize(ray)));
+    float window = 1.0-smoothstep(0.0,0.19,abs(q.y-0.15));
+    float facing = sat(dot(n,normalize(vec3(-p.x,-0.25,1.0-p.z))));
+    return limestone*(0.14+0.24*edge+0.46*facing+0.4*lip)*(0.53+0.88*light)+vec3(0.065,0.048,0.027)*window*glow(q.y-0.125,a+0.0012);
+}
+
+// Sunward window coordinates stay constant along a beam. Integrate
+// through the air in front of the actual hit, including the paving.
+float beam(vec3 at, float t) {
+    float dx = 0.547-at.x;
+    vec2 q = at.zy+vec2(0.24+0.059*sin(t),0.60+0.053*cos(t))*dx;
+    float bay = (q.x-0.095)/0.181;
+    float u = fract(bay)-0.5;
+    float mullion = smoothstep(0.018,0.097,abs(u));
+    float opening = 1.0-smoothstep(0.298,0.454,abs(u)+sq(max(0.0,q.y-0.29)*5.9));
+    float mask = smoothstep(0.119,0.268,q.y)*(1.0-smoothstep(0.353,0.517,q.y));
+    mask *= smoothstep(0.166,0.45,q.x)*(1.0-smoothstep(0.83,1.09,q.x));
+    // Project both diagonals of the leaded glass through the haze.
+    float panes = abs(sin(14.3*u+63.1*q.y)*sin(14.3*u-63.1*q.y));
+    float trace = 0.193+0.439*smoothstep(0.09,0.29,panes);
+    trace *= 0.74+0.29*cos(43.0*q.y+sin(11.17*u));
+    return mask*opening*mullion*trace;
+}
+
+vec3 lightInAir(vec3 eye, vec3 ray, float endZ, float t, float footprint) {
+    float farZ = min(1.0,endZ);
+    float span = max(0.0,farZ-eye.z);
+    float width = span/12.0;
+    float haze = 0.0;
+    for (int k = 0; k<12; k++) {
+        float z = width*(float(k)+0.5);
+        vec3 p = eye+ray*z;
+        float intensity = beam(p,t);
+        haze += intensity*width;
+    }
+    vec3 shafts = vec3(0.671,0.479,0.231)*haze*incense*(0.23+0.95*light);
+    // Sparse suspended flecks share the world-space window mask. Each
+    // layer uses its own velocity and parallax, with a finite depth stop.
+    for (int j = 0; j<7; j++) {
+        float k = float(j);
+        float z = 0.173+0.119*k+0.022*sin(2.0*t+k*3.14);
+        if (z>=farZ || z<=eye.z+0.035) { continue; }
+        vec3 p = eye+ray*(z-eye.z);
+        float seed = rnd(k+39.0);
+        float field = 17.0+9.0*seed;
+        vec2 u = p.xy*field+0.39*unit(t+5.0*seed)+0.18*unit(2.0*t+k);
+        vec2 id = floor(u);
+        float r = hashCell(id+vec2(76.0,163.0)*k);
+        if (r<0.65) { continue; }
+        float theta = 73.0*r+2.0*t;
+        vec2 centre = vec2(0.5)+0.283*unit(91.0*r)+0.086*unit(theta);
+        float dist = length(fract(u)-centre);
+        float aa = field*footprint*(z-eye.z);
+        float size = 0.009+0.012*sq(seed)+0.47*aa;
+        float point = glow(dist,size)*ink(dist-0.081,0.035);
+        float alpha = smoothstep(0.0,0.032,farZ-z)*smoothstep(0.035,0.103,z-eye.z);
+        float sun = beam(p,t);
+        float flash = 0.28+sq(0.5+0.5*sin(t*3.0+80.0*r));
+        shafts += vec3(0.87,0.56,0.253)*point*dust*alpha*flash*(0.021+2.13*sun)*(0.57+light);
+    }
+    return shafts;
+}
+
 vec4 draw(vec2 pixel) {
     vec2 p = nave(pixel);
     float t = 6.2831853*fract(time);
@@ -371,7 +548,7 @@ vec4 draw(vec2 pixel) {
     vec3 eye = eyePoint();
     vec3 ray = vec3((p-eye.xy)/(1.0-eye.z),1.0);
     float wallZ = 1.0;
-    if (abs(p.x)>0.547) { wallZ = eye.z+(sign(p.x)*0.547-eye.x)/ray.x; }
+    if (abs(p.x)>0.547) { wallZ = eye.z+((2.0*step(0.0,p.x)-1.0)*0.547-eye.x)/ray.x; }
     float z = eye.z+(eye.y+0.209)/max(0.0001,-ray.y);
     vec2 floorPoint = vec2(eye.x+ray.x*(z-eye.z),z);
     float bayZ = 0.0;
@@ -392,9 +569,15 @@ vec4 draw(vec2 pixel) {
         }
     }
     float solidZ = min(hit.x,wallZ);
+    float gallery = arcadeDepth(eye,ray,solidZ);
+    bool screenHit = gallery<solidZ;
+    if (screenHit) { solidZ = gallery; }
     vec3 at = eye+ray*(solidZ-eye.z);
     vec3 stone = vec3(0.0);
-    if (hit.w>0.0) { stone = masonry(hit,at,ray,bayZ,t,filterWidth); }
+    if (screenHit) {
+        stone = arcadeColor(at,ray,a*(solidZ-eye.z));
+        hit.w = 1.0;
+    } else if (hit.w>0.0) { stone = masonry(hit,at,ray,bayZ,t,filterWidth); }
     if (z<solidZ) {
         float y = -at.y-0.209;
         vec2 slab = floorPoint*vec2(7.0,11.0);
@@ -402,16 +585,22 @@ vec4 draw(vec2 pixel) {
         float joint = 0.5-max(abs(uv.x),abs(uv.y));
         float n = fbm(slab*vec2(2.0,3.2));
         float marble = sq(sq(sin(n*13.0+slab.y)));
+        float vein = marbleVeinField(floorPoint*vec2(5.2,4.9),0.343);
+        float grain = noise2(slab*38.0);
         float check = hashCell(floor(slab));
         float blur = (0.73+0.55*marble)*(1.19-polish)*(0.39+0.87*smoothstep(0.0,0.25,y));
         vec3 virtualPoint = vec3(at.x,-0.209+y,at.z);
         vec2 q = project(virtualPoint,eye);
-        vec2 smear = vec2(3.7*(n-0.5),23.0*(marble-0.29))*blur;
+        vec2 smear = vec2(3.7*(n-0.5),13.0*(marble-0.29))*blur;
         vec3 mirror = 0.56*sampleScene(q+smear);
         mirror += 0.22*sampleScene(q+smear+vec2(0.0,14.0*blur));
         mirror += 0.22*sampleScene(q+smear-vec2(0.0,14.0*blur));
         mirror = mix(mirror,stone,hit.w);
-        c = vec3(0.019,0.024,0.036)*(0.23+check)*(0.38+0.71*n+0.19*marble)+mirror*(0.139+0.33*polish);
+        float grazing = pow(1.0-sat(-normalize(ray).y),4.0);
+        float strength = (0.032+0.27*polish)*(0.43+0.84*grazing);
+        vec3 slabColor = mix(vec3(0.014,0.017,0.021),vec3(0.081,0.086,0.089),vein*0.57);
+        c = slabColor*(0.52+check*0.69)*(0.28+0.73*n+0.31*grain)+mirror*strength*(0.63+0.47*n);
+        c += vec3(0.097,0.061,0.043)*beam(vec3(floorPoint.x,-0.209,z),t)*light*(0.29+1.13*n);
         // Project broken pools of ruby and cobalt through the marble
         // joints in perspective. The glass and sun move at separate rates.
         vec2 sun = vec2(0.243*sin(t+0.87),0.14*cos(t));
@@ -423,13 +612,13 @@ vec4 draw(vec2 pixel) {
         float pane = smoothstep(0.19,0.6,abs(rose))*glow(rho-0.193-0.048*sq(rose),0.058);
         float bevel = glow(rho-0.342,0.012)*sq(cos(24.0*az-3.0*t));
         vec3 glass = mix(vec3(0.279,0.027,0.011),vec3(0.011,0.093,0.364),smoothstep(-0.47,0.47,rose));
-        c += glass*(0.19+0.76*light)*smoothstep(0.0,0.059,y)*(0.17+0.92*n)*(pane+bevel);
+        c += glass*(0.076+0.269*light)*smoothstep(0.0,0.059,y)*(0.17+0.92*n)*(pane+bevel);
         c *= 0.22+0.78*smoothstep(0.003,0.024,joint);
-        c += vec3(0.036,0.031,0.026)*glow(joint-0.021,0.004);
+        c += vec3(0.036,0.031,0.026)*glow(joint-0.009,0.003);
         // The cylindrical foot meets the marble at its own distance.
         float row = clamp(floor((z-0.211)/0.181+0.5),0.0,4.0);
         vec2 foot = vec2(abs(floorPoint.x)-0.384,z-0.211-0.181*row);
-        float contact = max(0.0,length(foot)-0.067);
+        float contact = max(0.0,length(foot)-0.058);
         vec2 spill = normalize(vec2(0.384,-1.0+0.181*row));
         vec2 shadow = foot-spill*clamp(dot(foot,spill),0.0,0.207);
         float umbra = ink(length(shadow)-0.058,0.045)*glow(length(foot),0.143);
@@ -446,7 +635,7 @@ vec4 draw(vec2 pixel) {
         if (j==5 && solidZ>0.573) {
             vec2 suspension = eye.xy+ray.xy*(0.573-eye.z);
             vec2 bowlPos = vec2(suspension.x,abs(suspension.y+0.209)-0.209);
-            vec3 brasswork = thurible(c,bowlPos/0.58,t,a*(0.573-eye.z)/0.58,sign(suspension.x));
+            vec3 brasswork = thurible(c,bowlPos/0.58,t,a*(0.573-eye.z)/0.58,(2.0*step(0.0,suspension.x)-1.0));
             float amount = mix(0.071+0.23*polish,1.0,step(-0.209,suspension.y));
             c = mix(c,brasswork,amount);
         }
@@ -455,13 +644,13 @@ vec4 draw(vec2 pixel) {
         float depth = standZ-eye.z;
         vec2 pos = eye.xy+ray.xy*depth;
         vec2 q = vec2(abs(pos.x)-0.259-0.023*r,pos.y+0.209);
-        if (abs(q.x)>0.085) { continue; }
+        if (abs(q.x)>0.085 || abs(q.y)>0.22) { continue; }
         float aa = a*depth;
         vec3 under = c;
         float reflected = step(q.y,0.0);
         q.y = abs(q.y);
-        float h = 0.052+0.048*r;
-        float phase = 13.0*t+17.4*r+2.3*sign(pos.x);
+        float h = 0.066+0.047*r;
+        float phase = 13.0*t+17.4*r+2.3*(2.0*step(0.0,pos.x)-1.0);
         float stir = sin(phase)+0.49*sin(19.0*t-6.7*r);
         float flame = h+0.006+0.0027*stir;
         float bowl = h-0.017;
@@ -482,21 +671,31 @@ vec4 draw(vec2 pixel) {
         c += vec3(0.082,0.197,0.46)*glow(length(vec2(q.x,height+0.005)),0.00146);
         float flicker = 0.74+0.17*stir+0.079*sin(18.0*t+123.0*r);
         c += vec3(2.96,1.33,0.31)*flicker*(glow(d,0.00198)+0.0031*glow(d,0.013))*ink(d-0.06,0.027);
-        c += vec3(0.113,0.044,0.008)*glow(length(vec2(q.x+0.58*flick,0.103*(q.y+h))),0.003)*flicker;
-        c = mix(c,under,reflected*(0.94-0.19*polish));
+        c += vec3(0.086,0.033,0.007)*glow(length(vec2(q.x+0.58*flick,0.103*(q.y+h))),0.003)*flicker;
+        // Pairs of branches grow out of the central stem. The side
+        // candles are shorter and throw separate, time-varying glints.
+        if (j%2==0 && abs(q.x)<0.056) {
+            vec2 local = vec2(abs(q.x),q.y-bowl);
+            float armU = sat((local.y+0.029)/0.022);
+            float curve = smoothstep(0.0,1.0,armU);
+            float section = 0.018*curve;
+            float rod = max(abs(local.x-section)-0.00117,max(-0.029-local.y,local.y+0.007));
+            float cup = length((local-vec2(0.018,-0.008))*vec2(0.68,1.46))-0.0037;
+            float metal = glow(local.x-section-0.00057,0.00068);
+            vec3 bronze = brass(0.226+0.34*metal+0.11*cos(armU*17.0));
+            c = mix(c,bronze,ink(min(rod,cup),aa));
+            float turn = phase+1.56*(2.0*step(0.0,q.x)-1.0);
+            float small = box(local-vec2(0.018,-0.001),vec2(0.00195,0.0068));
+            c = mix(c,vec3(0.33,0.168,0.069)*(0.62+metal),ink(small,aa));
+            float lip = local.y-0.0094-0.0012*sin(turn);
+            float flex = smoothstep(-0.0035,0.007,lip)*0.0016*sin(turn+324.0*lip);
+            float flameD = length(vec2(local.x-0.018-flex,lip*0.53));
+            float spark = 0.67+0.14*sin(turn)+0.083*cos(21.0*t+4.0*k);
+            c += vec3(1.49,0.876,0.247)*spark*(ink(flameD-0.00179,aa)+glow(flameD,0.00169));
+        }
+        c = mix(under,c,(1.0-reflected*(0.951-0.14*polish))*ink(abs(q.y)-0.196,0.022));
     }
-    for (int i = 0; i<6; i++) {
-        float l = float(i);
-        vec2 u = (p+vec2(0.11*l*travel,0.0))*(6.0+2.0*l)+vec2(0.0,-5.0*fract(time))+0.61*unit(t*2.0+l);
-        u.x += 0.33*sin(6.7*p.y+3.0*t+l);
-        vec2 id = floor(u);
-        float r = hashCell(vec2(id.x+15.0*l,5.0*fract(id.y/5.0)+0.1));
-        float d = length(fract(u)-vec2(0.5+0.29*sin(r*17.0),0.5+0.28*cos(71.0*r)));
-        float sparkle = sq(0.5+0.49*cos(5.0*t+39.0*r));
-        float bokeh = 0.005+0.018*sq(l*0.2);
-        vec3 fleck = mix(vec3(0.18,0.64,0.91),vec3(1.56,1.02,0.53),smoothstep(0.09,0.79,r));
-        c += fleck*sq(r)*dust*glow(d,bokeh)*ink(d-0.14,0.05)*(0.38+1.38*sparkle);
-    }
+    c += lightInAir(eye,ray,min(z,solidZ),t,a);
     return vec4(film(c*1.12),1.0);
 }
 
