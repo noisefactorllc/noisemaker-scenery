@@ -15,6 +15,7 @@ uniform float sunbreak;
 uniform float wind;
 uniform float focus;
 uniform float motes;
+uniform highp sampler2D hillsTex;
 out vec4 fragColor;
 
 float hashCell(vec2 p) {
@@ -32,49 +33,59 @@ float noise2(vec2 p) {
                mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
 }
 
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
+float sq(float a) { return a*a; }
+
+vec3 fieldData(vec2 p) {
+    vec2 coord = p/vec2(0.25,0.19)+vec2(255.5,10.5);
+    ivec2 k = clamp(ivec2(floor(coord)),ivec2(0),ivec2(510,382));
+    vec2 w = fract(coord);
+    vec3 a = texelFetch(hillsTex,k,0).xyz;
+    vec3 b = texelFetch(hillsTex,k+ivec2(1,0),0).xyz;
+    vec3 c = texelFetch(hillsTex,k+ivec2(0,1),0).xyz;
+    vec3 d = texelFetch(hillsTex,k+ivec2(1),0).xyz;
+    return mix(mix(a,b,w.x),mix(c,d,w.x),w.y);
 }
 
-float sat(float a) { return clamp(a,0.0,1.0); }
-float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+// The wheel pair, crop buffers and the eroded clay all follow this meander.
+float lane(vec2 p) {
+    float z = p.y;
+    return p.x+0.397*z+0.011+0.187*z*smoothstep(3.91,9.37,z)-0.21*z*smoothstep(9.1,14.57,z)+0.057*sin(z*1.357);
 }
 float rut(vec2 p) {
-    float x = p.x+0.293*p.y+0.057*sin(1.24*p.y)-0.051;
-    return abs(abs(x)-0.356);
-}
-float keyLight(vec2 p, float t) {
-    float ray = 0.24*p.x-0.77*p.y+sin(0.713*p.y+0.27*p.x)+0.62*sin(t*2.0);
-    float v = 0.39+0.29*sin(ray+t)+0.41*noise2(p*0.33+vec2(sin(t),cos(t)));
-    float level = smoothstep(0.49,0.89,v);
-    float ridge = exp(-sq(0.16*(p.x-13.1))-sq(0.37*(p.y-19.2)));
-    return (0.31+0.81*max(level,ridge))*(0.181+0.96*sunbreak);
+    return abs(abs(lane(p))-0.441);
 }
 
+float keyLight(vec2 p, float t) {
+    float ray = 0.33*p.x-0.78*p.y+0.88*sin(0.531*p.y+0.227*p.x)+0.51*sin(t*2.0);
+    float v = 0.39+0.29*sin(ray+t)+0.41*noise2(p*0.33+vec2(sin(t),cos(t)));
+    float level = smoothstep(0.49,0.87,v);
+    float ridge = exp(-sq(0.091*(p.x-13.1))-sq(0.37*(p.y-19.2)));
+    return (0.331+0.731*max(level,ridge))*(0.273+0.974*sunbreak);
+}
+float depthRow(float row) {
+    return 1.06+row*0.144+0.083*hashCell(vec2(row,19.0))+0.00083*row*row;
+}
+float originX(vec2 id) {
+    return (id.x-63.5+0.79*(hashCell(id)-0.5))*0.3125;
+}
+// Pin each tuft to the relief once. The wind front reaches its ears later than its roots.
 vec4 draw(vec2 pixel) {
+    vec2 id = floor(pixel);
+    float z = depthRow(id.y);
+    float x = originX(id);
+    vec2 p = vec2(x,z);
+    float d = rut(p);
+    float rank = smoothstep(0.182,0.422,d+0.031*hashCell(id+vec2(0.0,173.0)));
     float t = fract(time)*6.28318531;
-    float i = floor(pixel.y);
-    float key = hashCell(vec2(i,31.0));
-    float z = 0.941+0.098*i+0.078*key+0.00154*i*i;
-    float cell = floor(pixel.x)-468.0;
-    float root = (cell+0.5-71.0*key)/13.71;
-    float seed = hashCell(vec2(cell,i));
-    float id = hashCell(vec2(cell,i+151.0));
-    float arc = hashCell(vec2(cell,i+207.0));
-    float row = smoothstep(0.094,0.206,rut(vec2(root,z)));
-    float height = (0.26+0.28*seed+0.404*id)*row;
-    float sunlight = keyLight(vec2(root,z),t);
-    return vec4(seed,arc,height,sunlight);
+    float sun = keyLight(p,t);
+    float wave = 0.531*sin(2.0*t-2.37*z+0.81*x)+0.319*sin(3.0*t+2.13*x-1.81*z);
+    float seed = hashCell(id+vec2(7.0,0.0));
+    float bend = (0.209+wind*(0.59+0.56*wave)+0.361*(seed-0.5))*(0.52+0.48*smoothstep(0.23,0.761,d));
+    float height = (0.409+0.316*seed)*(0.79+0.21*rank-0.086*wave)*rank;
+    float shoulder = smoothstep(0.61,1.73,abs(lane(p)));
+    height *= 1.0-0.621*smoothstep(2.0,7.3,z)*(1.0-shoulder);
+    height *= 1.0-0.646*smoothstep(4.7,12.0,z);
+    return vec4(fieldData(p).x-0.035,height,bend,sun);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

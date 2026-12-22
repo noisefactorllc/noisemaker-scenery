@@ -44,26 +44,37 @@ float fbm(vec2 q) {
     return v;
 }
 
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
+// The wheel pair, crop buffers and the eroded clay all follow this meander.
+float lane(vec2 p) {
+    float z = p.y;
+    return p.x+0.397*z+0.011+0.187*z*smoothstep(3.91,9.37,z)-0.21*z*smoothstep(9.1,14.57,z)+0.057*sin(z*1.357);
+}
+float rut(vec2 p) {
+    return abs(abs(lane(p))-0.441);
+}
+float furrow(vec2 p) {
+    if (p.y>17.9) { return 0.0; }
+    float d = rut(p);
+    float depth = 0.059+0.008*sin(p.y*6.21+1.6*sin(p.x*10.0));
+    return -depth*(1.0-smoothstep(0.104,0.257,d))*(1.0-smoothstep(11.1,17.9,p.y));
+}
 float hill(vec2 p) {
     float x = p.x;
     float z = p.y;
-    float base = 0.071*sin(0.71*x-0.41*z)-0.045*sin(1.26*z+0.76*x);
-    float valley = 0.38*sin(0.35*x+0.39*z)+0.48*sin(0.143*x-0.293*z+1.7);
-    valley += 0.11*sin(0.74*x+0.83*z+0.91*sin(x*0.36));
-    valley += 1.91*(noise2(p*vec2(0.071,0.16))-0.51)+0.39*(fbm(p*0.171)-0.5);
-    float loft = smoothstep(21.0,51.0,z);
-    float h = mix(base,-2.41+valley+loft*0.95,smoothstep(4.7,13.0,z));
-    float ridge = exp(-sq((z-19.7+0.31*(x-11.9))*0.31)-sq((x-13.1)*0.134));
-    h = mix(h,-0.37+0.091*(x-11.6)+0.071*sin(x*0.53),ridge);
-    return h+0.014*noise2(p*2.27)-1.34*smoothstep(52.1,67.9,max(abs(x),z));
+    float base = 0.042*sin(0.71*x-0.41*z)-0.041*sin(1.26*z+0.76*x);
+    float swell = exp(-sq(0.17*(x+6.73))-sq(0.31*(z-10.3)));
+    base += 0.811*swell-0.431*smoothstep(3.7,12.6,z);
+    float valley = 0.48*sin(0.31*x+0.39*z)+0.391*sin(0.147*x-0.295*z+1.7);
+    valley += 0.119*sin(0.611*x+0.781*z+0.91*sin(x*0.36));
+    valley += 1.53*(noise2(p*vec2(0.067,0.137))-0.51)+0.194*(fbm(p*0.17)-0.5);
+    float loft = smoothstep(21.0,56.0,z);
+    float h = mix(base,-2.34+valley+loft*1.226,smoothstep(7.69,15.51,z));
+    float ridge = exp(-sq((z-19.7+0.31*(x-11.9))*0.237)-sq((x-13.1)*0.112));
+    h = mix(h,-0.59+0.069*(x-11.6)+0.061*sin(x*0.53),smoothstep(0.0,0.934,ridge));
+    return h+furrow(p)+0.012*noise2(p*2.27)-1.26*smoothstep(53.3,67.9,max(abs(x),z));
 }
-
 vec4 draw(vec2 pixel) {
     vec2 p = (pixel-vec2(256.0,11.0))*vec2(0.25,0.19);
     float h = hill(p);

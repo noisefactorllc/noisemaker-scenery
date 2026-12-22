@@ -136,10 +136,10 @@
     },
     "_storm": {
       "width": {
-        "scale": 0.67
+        "scale": 0.81
       },
       "height": {
-        "scale": 0.67
+        "scale": 0.81
       },
       "format": "rgba16f"
     },
@@ -149,8 +149,8 @@
       "format": "rgba32f"
     },
     "_crop": {
-      "width": 1024,
-      "height": 46,
+      "width": 128,
+      "height": 61,
       "format": "rgba32f"
     },
     "_world": {
@@ -161,6 +161,16 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_peak": {
+      "width": 64,
+      "height": 48,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -173,11 +183,24 @@
       }
     },
     {
-      "name": "storm",
-      "program": "storm",
+      "name": "vapor",
+      "program": "vapor",
       "inputs": {},
       "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "storm",
+      "program": "storm",
+      "inputs": {
+        "vaporTex": "_vapor"
+      },
+      "outputs": {
         "color": "_storm"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {
@@ -193,9 +216,21 @@
     {
       "name": "crop",
       "program": "crop",
-      "inputs": {},
+      "inputs": {
+        "hillsTex": "_hills"
+      },
       "outputs": {
         "color": "_crop"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "hillsTex": "_hills"
+      },
+      "outputs": {
+        "color": "_peak"
       }
     },
     {
@@ -205,7 +240,8 @@
         "hillsTex": "_hills",
         "stormTex": "_storm",
         "seedsTex": "_seeds",
-        "cropTex": "_crop"
+        "cropTex": "_crop",
+        "peakTex": "_peak"
       },
       "outputs": {
         "color": "_world"

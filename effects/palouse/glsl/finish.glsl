@@ -26,30 +26,22 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+}
+
+vec3 camera() {
+    float t = 6.28318531*fract(time);
+    return vec3(0.41*(travel-0.5)+0.073*sin(2.0*t),1.61+0.4*(altitude-0.5)+0.04*sin(3.0*t),0.86*(approach-0.5));
+}
+vec3 viewRay(vec2 uv) {
+    float t = 6.28318531*fract(time);
+    vec2 plane = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.42);
+    plane = turn(plane,0.019*sin(t)+0.007*cos(3.0*t));
+    vec2 yz = turn(vec2(plane.y,0.986),-0.084+0.039*(altitude-0.5)+0.014*sin(2.0*t));
+    vec2 xz = turn(vec2(plane.x,yz.y),0.081*(travel-0.5)-0.028*cos(t)+0.254*(1.0-smoothstep(0.637,1.32,resolution.x/resolution.y)));
+    return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
 vec3 expose(vec3 c) {
@@ -62,27 +54,6 @@ vec3 expose(vec3 c) {
     vec3 colorGain = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
-
-vec3 camera() {
-    float t = 6.28318531*fract(time);
-    return vec3(0.41*(travel-0.5)+0.073*sin(2.0*t),1.61+0.4*(altitude-0.5)+0.04*sin(3.0*t),0.86*(approach-0.5));
-}
-vec3 viewRay(vec2 uv) {
-    float t = 6.28318531*fract(time);
-    vec2 plane = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.42);
-    plane = turn(plane,0.019*sin(t)+0.007*cos(3.0*t));
-    vec2 yz = turn(vec2(plane.y,0.986),-0.107+0.039*(altitude-0.5)+0.014*sin(2.0*t));
-    vec2 xz = turn(vec2(plane.x,yz.y),0.081*(travel-0.5)-0.028*cos(t)+0.254*(1.0-smoothstep(0.637,1.32,resolution.x/resolution.y)));
-    return normalize(vec3(xz.x,yz.x,xz.y));
-}
-float pulse(float phase) {
-    float p = abs(fract(phase+0.5)-0.5);
-    return exp(-187.0*p)+0.57*exp(-371.0*abs(p-0.021));
-}
-float strike() {
-    return lightning*(pulse(fract(time)-0.002)+0.81*pulse(fract(time)-0.639));
-}
-
 // Airborne husks follow periodic arcs, silhouetted against the bright dry slot.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     vec3 light = vec3(0.0);

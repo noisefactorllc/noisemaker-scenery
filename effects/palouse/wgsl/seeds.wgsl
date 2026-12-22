@@ -24,36 +24,11 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
 fn camera() -> vec3f {
     var t: f32 = 6.28318531*fract(uniforms.time);
     return vec3f(0.41*(uniforms.travel-0.5)+0.073*sin(2.0*t),1.61+0.4*(uniforms.altitude-0.5)+0.04*sin(3.0*t),0.86*(uniforms.approach-0.5));
 }
+
 fn fieldData(p: vec2f) -> vec3f {
     var coord: vec2f = p/vec2f(0.25,0.19)+vec2f(255.5,10.5);
     var k: vec2i = clamp(vec2i(floor(coord)),vec2i(0),vec2i(510,382));
@@ -64,9 +39,14 @@ fn fieldData(p: vec2f) -> vec3f {
     var d: vec3f = textureLoad(hillsTex,k+vec2i(1),0).xyz;
     return mix(mix(a,b,w.x),mix(c,d,w.x),w.y);
 }
+
+// The wheel pair, crop buffers and the eroded clay all follow this meander.
+fn lane(p: vec2f) -> f32 {
+    var z: f32 = p.y;
+    return p.x+0.397*z+0.011+0.187*z*smoothstep(3.91,9.37,z)-0.21*z*smoothstep(9.1,14.57,z)+0.057*sin(z*1.357);
+}
 fn rut(p: vec2f) -> f32 {
-    var x: f32 = p.x+0.293*p.y+0.057*sin(1.24*p.y)-0.051;
-    return abs(abs(x)-0.356);
+    return abs(abs(lane(p))-0.441);
 }
 
 fn draw(pixel: vec2f) -> vec4f {
@@ -80,18 +60,18 @@ fn draw(pixel: vec2f) -> vec4f {
     var z: f32 = 1.65+3.36*a;
     var x: f32 = side*(0.29+b*2.71);
     var h: f32 = 0.44+0.329*c;
-    if (i == 0) { x = -2.08; z = 1.57; h = 2.104; }
-    if (i == 1) { x = -2.069; z = 1.78; h = 1.693; }
-    if (i == 2) { x = -1.81; z = 1.91; h = 1.091; }
-    if (i == 3) { x = 0.841; z = 2.21; h = 0.81; }
+    if (i == 0) { x = -2.571; z = 1.74; h = 2.761; }
+    if (i == 1) { x = -2.412; z = 1.88; h = 2.231; }
+    if (i == 2) { x = -2.367; z = 2.08; h = 1.401; }
+    if (i == 3) { x = 1.182; z = 2.21; h = 0.861; }
     if (i > 3 && rut(vec2f(x,z)) < 0.116) { return vec4f(0.0); }
 
     var root: vec3f = vec3f(x,fieldData(vec2f(x,z)).x-0.071,z);
-    var gust: f32 = uniforms.wind*(0.31+0.132*sin(2.0*t+z*1.91)+0.089*sin(4.0*t+x*2.21));
+    var gust: f32 = uniforms.wind*(0.29+0.113*sin(2.0*t+z*1.91)+0.089*sin(4.0*t+x*2.21));
     var tip: vec3f = root+vec3f((0.129+gust)*h+0.081*b,h*(1.0-0.21*gust),0.046*sin(t*3.0+k));
     var base: vec3f = root;
-    var joint: vec3f = mix(base,tip,0.57)-vec3f(0.057+0.131*gust,0.0,0.0);
-    var axis: vec3f = normalize(vec3f(0.41+gust+0.27*b,0.941-1.21*gust-0.27*b,0.57*c-0.31));
+    var joint: vec3f = mix(base,tip,0.51)-vec3f((0.216+0.231*gust)*h,0.0,0.0);
+    var axis: vec3f = normalize(vec3f(0.651+gust+0.26*b,0.861-0.91*gust-0.23*b,0.57*c-0.31));
     var head: vec3f = tip+axis*(0.203+0.11*b);
 
     if (pixel.x < 1.0) { return vec4f(root,1.0); }
@@ -104,7 +84,10 @@ fn draw(pixel: vec2f) -> vec4f {
     var m: vec3f = tip-eye;
     var lo: vec2f = min(min(p.xy/p.z,q.xy/q.z),m.xy/m.z);
     var hi: vec2f = max(max(p.xy/p.z,q.xy/q.z),m.xy/m.z);
-    var pad: f32 = 0.34/max(0.09,min(p.z,min(q.z,m.z)));
+    var elbow: vec3f = joint-eye;
+    lo = min(lo,elbow.xy/elbow.z);
+    hi = max(hi,elbow.xy/elbow.z);
+    var pad: f32 = 0.261/max(0.09,min(p.z,min(q.z,m.z)));
     return vec4f(lo-vec2f(pad),hi+vec2f(pad));
 }
 

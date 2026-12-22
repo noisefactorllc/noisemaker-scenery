@@ -24,30 +24,22 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+}
+
+fn camera() -> vec3f {
+    var t: f32 = 6.28318531*fract(uniforms.time);
+    return vec3f(0.41*(uniforms.travel-0.5)+0.073*sin(2.0*t),1.61+0.4*(uniforms.altitude-0.5)+0.04*sin(3.0*t),0.86*(uniforms.approach-0.5));
+}
+fn viewRay(uv: vec2f) -> vec3f {
+    var t: f32 = 6.28318531*fract(uniforms.time);
+    var plane: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.42);
+    plane = turn(plane,0.019*sin(t)+0.007*cos(3.0*t));
+    var yz: vec2f = turn(vec2f(plane.y,0.986),-0.084+0.039*(uniforms.altitude-0.5)+0.014*sin(2.0*t));
+    var xz: vec2f = turn(vec2f(plane.x,yz.y),0.081*(uniforms.travel-0.5)-0.028*cos(t)+0.254*(1.0-smoothstep(0.637,1.32,uniforms.resolution.x/uniforms.resolution.y)));
+    return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
 fn expose(c: vec3f) -> vec3f {
@@ -60,27 +52,6 @@ fn expose(c: vec3f) -> vec3f {
     var colorGain: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
-
-fn camera() -> vec3f {
-    var t: f32 = 6.28318531*fract(uniforms.time);
-    return vec3f(0.41*(uniforms.travel-0.5)+0.073*sin(2.0*t),1.61+0.4*(uniforms.altitude-0.5)+0.04*sin(3.0*t),0.86*(uniforms.approach-0.5));
-}
-fn viewRay(uv: vec2f) -> vec3f {
-    var t: f32 = 6.28318531*fract(uniforms.time);
-    var plane: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.42);
-    plane = turn(plane,0.019*sin(t)+0.007*cos(3.0*t));
-    var yz: vec2f = turn(vec2f(plane.y,0.986),-0.107+0.039*(uniforms.altitude-0.5)+0.014*sin(2.0*t));
-    var xz: vec2f = turn(vec2f(plane.x,yz.y),0.081*(uniforms.travel-0.5)-0.028*cos(t)+0.254*(1.0-smoothstep(0.637,1.32,uniforms.resolution.x/uniforms.resolution.y)));
-    return normalize(vec3f(xz.x,yz.x,xz.y));
-}
-fn pulse(phase: f32) -> f32 {
-    var p: f32 = abs(fract(phase+0.5)-0.5);
-    return exp(-187.0*p)+0.57*exp(-371.0*abs(p-0.021));
-}
-fn strike() -> f32 {
-    return uniforms.lightning*(pulse(fract(uniforms.time)-0.002)+0.81*pulse(fract(uniforms.time)-0.639));
-}
-
 // Airborne husks follow periodic arcs, silhouetted against the bright dry slot.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     var light: vec3f = vec3f(0.0);
