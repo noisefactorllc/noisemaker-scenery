@@ -21,7 +21,7 @@ fn tau() -> f32 { return 6.28318530718*fract(uniforms.time); }
 fn bell(x: f32) -> f32 { return exp(-x*x); }
 fn camera() -> vec3f {
     var t: f32 = tau();
-    return vec3f(1.77*(uniforms.travel-0.5)+0.143*sin(2.0*t),1.921+1.064*uniforms.altitude+0.079*sin(t),1.217*(uniforms.approach-0.5));
+    return vec3f(1.397*(uniforms.travel-0.5)+0.143*sin(2.0*t),1.921+1.064*uniforms.altitude+0.079*sin(t),1.217*(uniforms.approach-0.5));
 }
 
 // Each word holds a conservative list of facades for a horizontal fan of rays.

@@ -26,32 +26,26 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
 float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
-
+float tau() { return 6.28318530718*fract(time); }
+float bell(float x) { return exp(-x*x); }
+vec3 camera() {
+    float t = tau();
+    return vec3(1.397*(travel-0.5)+0.143*sin(2.0*t),1.921+1.064*altitude+0.079*sin(t),1.217*(approach-0.5));
+}
+vec3 viewRay(vec2 uv) {
+    float t = tau();
+    float tall = 1.0-smoothstep(0.63,1.57,resolution.x/resolution.y);
+    vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.271);
+    p = turn(p,0.069+0.021*sin(t)+0.011*sin(3.0*t));
+    vec2 yz = turn(vec2(p.y,1.018-0.249*tall),0.121+0.118*altitude+0.013*sin(2.0*t));
+    vec2 xz = turn(vec2(p.x,yz.y),-0.063*(travel-0.5)+0.039*sin(t)+0.113*tall);
+    return normalize(vec3(xz.x,yz.x,xz.y));
+}
 vec3 expose(vec3 c) {
     vec3 light = max(c,vec3(0.0));
     float peak = max(light.r,max(light.g,light.b));
@@ -61,22 +55,6 @@ vec3 expose(vec3 c) {
     vec3 film = x*(x+vec3(0.046))/(x*(x+vec3(0.25))+vec3(0.32));
     vec3 colorGain = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
-}
-
-float tau() { return 6.28318530718*fract(time); }
-float bell(float x) { return exp(-x*x); }
-vec3 camera() {
-    float t = tau();
-    return vec3(1.77*(travel-0.5)+0.143*sin(2.0*t),1.921+1.064*altitude+0.079*sin(t),1.217*(approach-0.5));
-}
-vec3 viewRay(vec2 uv) {
-    float t = tau();
-    float tall = 1.0-smoothstep(0.63,1.57,resolution.x/resolution.y);
-    vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.271);
-    p = turn(p,0.021*sin(t)+0.011*sin(3.0*t));
-    vec2 yz = turn(vec2(p.y,1.018-0.249*tall),0.121+0.118*altitude+0.013*sin(2.0*t));
-    vec2 xz = turn(vec2(p.x,yz.y),-0.063*(travel-0.5)+0.039*sin(t)+0.113*tall);
-    return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
 vec3 scatter(vec3 eye, vec3 d, float depth, float t) {
@@ -94,11 +72,11 @@ vec3 scatter(vec3 eye, vec3 d, float depth, float t) {
         float id = hashCell(cell);
         float dx = fract(q.x)-0.157-0.685*id;
         float len = fract(q.y)-0.491;
-        float width = 0.011+0.0061*dist+focus*0.023;
-        float streak = bell(dx/width)*bell(len*6.817)*sq(id);
+        float width = 0.007+0.0033*dist+focus*0.023;
+        float streak = bell(dx/width)*bell(len*6.817)*sq(id)*smoothstep(0.0,0.078,min(fract(q.y),1.0-fract(q.y)));
         float fade = smoothstep(0.0,0.271,depth-dist);
-        vec3 tint = mix(vec3(0.213,0.47,0.736),vec3(1.371,0.083,0.419),smoothstep(0.231,0.73,-d.x));
-        rainColor += tint*streak*fade*(0.261+0.12*cos(4.0*t+k));
+        vec3 tint = mix(vec3(0.271,0.617,0.871),vec3(1.371,0.083,0.419),smoothstep(0.231,0.73,-d.x));
+        rainColor += tint*streak*fade*(0.307+0.083*cos(4.0*t+k));
     }
     return rainColor*rain;
 }
@@ -113,7 +91,7 @@ vec4 draw(vec2 uv) {
     ivec2 delta = ivec2(round(3.0*dispersion*centered));
     vec3 a = texelFetch(worldTex,clamp(pixel+delta,ivec2(0),extent),0).rgb;
     vec3 b = texelFetch(worldTex,clamp(pixel-delta,ivec2(0),extent),0).rgb;
-    radiance += vec3(a.r-sampleColor.r,0.0,b.b-sampleColor.b)*0.287;
+    radiance += vec3(a.r-sampleColor.r,0.0,b.b-sampleColor.b)*0.121;
     vec3 flare = vec3(0.0);
     vec3 streak = vec3(0.0);
     for (int i = 0; i < 12; i++) {
@@ -129,7 +107,7 @@ vec4 draw(vec2 uv) {
         vec3 spark = texelFetch(worldTex,clamp(axis,ivec2(0),extent),0).rgb;
         streak += spark*smoothstep(2.0,6.0,max(spark.r,spark.b))/(1.0+abs(j-5.5));
     }
-    radiance += flare*0.054+streak*vec3(0.026,0.042,0.071);
+    radiance += flare*0.042+streak*vec3(0.026,0.042,0.071);
     float grain = (hashCell(vec2(pixel))-0.5)*0.007;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }

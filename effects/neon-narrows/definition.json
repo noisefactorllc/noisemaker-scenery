@@ -147,6 +147,29 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_curtain": {
+      "width": {
+        "scale": 0.45
+      },
+      "height": {
+        "scale": 0.45
+      },
+      "format": "rgba16f"
+    },
+    "_city": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
     }
   },
   "passes": [
@@ -169,14 +192,50 @@
       }
     },
     {
-      "name": "world",
-      "program": "world",
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "curtain",
+      "program": "curtain",
+      "inputs": {
+        "vaporTex": "_vapor"
+      },
+      "outputs": {
+        "color": "_curtain"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "city",
+      "program": "city",
       "inputs": {
         "blocksTex": "_blocks",
         "sectorsTex": "_sectors"
       },
       "outputs": {
+        "color": "_city"
+      }
+    },
+    {
+      "name": "world",
+      "program": "world",
+      "inputs": {
+        "cityTex": "_city",
+        "curtainTex": "_curtain",
+        "vaporTex": "_vapor"
+      },
+      "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {

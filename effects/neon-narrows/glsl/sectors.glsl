@@ -22,7 +22,7 @@ float tau() { return 6.28318530718*fract(time); }
 float bell(float x) { return exp(-x*x); }
 vec3 camera() {
     float t = tau();
-    return vec3(1.77*(travel-0.5)+0.143*sin(2.0*t),1.921+1.064*altitude+0.079*sin(t),1.217*(approach-0.5));
+    return vec3(1.397*(travel-0.5)+0.143*sin(2.0*t),1.921+1.064*altitude+0.079*sin(t),1.217*(approach-0.5));
 }
 
 // Each word holds a conservative list of facades for a horizontal fan of rays.
