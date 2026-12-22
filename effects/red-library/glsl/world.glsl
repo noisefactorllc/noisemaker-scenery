@@ -52,17 +52,20 @@ vec2 turn(vec2 p, float a) {
 }
 
 vec3 camera() {
-    return vec3(0.31*(travel-0.5),0.44*(altitude-0.5),-5.54+0.21*(approach-0.5));
+    return vec3(0.29+0.179*(travel-0.5),0.121+0.32*(altitude-0.5),-5.747+0.099*(approach-0.5));
 }
 vec3 viewRay(vec2 uv) {
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.31);
     film = turn(film,0.041*(travel-0.5));
-    vec2 yz = turn(vec2(film.y,0.785),0.557-0.046*(altitude-0.5));
-    vec2 xz = turn(vec2(film.x,yz.y),0.177*(travel-0.5));
+    vec2 yz = turn(vec2(film.y,0.811),0.527-0.046*(altitude-0.5));
+    vec2 xz = turn(vec2(film.x,yz.y),0.139*(travel-0.5)+0.037);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
-float azimuth(vec2 p) { return atan(p.y,p.x)*0.159154943+0.25; }
+float azimuth(vec2 p) {
+    if (dot(p,p)<0.0000000001) { return 0.25; }
+    return atan(p.y,p.x)*0.159154943+0.25;
+}
 float spiral() { return -fract(time)+0.007*(travel-0.5); }
 float squareWave(float x) { return abs(fract(x)-0.5); }
 vec2 cylinder(vec3 eye, vec3 ray, float radius) {
@@ -85,11 +88,11 @@ vec3 brass(vec3 p, vec3 n, vec3 ray, float patina) {
     float rim = sq(1.0-sat(-dot(ray,n)));
     float hot = 0.11+0.87*sat(n.y*0.86-0.56*n.x);
     float lamp = pow(sat(dot(reflection,normalize(vec3(0.2,-2.11,0.0)-p))),18.0);
-    float wear = 0.39+0.91*patina;
+    float wear = 0.43+0.79*patina;
     vec3 gold = mix(vec3(0.18,0.033,0.009),vec3(0.91,0.42,0.093),patina);
     vec3 col = gold*wear*(0.33*hot+0.34*rim+0.014+0.036*lightLevel(p));
-    col += vec3(1.81,0.94,0.316)*wear*(0.39*strip+2.91*glint+1.41*lamp);
-    return col*(0.43+1.12*polish);
+    col += vec3(1.81,0.94,0.316)*wear*(0.23*strip+2.71*glint+0.691*lamp);
+    return col*(0.37+1.03*polish);
 }
 
 // Radial coordinates repeat once per revolution, as the viewer drops two floors.
@@ -129,14 +132,14 @@ vec3 stacks(vec3 p, vec3 rd) {
         float h = dy/height;
         float w = abs(fract(u+0.24*(a-0.46)*dy)-0.5);
         float spine = 0.16+0.88*sqrt(sat(1.0-4.21*sq(w)));
-        vec3 leather = mix(vec3(0.031,0.004,0.003),vec3(0.58,0.014,0.005),a);
+        vec3 leather = mix(vec3(0.043,0.002,0.003),vec3(0.691,0.009,0.012),a);
         if (a < 0.073) { leather = vec3(0.014,0.105,0.096); }
         leather = mix(leather,vec3(0.42,0.12,0.021),step(0.91,b));
         float bands = smoothstep(0.39,0.468,squareWave(h*3.0+0.48));
         float foil = smoothstep(0.29,0.45,squareWave(13.0*h+6.14*a))*step(0.56,h)*step(h,0.81)*step(w,0.31);
         float stamp = 1.0-smoothstep(0.041,0.109,abs(length(vec2(w,(h-0.33)*3.1))-0.19));
-        leather += gilded*(0.39*bands+0.38*foil+0.39*stamp)*(0.19+1.11*patina)*(0.24+a);
-        col = leather*spine*back*(0.19+0.93*patina);
+        leather += gilded*(0.571*bands+0.61*foil+0.441*stamp)*(0.19+1.11*patina)*(0.24+a);
+        col = leather*spine*back*(0.17+0.84*patina);
         if (dy > height || w > 0.479) { col = wine*0.061; }
         if (dy < 0.091) {
             col = wine*(0.29+0.79*patina)+gilded*exp(-76.0*abs(dy-0.063));
@@ -154,7 +157,7 @@ vec3 stacks(vec3 p, vec3 rd) {
             col = brass(p,normal,rd,patina)*2.41;
         }
     }
-    col += vec3(1.7,0.46,0.062)*lamps*(0.86*exp(-6.61*d)+0.081*exp(-1.21*d));
+    col += vec3(1.7,0.46,0.062)*lamps*(0.773*exp(-6.61*d)+0.059*exp(-1.21*d));
     return col;
 }
 
@@ -180,10 +183,72 @@ float baluster(float u, float y) {
     return min(brace,abs(y-0.343)-0.041);
 }
 
+// Project the ray cone onto the gallery cylinder. The stair rises
+// along the tangent, so its cross-rail footprint also depends on pitch.
+vec2 railWidth(vec3 p, vec3 rd, float dist, float pitch) {
+    float r = length(p.xz);
+    vec2 n = p.xz/r;
+    float rise = pitch/(6.28318531*r);
+    float oblique = max(0.047,abs(dot(rd.xz,n)));
+    float u = dot(rd.xz,vec2(-n.y,n.x));
+    float v = rd.y+rise*u;
+    float pixel = dist*0.793/min(resolution.y,1.31*resolution.x);
+    return min(vec2(0.153),pixel*sqrt(vec2(1.0+sq(u/oblique),1.0+rise*rise+sq(v/oblique))));
+}
+float railCover(float dist, float w) {
+    return 1.0-smoothstep(-w,w,dist);
+}
+vec4 overlayRail(vec4 behind, vec3 metal, float depth, float coverage) {
+    float t = behind.a;
+    if (coverage>=0.5) { t = depth; }
+    return vec4(mix(behind.rgb,metal,coverage),t);
+}
+// A brushed line becomes a broad reflection when its groove is smaller
+// than a pixel. Let widely spaced patina survive the finer polish.
+vec3 spunGold(vec3 p, vec3 rd, float u, float v, vec2 w, float inward) {
+    float abrasion = 1.0-smoothstep(0.19,0.81,max(11.0*w.x,31.0*w.y));
+    float emboss = exp(-sq(36.0*w.y));
+    float brush = noise2(vec2(5.0*squareWave(u),v*31.0))-0.5;
+    float stain = noise2(vec2(2.38*squareWave(u),v*4.07));
+    float wear = 0.29+0.33*stain+0.27*abrasion*brush;
+    vec2 radial = normalize(p.xz)*inward;
+    vec3 n = normalize(vec3(radial.x,0.29+0.251*emboss*sin(v*31.0),radial.y));
+    if (dot(n,rd)>0.0) { n = -n; }
+    vec3 metal = brass(p,n,rd,wear);
+    float edge = 0.57+0.19*exp(-sq(77.0*w.y))*cos(72.0*v);
+    vec3 polishTint = metal/(vec3(1.0)+0.89*metal);
+    float catching = max(smoothstep(0.013,0.071,w.x+0.57*w.y),smoothstep(4.1,10.1,length(p-camera())));
+    vec3 burnish = vec3(0.087,0.036,0.0063)+vec3(0.271,0.102,0.0081)*catching;
+    return polishTint*edge*mix(vec3(1.0),vec3(1.37,0.88,0.41),catching)+burnish*(0.41+0.79*stain);
+}
+
 vec4 archive(vec3 eye, vec3 rd) {
     float t = cylinder(eye,rd,8.67).y;
     vec3 p = eye+rd*t;
     vec3 color = stacks(p,rd);
+    // Each fluted pier stands clear of its bookcase. Project the bay
+    // center back into the cylindrical gallery before testing its shaft.
+    float probe = cylinder(eye,rd,8.57).y;
+    vec3 back = eye+probe*rd;
+    float phi = (floor(22.0*(azimuth(back.xz)+spiral())+0.5)/22.0-spiral())*6.28318531;
+    vec2 column = turn(vec2(0.0,-8.57),phi);
+    float nearT = cylinder(eye-vec3(column.x,0.0,column.y),rd,0.164).x;
+    if (nearT>0.0 && nearT<t) {
+        vec3 pos = eye+rd*nearT;
+        vec2 radial = normalize(pos.xz-column);
+        vec2 along = vec2(-radial.y,radial.x);
+        float flute = sin(6.28318531*18.0*azimuth(radial));
+        float fillet = squareWave(course(pos)+0.5);
+        vec2 bump = radial+0.31*along*flute;
+        vec3 n = normalize(vec3(bump.x,0.0,bump.y));
+        float candle = exp(-13.0*abs(fract(course(pos))-0.61));
+        vec3 oak = vec3(0.219,0.009,0.004)*sq(0.69+0.27*flute);
+        color = oak*(0.43+3.71*candle+0.51*noise2(vec2(phi,0.7*pos.y)));
+        if (fillet<0.067 || abs(fillet-0.081)<0.009) {
+            color = brass(pos,normalize(n+vec3(0.0,0.74*cos(147.0*fillet),0.0)),rd,0.57);
+        }
+        t = nearT;
+    }
     float s = cylinder(eye,rd,8.32).y;
     vec3 lamp = eye+rd*s;
     float lampX = squareWave((azimuth(lamp.xz)+spiral())*22.0+0.5)*2.382;
@@ -193,7 +258,7 @@ vec4 archive(vec3 eye, vec3 rd) {
         t = s;
     }
     float glare = length(vec2(lampX,lampY));
-    color += vec3(1.41,0.34,0.032)*lamps*(0.081/(0.012+glare*glare)+0.14*exp(-1.8*glare));
+    color += vec3(1.41,0.34,0.032)*lamps*(0.049/(0.012+glare*glare)+0.14*exp(-1.8*glare));
     float rimT = cylinder(eye,rd,6.62).y;
     vec3 rim = eye+rd*rimT;
     float edge = course(rim);
@@ -201,16 +266,10 @@ vec4 archive(vec3 eye, vec3 rd) {
     float a = azimuth(rim.xz)+spiral();
     float u = a*72.0;
     float y = gate*3.27-0.42;
-    float bar = baluster(u,y);
-    float noise = 0.21+0.59*noise2(vec2(5.0*fract(u),36.0*y));
-    vec3 n = normalize(vec3(-rim.x,sin(y*41.0)*6.1,-rim.z));
-    vec3 brasswork = brass(rim,n,rd,noise);
-    if (gate < 0.027 || gate > 0.916) {
-        return vec4(brasswork*(0.21+0.53*sq(sin(131.0*gate))),rimT);
-    }
-    if (bar < 0.0 && y < 0.41) {
-        return vec4(brasswork*(0.69+0.42*sin(u*6.28318531)),rimT);
-    }
+    vec2 w = railWidth(rim,rd,rimT,0.0);
+    float frame = railCover(abs(fract(gate+0.0285+0.5)-0.5)*3.27-0.1815,w.y);
+    float rail = railCover(max(baluster(u,y),y-0.41),max(w.x,w.y));
+    float cover = max(frame,rail);
     float floorY = (floor(edge)-2.0*spiral())*3.27-1.91;
     float floorT = (rim.y-floorY)/max(0.0001,-rd.y)+rimT;
     if (floorT < t && rd.y < 0.0) {
@@ -219,9 +278,15 @@ vec4 archive(vec3 eye, vec3 rd) {
         float v = azimuth(q.xz)+spiral();
         float grain = noise2(vec2(fract(v)*331.0,radius*68.21));
         float inlay = exp(-87.0*abs(radius-6.91))+exp(-87.0*abs(radius-8.01));
-        color = vec3(0.161,0.033,0.009)*(0.13+0.26*grain)+vec3(0.81,0.29,0.063)*inlay;
+        color = vec3(0.161,0.033,0.009)*(0.13+0.26*grain)+vec3(0.79,0.31,0.092)*inlay;
         color += vec3(1.81,0.47,0.079)*lamps*exp(-22.0*squareWave(v*22.0+0.5))*grain;
         t = floorT;
+    }
+    if (cover>0.0) {
+        vec3 metal = spunGold(rim,rd,u,y,w,-1.0);
+        float rings = 0.49-0.26*exp(-sq(w.y*71.0))*cos(gate*262.0);
+        float wash = 0.73+0.19*sin(u*6.28318531);
+        return overlayRail(vec4(color,t),metal*mix(wash,rings,frame),rimT,cover);
     }
     return vec4(color,t);
 }
@@ -243,36 +308,92 @@ vec4 sphereHit(vec3 eye, vec3 ray, vec3 center, float radius) {
     return vec4((h-f*ray)/radius,-b-f);
 }
 
-
 vec3 patinated(vec3 p, vec3 n, vec3 rd, vec2 uv) {
-    float mottling = noise2(uv*35.0);
-    float pits = noise2(uv*329.0);
-    float grain = noise2(uv*vec2(46.0,147.0));
-    float grime = sat(0.31*mottling+0.49*pits+0.34*grain-0.027);
-    vec3 bent = normalize(n+vec3(0.19*pits-0.095,0.13*mottling-0.065,0.11*grain-0.055));
-    vec3 r = reflect(rd,bent);
-    float y = sat(0.47+0.53*r.y);
-    float a = azimuth(r.xz)+spiral();
-    float c = squareWave(22.0*a);
-    float lamp = exp(-5.4*c-12.0*abs(y-0.67));
-    float window = pow(sat(dot(r,normalize(vec3(-0.39,0.93,0.24)))),11.0);
-    vec3 sheen = brass(p,bent,rd,grime);
-    vec3 light = vec3(1.0,0.49,0.173)*(0.052+lamp*3.6+0.11*y+window*2.7);
-    return (sheen*0.51+light*(0.12+0.49*grime))*(0.41+0.62*grime);
+    float broadWear = fbm(uv * 11.5);
+    float fineBrush = noise2(uv * vec2(52.0, 140.0));
+    float microPit = noise2(uv * 195.0);
+    float patina = sat(0.223 + 0.189 * broadWear + 0.221 * fineBrush + 0.131 * microPit);
+
+    // Subtle brushed bronze normal without noisy blotch distortion
+    vec3 bent = normalize(n + vec3(0.065 * (fineBrush - 0.5), 0.055 * (broadWear - 0.5), 0.065 * (microPit - 0.5)));
+    vec3 r = reflect(rd, bent);
+    float y = sat(0.48 + 0.52 * r.y);
+    float a = azimuth(r.xz) + spiral();
+    float c = squareWave(22.0 * a);
+    float lamp = exp(-5.2 * c - 11.5 * abs(y - 0.66));
+    float skylight = pow(sat(dot(r, normalize(vec3(-0.46, 0.85, 0.24)))), 14.0);
+    float fres = 0.18 + 0.82 * pow(1.0 - sat(-dot(bent, rd)), 3.0);
+
+    // Warm hand-rubbed golden-brass ridges + deep antique umber-bronze hollows + whisper of verdigris oxidation
+    vec3 darkBronze = vec3(0.073, 0.027, 0.016);
+    vec3 warmBrass = vec3(0.621, 0.30, 0.118);
+    vec3 verdigris = vec3(0.055, 0.19, 0.17);
+    vec3 baseMetal = mix(darkBronze, warmBrass, smoothstep(0.24, 0.78, patina));
+    float oxid = smoothstep(0.72, 0.90, 1.0 - broadWear) * (1.0 - smoothstep(0.35, 0.85, n.y));
+    baseMetal = mix(baseMetal, verdigris, oxid * 0.32);
+
+    float arc = max(0.0,1.0-abs(r.y-0.671)*6.71);
+    vec3 sheen = brass(p,bent,rd,0.29+0.56*patina);
+    sheen += vec3(0.59,0.333,0.137)*sq(arc)*sat(0.11-r.x);
+    vec3 sunGlint = vec3(2.17, 1.51, 0.91) * (skylight * 1.85 + lamp * 2.15) * (0.45 + 0.65 * polish);
+    float scuff = noise2(uv*vec2(23.0,871.0));
+    float hairline = smoothstep(0.71,0.91,scuff)*(0.16+0.49*patina);
+    vec3 aged = vec3(0.091,0.057,0.031)*hairline;
+    return aged+baseMetal * (0.117 + 0.293 * lightLevel(p)) + sheen * 0.56 + sunGlint * (0.16 + 0.49 * fres);
 }
 
-// The newel heads echo the etched meridians of the brass model overhead.
+// Etched antique golden celestial finial globe on foreground newel post (rich brass luster, crisp meridian lines)
 vec3 finial(vec3 p, vec3 n, vec3 rd) {
     float a = azimuth(n.xz);
-    vec2 uv = vec2(2.0*a,asin(clamp(n.y,-1.0,1.0))*0.31830989);
-    float meridian = squareWave(a*16.0);
-    float circle = squareWave(uv.y*9.0+0.5);
-    float ecliptic = squareWave(dot(n,vec3(0.21,0.64,-0.37))*5.0);
-    float line = min(circle,min(meridian,ecliptic));
-    float gold = 1.0-smoothstep(0.012,0.059,line);
-    float equator = 1.0-smoothstep(0.002,0.019,abs(abs(n.y)-0.062));
-    vec3 col = patinated(p,n,rd,uv*0.46);
-    return col*(0.59+0.91*gold+1.29*equator)+vec3(0.39,0.19,0.048)*(0.46*gold+equator);
+    vec2 uv = vec2(2.0 * a, asin(clamp(n.y, -1.0, 1.0)) * 0.31830989);
+    float meridian = squareWave(a * 16.0);
+    float circle = squareWave(uv.y * 9.0 + 0.5);
+    float ecliptic = squareWave(dot(n, vec3(0.21, 0.64, -0.37)) * 5.0);
+    float line = min(circle, min(meridian, ecliptic));
+    // Fine engraved gilt star-chart grid lines
+    float groove = 1.0 - smoothstep(0.008, 0.032, line);
+    float equator = 1.0 - smoothstep(0.003, 0.018, abs(abs(n.y) - 0.055));
+    vec3 col = patinated(p, n, rd, uv * 0.55);
+    float compass = abs(abs(n.y)-0.412);
+    float etch = squareWave(a*48.0+0.5);
+    float marker = 1.0-smoothstep(0.016,0.041,compass+etch*0.21);
+    col += vec3(0.67,0.313,0.093)*marker;
+    // Warm sunlit upper-left sheen across the spherical celestial finial
+    float keyLit = sat(dot(n, normalize(vec3(-0.52, 0.78, -0.34))));
+    col *= 0.73 + 0.65 * keyLit;
+    col = mix(col, vec3(1.45, 0.94, 0.34) * (0.55 + 0.75 * keyLit), sat(groove * 0.68 + equator * 0.85));
+    return col;
+}
+
+// Translucent etched golden-amber central armillary lantern sphere
+vec3 globeLight(vec3 n, vec3 rd, float t) {
+    float u = azimuth(n.xz);
+    float line = min(squareWave(u * 16.0 + 0.5), squareWave(n.y * 5.0 + 0.5));
+    float ecliptic = squareWave(dot(n, vec3(0.28, 0.76, -0.32)) * 4.0);
+    float filigree = min(line, ecliptic);
+    float wireMask = smoothstep(0.036, 0.093, filigree);
+    float swirl = fbm(vec2(14.0 * cos(u * 6.28318531 + t) + n.y * 5.2, 18.0 * n.y + 9.0 * sin(u * 6.28318531 + t)));
+    float centerHot = pow(sat(-dot(rd, n)), 1.65);
+    float limbWarm = pow(1.0 - sat(-dot(rd, n)), 2.2);
+
+    vec3 deepAmber = vec3(0.39, 0.11, 0.032);
+    vec3 coreGold = vec3(2.81, 1.51, 0.531);
+    vec3 glass = mix(deepAmber, coreGold, sat(0.051 + 0.631 * centerHot + 0.371 * (swirl-0.37))) * (0.457 + 0.753 * lamps);
+    glass += vec3(1.45, 0.78, 0.24) * limbWarm * 0.55;
+    vec3 darkBrassWire = vec3(0.071, 0.037, 0.011) * (0.65 + 0.65 * centerHot);
+    // Refract into the globe. Evaluate both the far engraving and a
+    // small, flickering flame along the resulting internal chord.
+    float mu = sat(-dot(rd,n));
+    vec3 inside = 0.699*rd+(0.699*mu-sqrt(0.511399+0.488601*mu*mu))*n;
+    vec3 back = n-2.0*inside*dot(n,inside);
+    float rear = min(squareWave(16.0*azimuth(back.xz)+0.5),squareWave(back.y*5.0+0.5));
+    vec3 heart = n+inside*sat(-dot(n,inside));
+    float ember = exp(-21.0*dot(heart,heart))*(0.79+0.21*sin(t*7.0+3.0*swirl));
+    vec3 r = reflect(rd,n);
+    float window = pow(sat(dot(r,normalize(vec3(-0.62,0.79,-0.36)))),29.0);
+    glass *= 0.56+0.44*smoothstep(0.01,0.119,rear);
+    glass += vec3(5.91,3.73,1.31)*ember*lamps;
+    return mix(darkBrassWire,glass,wireMask)+vec3(2.7,1.631,0.74)*window;
 }
 
 // The helix and the camera share a screw motion. Cut a horizontal tread
@@ -284,32 +405,61 @@ vec4 steps(vec3 eye, vec3 rd, vec4 behind) {
     float dy = 0.068125;
     float clocking = 0.007*(travel-0.5);
     if (rd.y < -0.001) {
-        float tick = floor((eye.y+5.51)/dy);
+        float tick = floor((eye.y+3.31)/dy);
         float stride = -dy/rd.y;
-        float dist = (eye.y+5.51-dy*tick)/(-rd.y);
+        float dist = 0.0;
+        // Angular speed outside the well is bounded by horizontal speed
+        // divided by inner radius. Never jump across the entry to the well.
+        float maxTick = 1.001+15.28*length(rd.xz)*stride/3.88;
+        float skipped = 0.0;
         for (int i = 0; i < 128; i++) {
+            if (float(i)+skipped>=128.0) { break; }
+            dist = (eye.y+3.31-dy*tick)/(-rd.y);
             if (dist > last) { break; }
             if (dist > inside.x && dist < inside.y) {
                 float skip = ceil((inside.y-dist)/stride);
-                dist += skip*stride;
                 tick -= skip;
+                dist = (eye.y+3.31-dy*tick)/(-rd.y);
                 if (dist > last) { break; }
             }
             vec3 p = eye+rd*dist;
             float angle = -stairsAngle(p);
             float v = 96.0*(fract(angle+tick/96.0+0.5)-0.5);
+            if (abs(v)>6.01+maxTick) {
+                float spare = floor((abs(v)-6.01)/maxTick);
+                if (dist<=inside.x) { spare = min(spare,max(0.0,floor((inside.x-dist)/stride)-1.0)); }
+                tick -= 1.0+spare;
+                skipped += spare;
+                continue;
+            }
             float radius = length(p.xz);
             if (abs(v) <= 0.5 && radius >= 3.88 && radius <= 6.65) {
                 float u = radius-3.88;
                 float rim = min(u,2.77-u);
-                float dentil = squareWave(14.0*u);
-                float metal = noise2(vec2(37.0*u,11.0*v+tick));
-                float lattice = abs(length(vec2(dentil,v*3.8))-0.41);
-                float swirl = min(lattice,abs(0.23-abs(v+0.11*sin(u*32.64))));
+                // Measure the stair pixel along and across the tread.
+                // Roll the perforations down to their average open area.
+                float pixel = dist*0.751/min(resolution.y,resolution.x*1.31);
+                vec2 outward = p.xz/radius;
+                float slope = 1.0/max(0.059,-rd.y);
+                float du = pixel*sqrt(1.0+sq(dot(outward,rd.xz)*slope));
+                float dv = pixel*sqrt(1.0+sq(dot(vec2(-outward.y,outward.x),rd.xz)*slope))*15.279/radius;
+                float metal = noise2(vec2(7.0*u,3.71*v+tick));
+                float brush = noise2(vec2(37.0*u,11.0*v+tick))-0.5;
+                metal += 0.29*brush*(1.0-smoothstep(0.39,0.97,max(37.0*du,11.0*dv)));
+                vec2 punch = vec2(squareWave(u*5.71+0.5),abs(v)*1.97);
+                float hole = length(punch);
+                float width = min(0.39,max(du*5.71,dv*1.97));
+                float clear = 1.0-smoothstep(0.129,0.37,width);
+                float voids = mix(0.33,railCover(hole-0.337,width),clear);
+                float bevel = mix(0.089,railCover(abs(hole-0.353)-0.047,width),clear);
                 vec3 hot = brass(p,vec3(0.0,1.0,0.0),rd,metal);
                 hot /= vec3(1.0)+hot*1.41;
-                vec3 col = vec3(0.051,0.019,0.014)*(0.58+1.13*metal);
-                col += hot*(0.38*(1.0-smoothstep(0.03,0.105,swirl))+0.63*smoothstep(0.38,0.47,abs(v)));
+                vec3 col = vec3(0.057,0.026,0.021)*(0.61+0.89*metal);
+                float trim = railCover(abs(abs(v)-0.436)-0.026,dv)*min(1.0,0.045/dv);
+                float strand = railCover(abs(abs(v)-0.311+0.087*cos(35.88*u))-0.019,dv);
+                col += hot*(0.331*strand+0.691*bevel);
+                col *= 1.0-0.87*voids;
+                col += (vec3(0.151,0.057,0.013)+hot)*trim;
                 if (rim < 0.086) { col += hot*0.51; }
                 col += vec3(0.17,0.047,0.012)*metal*sq(sin(6.283185*angle*11.0+69.11504*fract(time)));
                 hit = vec4(col*(0.26+0.74*smoothstep(0.0,0.19,rim)),dist);
@@ -324,57 +474,34 @@ vec4 steps(vec3 eye, vec3 rd, vec4 behind) {
                     vec3 q = eye+rd*t;
                     float r = dot(q.xz,edge);
                     if (t >= dist && t < min(dist+stride,last) && r > 3.88 && r < 6.65) {
-                        float lathe = sq(sin(104.0*r));
+                        float lathe = 0.361+0.149*sin(31.0*r)+0.29*noise2(vec2(11.0*r,tick));
                         hit = vec4(vec3(0.069,0.024,0.009)*(0.23+lathe),t);
                         break;
                     }
                 }
             }
-            dist += stride;
             tick -= 1.0;
-        }
-    }
-    for (int j = 0; j < 3; j++) {
-        float radius = 3.88+0.051*(float(j)-1.0);
-        vec2 roots = cylinder(eye,rd,radius);
-        for (int i = 0; i < 2; i++) {
-            float t = roots[i];
-            if (t < 0.0 || t > hit.a) { continue; }
-            vec3 p = eye+t*rd;
-            float v = 6.54*(fract((p.y+5.51)/6.54-stairsAngle(p)+0.5)-0.5);
-            float u = -stairsAngle(p)*48.0;
-            float dist = baluster(u,(v-0.47)*0.81);
-            float cap = abs(v-0.935);
-            if (cap > 0.081 && (j != 1 || v > 0.87 || (dist > 0.0 && v > 0.104) || v < -0.23)) { continue; }
-            float d = 0.18+0.63*noise2(vec2(8.0*u,39.0*v));
-            vec3 n = normalize(vec3(p.x,53.0*(v-0.935),p.z));
-            if (cap > 0.081) {
-                n = normalize(vec3(p.x+4.1*sin(19.0*u),sin(v*23.0)*5.2,p.z));
-            }
-            if (dot(n,rd) > 0.0) { n = -n; }
-            vec3 metal = brass(p,n,rd,d);
-            float rim = 0.46+0.44*sq(sin(106.0*v));
-            if (v > -0.18 && v < 0.014) { rim = 0.067; }
-            hit = vec4(metal*rim,t);
         }
     }
     // A second rail hugs the edge of the stair beside the galleries.
     float outer = cylinder(eye,rd,6.51).y;
     if (outer < hit.a) {
         vec3 p = eye+outer*rd;
-        float v = 6.54*(fract((p.y+5.51)/6.54-stairsAngle(p)+0.5)-0.5);
+        float v = 6.54*(fract((p.y+3.31)/6.54-stairsAngle(p)+0.5)-0.5);
         float u = stairsAngle(p)*72.0;
         float d = baluster(u,(v-0.49)*0.84);
-        if ((d < 0.0 && v <= 0.87) || abs(v-0.92) < 0.048 || abs(v) < 0.103) {
-            vec3 n = normalize(vec3(-p.x,4.9*sin(41.0*v),-p.z));
-            vec3 gilt = brass(p,n,rd,0.26+0.39*noise2(vec2(6.0*u,v*41.0)));
-            hit = vec4(gilt*(0.34+0.41*sq(sin(72.0*v))),outer);
+        vec2 w = railWidth(p,rd,outer,-6.54);
+        float cover = railCover(max(d,v-0.87),max(w.x,0.84*w.y));
+        float band = railCover(min(abs(v-0.92)-0.048,abs(v)-0.103),w.y);
+        if (max(cover,band)>0.0) {
+            vec3 gilt = spunGold(p,rd,u,v,w,-1.0);
+            hit = overlayRail(hit,gilt*(0.79+0.19*band),outer,max(cover,band));
         }
     }
     float chainR = cylinder(eye,rd,6.39).y;
     if (chainR < hit.a) {
         vec3 p = eye+chainR*rd;
-        float v = 6.54*(fract((p.y+5.51)/6.54-stairsAngle(p)+0.5)-0.5);
+        float v = 6.54*(fract((p.y+3.31)/6.54-stairsAngle(p)+0.5)-0.5);
         float x = 1.67*squareWave(stairsAngle(p)*24.0+0.5);
         float d = length(vec2(x,v-1.48));
         if (d < 0.144 || (x < 0.023 && v > 0.89 && v < 1.56)) {
@@ -387,21 +514,55 @@ vec4 steps(vec3 eye, vec3 rd, vec4 behind) {
         float shine = lamps*0.031/(0.019+d*d);
         hit = vec4(hit.rgb+vec3(1.06,0.32,0.061)*shine,hit.a);
     }
+    // Far wall first, then the near wall in reverse radial order.
+    for (int side = 0; side<2; side++) {
+        for (int ring = 0; ring<3; ring++) {
+            int j = 2-ring;
+            if (side==1) { j = ring; }
+            float radius = 3.88+0.051*(float(j)-1.0);
+            vec2 roots = cylinder(eye,rd,radius);
+            float t = roots[1-side];
+            if (t < 0.0 || t > hit.a) { continue; }
+            vec3 p = eye+t*rd;
+            float v = 6.54*(fract((p.y+3.31)/6.54-stairsAngle(p)+0.5)-0.5);
+            float u = -stairsAngle(p)*48.0;
+            float dist = baluster(u,(v-0.47)*0.81);
+            vec2 w = railWidth(p,rd,t,-6.54);
+            float cover = 0.0;
+            if (j==1) {
+                float support = max(min(dist,v-0.104),max(v-0.87,-0.23-v));
+                cover = railCover(support,max(1.161*w.x,0.81*w.y));
+            }
+            float cap = railCover(abs(v-0.935)-0.081,w.y);
+            if (max(cap,cover)<=0.0) { continue; }
+            vec3 metal = spunGold(p,rd,u,v,w,1.0);
+            float recess = smoothstep(-0.18-w.y,-0.18+w.y,v)*(1.0-smoothstep(0.014-w.y,0.014+w.y,v));
+            metal *= 1.0-0.86*recess;
+            if (cap>0.0) {
+                vec3 n = normalize(vec3(p.x,53.0*(v-0.935),p.z));
+                if (dot(n,rd)>0.0) { n = -n; }
+                float rim = 0.53-0.17*cos(212.0*v)*exp(-sq(173.0*w.y));
+                vec3 top = brass(p,n,rd,0.41);
+                metal = mix(metal,top*rim,cap);
+            }
+            hit = overlayRail(hit,metal,t,max(cap,cover));
+        }
+    }
     // Solid boss at the top of every fourth post, repeated on deeper turns.
     for (int j = 0; j < 12; j++) {
         float a = float(j)/12.0-0.029;
         vec2 q = turn(vec2(0.0,-3.88),6.28318531*(a-clocking));
         float t = dot(q-eye.xz,rd.xz)/max(0.0001,dot(rd.xz,rd.xz));
         if (t < 0.0 || t > hit.a+0.36) { continue; }
-        float top = -4.376+6.54*a;
+        float top = -2.176+6.54*a;
         top += 6.54*floor((eye.y+rd.y*t-top)/6.54+0.5);
         vec3 center = vec3(q.x,top,q.y);
-        vec4 h = sphereHit(eye,rd,center,0.129);
+        vec4 h = sphereHit(eye,rd,center,0.105);
         if (h.a < hit.a) {
             vec3 p = eye+rd*h.a;
             hit = vec4(finial(p,h.xyz,rd),h.a);
         }
-        vec4 base = sphereHit(eye,rd,center-vec3(0.0,0.138,0.0),0.102);
+        vec4 base = sphereHit(eye,rd,center-vec3(0.0,0.118,0.0),0.081);
         if (base.a < hit.a) {
             float rib = sin(base.y*19.0);
             vec3 n = normalize(base.xyz+vec3(0.0,0.37*rib,0.0));
@@ -425,53 +586,64 @@ vec4 steps(vec3 eye, vec3 rd, vec4 behind) {
         if (u > -0.095 && u < 0.046 && dist > 0.0 && dist < hit.a && abs(v) <= 0.073 && abs(pitchHeight(p)-1.016) < 0.007) {
             vec3 n = normalize(vec3(-0.411*p.z,5.09,0.411*p.x)+vec3(p.x,0.0,p.z)*sin(61.0*v)*0.16);
             vec3 bronze = patinated(p,n,rd,vec2(u*34.0,v));
+            float worn = smoothstep(0.037,0.059,abs(v)+0.017*noise2(vec2(371.0*u,71.0*v)));
+            float scuff = smoothstep(0.47,0.81,noise2(vec2(193.0*u,93.0*v)));
+            vec3 lacquer = vec3(0.131,0.011,0.004)*(0.39+0.71*lightLevel(p));
+            bronze = mix(bronze,0.57*bronze+lacquer,(1.0-worn)*(1.0-scuff));
+            bronze += vec3(0.41,0.173,0.031)*worn*sq(sat(0.71-0.53*rd.x));
             float trim = 1.0-smoothstep(0.002,0.005,abs(abs(v)-0.058));
             hit = vec4(bronze+vec3(0.46,0.21,0.093)*trim,dist);
         }
     }
-    for (int j = 0; j < 3; j++) {
-        float radius = 5.09+0.067*(float(j)-1.0);
-        vec2 roots = cylinder(eye,rd,radius);
-        for (int i = 0; i < 2; i++) {
-            float t = roots[i];
+    // Far wall first, then the near wall in reverse radial order.
+    for (int side = 0; side<2; side++) {
+        for (int ring = 0; ring<3; ring++) {
+            int j = 2-ring;
+            if (side==1) { j = ring; }
+            float radius = 5.09+0.067*(float(j)-1.0);
+            vec2 roots = cylinder(eye,rd,radius);
+            float t = roots[1-side];
             if (t < 0.0 || t > hit.a) { continue; }
             vec3 p = eye+t*rd;
             if (stairsAngle(p) > 0.046 || stairsAngle(p) < -0.095) { continue; }
             float v = pitchHeight(p);
             float u = stairsAngle(p)*48.0;
             float dist = baluster(u,(v-0.47)*0.81);
-            float cap = abs(v-0.935);
-            if (cap > 0.081 && (j != 1 || v > 0.87 || (dist > 0.0 && v > 0.104) || v < -0.23)) { continue; }
-            float d = noise2(vec2(21.0*u,105.0*v));
-            vec3 n = normalize(vec3(p.x,53.0*(v-0.935),p.z));
-            if (cap > 0.081) {
-                n = normalize(vec3(p.x+4.1*sin(19.0*u),sin(v*23.0)*5.2,p.z));
+            vec2 w = railWidth(p,rd,t,13.08);
+            float cover = 0.0;
+            if (j==1) {
+                float support = max(min(dist,v-0.104),max(v-0.87,-0.23-v));
+                cover = railCover(support,max(0.891*w.x,0.81*w.y));
             }
-            if (dot(n,rd) > 0.0) { n = -n; }
-            vec3 metal = brass(p,n,rd,d);
-            float rim = 0.26+0.34*sq(sin(106.0*v));
-            if (cap < 0.081) {
-                metal = patinated(p,n,rd,vec2(u*0.74,v));
-                rim = 0.51+0.36*sq(sin(106.0*v));
+            float cap = railCover(abs(v-0.935)-0.081,w.y);
+            if (max(cap,cover)<=0.0) { continue; }
+            vec3 metal = spunGold(p,rd,u,v,w,1.0);
+            float recess = smoothstep(-0.18-w.y,-0.18+w.y,v)*(1.0-smoothstep(0.014-w.y,0.014+w.y,v));
+            metal *= 1.0-0.86*recess;
+            if (cap>0.0) {
+                vec3 n = normalize(vec3(p.x,53.0*(v-0.935),p.z));
+                if (dot(n,rd)>0.0) { n = -n; }
+                float rim = 0.53-0.17*cos(212.0*v)*exp(-sq(173.0*w.y));
+                vec3 top = patinated(p,n,rd,vec2(u*0.74,v));
+                metal = mix(metal,top*rim,cap);
             }
-            if (v > -0.18 && v < 0.014) { rim = 0.067; }
-            hit = vec4(metal*rim,t);
+            hit = overlayRail(hit,metal,t,max(cap,cover));
         }
     }
     for (int j = 0; j < 2; j++) {
-        float a = float(j)/16.0-0.022;
+        float a = float(j)/16.0-0.019;
         vec2 q = turn(vec2(0.0,-5.09),6.28318531*(a-clocking));
         float t = dot(q-eye.xz,rd.xz)/max(0.0001,dot(rd.xz,rd.xz));
         if (t < 0.0 || t > hit.a+0.36) { continue; }
-        float top = -0.776-13.08*a;
+        float top = -0.744-13.08*a;
         top += 13.08*floor((eye.y+rd.y*t-top)/13.08+0.5);
         vec3 center = vec3(q.x,top,q.y);
-        vec4 h = sphereHit(eye,rd,center,0.129);
+        vec4 h = sphereHit(eye,rd,center,0.105);
         if (h.a < hit.a) {
             vec3 p = eye+rd*h.a;
             hit = vec4(finial(p,h.xyz,rd),h.a);
         }
-        vec4 base = sphereHit(eye,rd,center-vec3(0.0,0.138,0.0),0.102);
+        vec4 base = sphereHit(eye,rd,center-vec3(0.0,0.118,0.0),0.081);
         if (base.a < hit.a) {
             float rib = sin(base.y*19.0);
             vec3 n = normalize(base.xyz+vec3(0.0,0.37*rib,0.0));
@@ -491,9 +663,10 @@ vec4 bandHit(vec3 q, vec3 rd, vec3 axis, float radius, float halfWidth, float th
     float den = dot(v,v);
     vec4 hit = vec4(0.0,0.0,0.0,limit);
     if (abs(b) > 0.00001) {
-        float t = (-a-sign(b)*halfWidth)/b;
+        float side = 2.0*step(0.0,b)-1.0;
+        float t = (-a-side*halfWidth)/b;
         if (t > 0.0 && t < hit.a && abs(length(q+rd*t-axis*(a+t*b))-radius) < thickness) {
-            hit = vec4(-axis*sign(b),t);
+            hit = vec4(-axis*side,t);
         }
     }
     if (den > 0.00001) {
@@ -523,13 +696,7 @@ vec4 orreryHit(vec3 eye, vec3 rd, vec4 behind, vec3 origin, float scale, float t
     vec4 sun = sphereHit(q,rd,vec3(0.0),0.508);
     vec3 gold = vec3(1.0,0.472,0.132);
     if (sun.a < hit.a) {
-        vec3 n = sun.xyz;
-        float u = azimuth(n.xz);
-        float line = min(squareWave(u*16.0+0.5),squareWave(n.y*5.0+0.5));
-        float hot = noise2(vec2(27.0*cos(u*6.28318531+t)+n.y*7.1,34.0*n.y+17.0*sin(u*6.28318531+t)));
-        vec3 plasma = gold*(0.58+2.48*hot+1.54*sat(-dot(rd,n)))*(0.53+lamps);
-        plasma *= 0.011+0.989*smoothstep(0.014,0.057,line);
-        hit = vec4(plasma,sun.a);
+        hit = vec4(globeLight(sun.xyz,rd,t),sun.a);
     }
     float phase = t+orbit*0.76;
     float ink = 0.0;
@@ -542,10 +709,10 @@ vec4 orreryHit(vec3 eye, vec3 rd, vec4 behind, vec3 origin, float scale, float t
         float theta = phase+2.113*i;
         float lean = 0.68+1.12*sin(theta+i);
         float ring = 2.04-0.141*i;
-        float width = 0.037+0.013*sin(i*4.2);
-        if (j == 0) { lean = -0.069+0.15*(orbit-0.5); width = 0.161; }
+        float width = 0.027+0.011*sin(i*4.2);
+        if (j == 0) { lean = -0.069+0.15*(orbit-0.5); width = 0.144; }
         if (j == 1) { lean = 1.5707963; width = 0.049; }
-        if (j == 2) { lean = 0.851; width = 0.091; }
+        if (j == 2) { lean = 0.851; width = 0.067; }
         vec3 axis = vec3(cos(theta)*sin(lean),cos(lean),sin(theta)*sin(lean));
         vec3 tangent = vec3(-sin(theta),0.0,cos(theta));
         vec3 bitangent = cross(tangent,axis);
@@ -555,28 +722,66 @@ vec4 orreryHit(vec3 eye, vec3 rd, vec4 behind, vec3 origin, float scale, float t
             float u = azimuth(vec2(dot(pos,bitangent),dot(pos,tangent)));
             float v = dot(pos,axis)/width;
             float tooth = squareWave(u*153.0)*0.71;
+            float pixel = h.a*0.719/min(resolution.y,resolution.x*1.31);
+            float span = min(0.179,pixel/max(0.23,abs(dot(rd,h.xyz))));
+            float along = span/(ring*6.28318531);
+            float across = min(0.47,span/width);
+            float smudge = min(0.29,max(across,along*44.8));
             float edge = abs(v);
             float line = abs(edge-0.776);
             float disc = floor(20.0*fract(u));
             vec2 stamp = vec2((fract(u*20.0)-0.5)*2.24,v);
             float crest = length(stamp);
-            float lunar = min(0.47-crest,length(stamp+vec2(0.36*sin(disc*1.5707963),0.0))-0.379);
+            float phaseShift = 0.639*cos(disc*0.62831853);
+            float lunar = min(0.421-crest,length(stamp+vec2(phaseShift,0.0))-0.406);
+            float halo = abs(crest-0.57);
+            float spoke = squareWave(azimuth(stamp)*8.0);
+            float rosette = max(crest-0.41,spoke*crest-0.023);
+            float stud = length(vec2(1.09-abs(stamp.x),v));
             float filigree = min(abs(crest-0.59),abs(v-0.47*cos(6.28318531*60.0*u)));
-            ink = 0.0;
-            cut = 0.0;
-            if (edge > 0.73 && tooth < 0.128) { cut = 0.66; }
-            if (line < 0.046 || edge > 0.94) { ink = 0.71; }
+            float toothWidth = min(0.43,108.63*along);
+            float cutter = railCover(tooth-0.128,toothWidth);
+            cut = 0.66*cutter*railCover(0.73-edge,across);
+            ink = 0.71*railCover(min(line-0.046,0.94-edge),across);
             if (j == 0 || j == 2) {
-                if (lunar > 0.0 || filigree < 0.039) { ink = 1.0; } else if (edge < 0.72) { cut = 0.75; }
+                cut = mix(cut,0.79,railCover(edge-0.72,across));
+                float medal = min(min(-lunar,stud-0.117),min(filigree,halo)-0.032);
+                ink = max(ink,0.91*railCover(medal,smudge));
+                if (fract(disc*0.5)<0.1) { ink = max(ink,railCover(rosette,smudge)); }
+                ink = max(ink,railCover(0.64-edge,across)*railCover(tooth-0.073,toothWidth));
             }
-            polishKey = noise2(vec2(224.0*u,7.0*v));
-            normal = normalize(h.xyz+axis*0.094*sin(11.0*v));
+            float enamel = 1.0-smoothstep(0.31,1.13,max(along*224.0,across*7.0));
+            polishKey = 0.48+0.34*enamel*(noise2(vec2(224.0*u,7.0*v))-0.5);
+            normal = normalize(h.xyz+axis*(0.064*sin(11.0*v)*exp(-sq(8.0*across))+0.118*ink));
             hit = vec4(vec3(0.0),h.a);
+        }
+        // Raised rosettes pivot with the equatorial band. Resolve the
+        // bosses separately so that they break its silhouette at grazing angles.
+        if (j==0 && scale>0.85) {
+            for (int k = 0; k<4; k++) {
+                float a = 0.851+1.57079633*float(k);
+                vec3 radial = tangent*cos(a)+bitangent*sin(a);
+                vec3 side = cross(axis,radial);
+                vec3 mount = radial*ring;
+                vec4 boss = sphereHit(q,rd,mount,0.209);
+                if (boss.a>=hit.a) { continue; }
+                vec2 st = vec2(dot(boss.xyz,side),dot(boss.xyz,axis));
+                float d = length(st);
+                float spoke = squareWave(azimuth(st)*12.0)*d;
+                float lip = min(abs(d-0.79),abs(d-0.63));
+                float flutes = cos(43.0*d);
+                float carving = (1.0-smoothstep(0.029,0.061,spoke))*smoothstep(0.13,0.31,d);
+                ink = max(1.0-smoothstep(0.031,0.069,lip),carving);
+                cut = smoothstep(0.21,0.39,d)*0.77*(1.0-ink);
+                normal = normalize(boss.xyz+radial*(0.37*flutes+ink));
+                polishKey = 0.49+0.29*flutes;
+                hit = vec4(vec3(0.0),boss.a);
+            }
         }
         if (j < 5) {
             float a = 0.497+i*0.367;
             vec3 pos = (tangent*cos(a)+bitangent*sin(a))*ring;
-            vec4 planet = sphereHit(q,rd,pos,0.121-0.015*i);
+            vec4 planet = sphereHit(q,rd,pos,0.137-0.019*i);
             if (planet.a < hit.a) {
                 normal = planet.xyz;
                 cut = 0.3;
@@ -591,9 +796,9 @@ vec4 orreryHit(vec3 eye, vec3 rd, vec4 behind, vec3 origin, float scale, float t
         vec3 facing = normalize(-p);
         float lit = sat(dot(facing,normal));
         float rim = sq(1.0-sat(-dot(rd,normal)));
-        vec3 metal = brass(p+vec3(0.0,-2.11,0.0),normal,rd,0.16+0.71*polishKey);
-        metal += gold*(0.031+0.35*lit+0.053*rim)*(0.45+0.68*polishKey);
-        hit = vec4(metal*(1.29-cut)+gold*ink*(0.41+0.86*lit),hit.a);
+        vec3 metal = brass(p+vec3(0.0,-2.11,0.0),normal,rd,0.217+0.567*polishKey);
+        metal += gold*(0.013+0.31*lit+0.053*rim)*(0.45+0.68*polishKey);
+        hit = vec4(metal*(1.12-cut)+gold*ink*(0.41+0.691*lit),hit.a);
     }
     return vec4(hit.rgb,hit.a*scale);
 }
@@ -604,15 +809,38 @@ vec4 mobile(vec3 eye, vec3 rd, vec4 before, vec3 anchor, float size, float t) {
     float wire = cylinder(q,rd,0.021).x;
     if (wire > 0.0 && wire*size < hit.a) {
         vec3 p = q+rd*wire;
-        if (p.y >= -2.31) {
+        if (p.y >= -2.31 && (size<0.85 || p.y<1.934)) {
             float joint = sq(sin(51.0*p.y));
             hit = vec4(vec3(0.41,0.18,0.051)*(0.14+0.78*joint),wire*size);
+        }
+    }
+    // Adjacent suspension links use perpendicular planes. The same
+    // cap and bore intersections used on the orbits give each link depth.
+    if (size>0.85 && abs(q.x*rd.z-q.z*rd.x)<0.074) {
+        float d = -dot(q.xz,rd.xz)/max(0.0001,dot(rd.xz,rd.xz));
+        float first = max(0.0,floor((q.y+d*rd.y-1.963)/0.081)-2.0);
+        if (q.y+d*rd.y>1.803) {
+            for (int j = 0; j<6; j++) {
+                float index = first+float(j);
+                float angle = 0.43+1.57079633*index;
+                vec3 axis = vec3(cos(angle),0.0,sin(angle));
+                vec3 local = q-vec3(0.0,1.963+index*0.081,0.0);
+                vec4 link = bandHit(local,rd,axis,0.054,0.011,0.011,hit.a/size);
+                if (link.a*size<hit.a && dot(link.xyz,link.xyz)>0.0) {
+                    vec3 pos = local+link.a*rd;
+                    vec3 n = normalize(link.xyz+0.31*normalize(pos));
+                    float shine = sq(sat(0.53+0.51*n.y-0.29*n.x));
+                    vec3 alloy = brass(pos,n,rd,0.71)+vec3(1.39,0.691,0.161)*shine*(0.31+polish);
+                    hit = vec4(vec3(0.17,0.061,0.011)+alloy/(vec3(1.0)+0.51*alloy),link.a*size);
+                }
+            }
         }
     }
     if (abs(q.x*rd.z-q.z*rd.x) < 0.19) {
         for (int k = 0; k < 10; k++) {
             float signY = 2.0*step(5.0,float(k))-1.0;
             float f = fract(0.2*float(k));
+            if (size>0.85 && signY>0.0 && k>5) { break; }
             vec3 pos = vec3(0.0,signY*(1.81+f*0.65),0.0);
             vec4 h = sphereHit(q,rd,pos,0.062+0.058*sq(cos(f*7.91)));
             if (h.a*size < hit.a) {
@@ -628,31 +856,35 @@ vec4 draw(vec2 uv) {
     vec3 rd = viewRay(uv);
     vec3 eye = camera();
     vec4 hit = steps(eye,rd,archive(eye,rd));
-    vec3 anchor = vec3(-0.158,-2.09+0.102*cos(t),0.17);
-    hit = mobile(eye,rd,hit,anchor,0.966,t);
+    vec3 anchor = vec3(-0.093,-2.091+0.102*cos(t),0.17);
+    hit = mobile(eye,rd,hit,anchor,1.091,t);
     hit = mobile(eye,rd,hit,vec3(-1.68,-6.84+0.46*sin(t),0.79),0.41,t+1.21);
     hit = mobile(eye,rd,hit,vec3(0.77,-9.86,1.41),0.36,t+4.71);
     hit = mobile(eye,rd,hit,vec3(0.0,-16.33,2.62),0.67,t-1.37);
     vec3 p = eye+rd*hit.a;
     // Integrate through the air column. Keep gallery lamps visible in the haze.
-    float smoke = 1.0-exp(-0.021*veil*hit.a*(0.42+0.83*smoothstep(7.0,43.0,-p.y)));
-    vec3 mist = vec3(0.21,0.081,0.043)+vec3(0.97,0.351,0.102)*smoothstep(9.0,64.0,-p.y);
+    float smoke = 1.0-exp(-0.039*veil*hit.a*(0.34+2.31*smoothstep(3.27,18.0,-p.y)));
+    vec3 mist = vec3(0.184,0.091,0.071)+vec3(1.79,0.829,0.264)*smoothstep(7.1,27.0,-p.y);
     vec3 col = mix(hit.rgb,mist,smoke);
     vec3 offset = anchor-eye;
     float along = min(hit.a,dot(offset,rd));
     float distanceSun = length(offset-rd*along);
-    col += vec3(0.98,0.41,0.113)*exp(-1.9*distanceSun)*lamps;
+    col += vec3(0.547,0.217,0.061)*exp(-1.9*distanceSun)*lamps;
     float shafts = 0.0;
-    for (int i = 0; i < 9; i++) {
-        float dist = (float(i)+0.5)*min(13.0,hit.a)/9.0;
+    for (int i = 0; i < 19; i++) {
+        float dist = (float(i)+0.5)*min(15.0,hit.a)/19.0;
         vec3 a = eye+dist*rd;
         vec2 b = vec2(a.x+0.43*a.y+3.59,a.z+1.46+0.097*a.y);
-        float shadow = noise2(b*vec2(3.6,0.91)+vec2(0.0,sin(t)));
-        float ray = sq(shadow)*exp(-0.49*dot(b,b));
+        if (dot(b,b)>29.0) { continue; }
+        float shadow = noise2(b*vec2(3.6,0.91)+vec2(0.0,0.23*sin(t)));
+        float u = b.x+0.813*b.y;
+        float curtain = exp(-sq((u+0.591)*6.31))+0.67*exp(-sq((u-0.43)*5.27));
+        float slit = sq(sq(cos(4.17*u)));
+        float ray = (0.29+sq(shadow))*(0.111+1.219*curtain+0.513*slit)*exp(-0.63*dot(b,b));
         shafts += ray;
     }
-    col += vec3(1.14,0.65,0.28)*shafts*veil*min(13.0,hit.a)*0.105;
-    return vec4(col*vec3(1.08,0.945,0.97),hit.a);
+    col += vec3(1.14,0.71,0.381)*shafts*veil*min(15.0,hit.a)*0.049;
+    return vec4(col*vec3(1.039,0.956,1.017),hit.a);
 }
 
 void main() { fragColor = draw(v_texCoord); }

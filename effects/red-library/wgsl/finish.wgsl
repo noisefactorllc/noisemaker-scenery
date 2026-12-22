@@ -24,27 +24,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
@@ -62,13 +41,13 @@ fn expose(c: vec3f) -> vec3f {
 }
 
 fn camera() -> vec3f {
-    return vec3f(0.31*(uniforms.travel-0.5),0.44*(uniforms.altitude-0.5),-5.54+0.21*(uniforms.approach-0.5));
+    return vec3f(0.29+0.179*(uniforms.travel-0.5),0.121+0.32*(uniforms.altitude-0.5),-5.747+0.099*(uniforms.approach-0.5));
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.31);
     film = turn(film,0.041*(uniforms.travel-0.5));
-    var yz: vec2f = turn(vec2f(film.y,0.785),0.557-0.046*(uniforms.altitude-0.5));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.177*(uniforms.travel-0.5));
+    var yz: vec2f = turn(vec2f(film.y,0.811),0.527-0.046*(uniforms.altitude-0.5));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.139*(uniforms.travel-0.5)+0.037);
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
@@ -81,15 +60,15 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         if (dist <= 0.25 || dist >= depth) { continue; }
         var p: vec2f = eye.xy+ray.xy*dist;
         var shaft: vec2f = vec2f(p.x+0.43*p.y+3.59,z+1.46+0.097*p.y);
-        var ambient: f32 = 0.049+1.17*exp(-0.42*dot(shaft,shaft));
+        var ambient: f32 = 0.129+1.43*exp(-0.42*dot(shaft,shaft));
         var span: f32 = 0.39+0.011*z;
-        var flow: vec2f = (p-(vec2f(0.24*sin(2.0*t+z),0.24*cos(t+z))))/span+vec2f(z*17.0);
+        var flow: vec2f = (p-(vec2f(0.19*sin(2.0*t+z),0.127*cos(t+z))))/span+vec2f(z*17.0);
         var cell: vec2f = floor(flow);
         var id: f32 = hashCell(cell);
         var shift: vec2f = vec2f(id,hashCell(cell+vec2f(3.0,27.0)));
         var delta: vec2f = fract(flow)-vec2f(0.5)-(shift-vec2f(0.5))*0.65;
         delta += vec2f(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
-        var blur: f32 = 0.0024*abs(dist-6.0*uniforms.focus-1.2);
+        var blur: f32 = 0.00147*abs(dist-6.0*uniforms.focus-1.2);
         var rad: f32 = (0.0027+0.004*id+blur+dist*0.00074)/span;
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
