@@ -117,24 +117,57 @@
     }
   },
   "textures": {
-    "_pose": {
-      "width": 4,
-      "height": 240,
-      "format": "rgba32f"
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
     },
-    "_bounds": {
-      "width": 2,
-      "height": 24,
-      "format": "rgba32f"
-    },
-    "_solar": {
-      "width": 512,
-      "height": 256,
-      "format": "rgba32f"
+    "_curtain": {
+      "width": {
+        "scale": 0.5
+      },
+      "height": {
+        "scale": 0.5
+      },
+      "format": "rgba16f"
     },
     "_land": {
       "width": 640,
       "height": 512,
+      "format": "rgba32f"
+    },
+    "_peak": {
+      "width": 80,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_pose": {
+      "width": 4,
+      "height": 864,
+      "format": "rgba32f"
+    },
+    "_bounds": {
+      "width": 2,
+      "height": 864,
+      "format": "rgba32f"
+    },
+    "_bins": {
+      "width": 864,
+      "height": 128,
+      "format": "rgba32f"
+    },
+    "_solar": {
+      "width": 384,
+      "height": 384,
+      "format": "rgba32f"
+    },
+    "_depth": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
       "format": "rgba32f"
     },
     "_world": {
@@ -149,9 +182,50 @@
   },
   "passes": [
     {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "curtain",
+      "program": "curtain",
+      "inputs": {
+        "vaporTex": "_vapor"
+      },
+      "outputs": {
+        "color": "_curtain"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
       "name": "pose",
       "program": "pose",
-      "inputs": {},
+      "inputs": {
+        "landTex": "_land"
+      },
       "outputs": {
         "color": "_pose"
       }
@@ -167,35 +241,57 @@
       }
     },
     {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
       "name": "solar",
       "program": "solar",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds"
+        "boundsTex": "_bounds",
+        "binsTex": "_bins"
       },
       "outputs": {
         "color": "_solar"
       }
     },
     {
-      "name": "land",
-      "program": "land",
-      "inputs": {},
+      "name": "depth",
+      "program": "depth",
+      "inputs": {
+        "poseTex": "_pose",
+        "boundsTex": "_bounds",
+        "binsTex": "_bins",
+        "landTex": "_land",
+        "peakTex": "_peak"
+      },
       "outputs": {
-        "color": "_land"
+        "color": "_depth"
       }
     },
     {
       "name": "world",
       "program": "world",
       "inputs": {
+        "depthTex": "_depth",
         "poseTex": "_pose",
-        "boundsTex": "_bounds",
+        "landTex": "_land",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "vaporTex": "_vapor",
+        "curtainTex": "_curtain"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {

@@ -48,18 +48,20 @@ fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
-fn heightAt(p: vec2f, t: f32) -> f32 {
-
-    var slope: f32 = smoothstep(0.54,7.4,abs(p.x));
-    return 0.19*fbm(p*3.16)+slope*sq(fbm(p*0.81)+0.26*noise2(p*5.91))*3.4;
-}
+fn bell(x: f32) -> f32 { return exp(-x*x); }
 
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
     var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
-    var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    var lobe: f32 = smoothstep(0.417,5.37,abs(p.x-0.717));
+    var coarse: f32 = fbm(p*0.811);
+    var dust: f32 = fbm(p*vec2f(3.71,4.87));
+    var rubble: f32 = 0.231+1.741*coarse+0.517*(dust-0.5);
+    var height: f32 = sq(lobe)*rubble+0.093*(coarse-0.577)+0.043*(dust-0.511);
+    // A tilted scree fan below the fractured sill supports the smaller chips.
+    var sill: f32 = sat(1.0-abs(p.y-3.571+0.271*p.x+0.971*(coarse-0.5))*0.83);
+    var fault: f32 = smoothstep(-2.19,-0.79,-p.x-4.03);
+    height += fault*sill*(0.637+0.49*(dust-0.5));
+    return vec4f(max(0.0,height),0.0,0.0,1.0);
 }
 
 @fragment
