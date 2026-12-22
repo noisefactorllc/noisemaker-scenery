@@ -33,14 +33,13 @@ fn fbm(q: vec2f) -> f32 {
     var p: vec2f = q;
     var a: f32 = 0.51;
     var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
+    for (var i: i32 = 0; i < 5; i++) {
         v += a*noise2(p);
         p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
         a *= 0.5;
     }
     return v;
 }
-
 
 fn phase() -> f32 { return fract(uniforms.time)*6.28318530718; }
 
@@ -50,7 +49,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var vein: f32 = fbm(p*11.731);
     var grit: f32 = fbm(p*61.931+vec2f(1.411*vein));
     var sand: f32 = hashCell(floor(pixel));
-    var cell: vec2f = p*19.131+vec2f(0.491*vein+sin(21.31*p.y+t)*0.211,0.611*grit);
+    var cell: vec2f = p*21.17+vec2f(0.719*vein+sin(21.31*p.y+t)*0.211,0.411*grit);
     var f: vec2f = fract(cell);
     var first: f32 = 9.0;
     var second: f32 = 9.0;
@@ -64,8 +63,9 @@ fn draw(pixel: vec2f) -> vec4f {
             first = min(first,d);
         }
     }
-    var line: f32 = 1.0-smoothstep(0.017,0.171,second-first);
-    return vec4f(vein,grit,sand,line);
+    var line: f32 = 1.0-smoothstep(0.009,0.128,second-first);
+    var web: f32 = 1.0-smoothstep(0.0,0.361,second-first);
+    return vec4f(vein,grit,sand,line*(0.411+1.43*first)+0.291*web);
 }
 
 @fragment

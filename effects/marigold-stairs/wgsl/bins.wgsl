@@ -18,7 +18,7 @@ struct Uniforms {
 fn phase() -> f32 { return fract(uniforms.time)*6.28318530718; }
 fn camera() -> vec3f {
     var t: f32 = phase();
-    return vec3f(-1.191+1.317*(uniforms.travel-0.5),1.231+0.387*(uniforms.altitude-0.5),1.431*(uniforms.approach-0.5)+0.111*sin(t*2.0));
+    return vec3f(-1.111+0.779*(uniforms.travel-0.5),1.277+0.319*(uniforms.altitude-0.5),1.017*(uniforms.approach-0.5)-0.371+0.111*sin(t*2.0));
 }
 
 fn draw(pixel: vec2f) -> vec4f {

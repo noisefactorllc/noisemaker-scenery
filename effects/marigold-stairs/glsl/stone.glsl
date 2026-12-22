@@ -34,14 +34,13 @@ float fbm(vec2 q) {
     vec2 p = q;
     float a = 0.51;
     float v = 0.0;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 5; i++) {
         v += a*noise2(p);
         p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
         a *= 0.5;
     }
     return v;
 }
-
 
 float phase() { return fract(time)*6.28318530718; }
 
@@ -51,7 +50,7 @@ vec4 draw(vec2 pixel) {
     float vein = fbm(p*11.731);
     float grit = fbm(p*61.931+vec2(1.411*vein));
     float sand = hashCell(floor(pixel));
-    vec2 cell = p*19.131+vec2(0.491*vein+sin(21.31*p.y+t)*0.211,0.611*grit);
+    vec2 cell = p*21.17+vec2(0.719*vein+sin(21.31*p.y+t)*0.211,0.411*grit);
     vec2 f = fract(cell);
     float first = 9.0;
     float second = 9.0;
@@ -65,8 +64,9 @@ vec4 draw(vec2 pixel) {
             first = min(first,d);
         }
     }
-    float line = 1.0-smoothstep(0.017,0.171,second-first);
-    return vec4(vein,grit,sand,line);
+    float line = 1.0-smoothstep(0.009,0.128,second-first);
+    float web = 1.0-smoothstep(0.0,0.361,second-first);
+    return vec4(vein,grit,sand,line*(0.411+1.43*first)+0.291*web);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }
