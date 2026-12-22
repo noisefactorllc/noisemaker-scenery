@@ -52,161 +52,271 @@ fn wrapMod(x: f32, m: f32) -> f32 { return x - m * floor(x / m); }
 
 fn camera(t: f32) -> vec3f {
     var bob: f32 = 0.025 * sin(2.0 * t);
-    return vec3f(0.55 * (uniforms.travel - 0.5), 1.85 + 0.38 * (uniforms.altitude - 0.5) + bob, 1.8 * (uniforms.approach - 0.5));
+    return vec3f(0.55 * (uniforms.travel - 0.5), 1.62 + 0.48 * (uniforms.altitude - 0.5) + bob, 1.8 * (uniforms.approach - 0.5));
 }
 
 fn viewRay(uv: vec2f, t: f32) -> vec3f {
     var film: vec2f = (uv - vec2f(0.5)) * uniforms.resolution / min(uniforms.resolution.y, uniforms.resolution.x * 1.24);
-    var yz: vec2f = turn(vec2f(film.y, 0.96), -(0.06 - 0.03 * (uniforms.altitude - 0.5)));
+    var yz: vec2f = turn(vec2f(film.y, 0.741), -(0.061 - 0.03 * (uniforms.altitude - 0.5)));
     var xz: vec2f = turn(vec2f(film.x, yz.y), -0.06 * (uniforms.travel - 0.5));
     return normalize(vec3f(xz.x, yz.x, xz.y));
 }
 
-fn evalCathedralLights(p: vec3f, n: vec3f, zScroll: f32, t: f32) -> vec3f {
-    var uBoost: f32 = 0.38 + 1.05 * uniforms.uplight;
-    var pz: f32 = p.z + zScroll;
-    var b0: f32 = floor(pz / BAY_Z);
-    var acc: vec3f = vec3f(0.0);
-    for (var k: i32 = -1; k <= 1; k++) {
-        var b: f32 = b0 + f32(k);
-        var lz: f32 = (b + 0.14) * BAY_Z - zScroll;
-        var bMod: f32 = wrapMod(b, 3.0);
-        var isCyan: bool = (i32(bMod) == 1);
-        var lCol: vec3f = select(vec3f(2.85, 1.52, 0.58), vec3f(0.28, 1.48, 2.15), isCyan);
-        var pulse: f32 = 0.95 + 0.05 * sin(2.0 * t + bMod * 2.1);
-        for (var s: i32 = 0; s < 2; s++) {
-            var sx: f32 = select(2.72, -2.72, s == 0);
-            var lPos: vec3f = vec3f(sx, 0.48, lz);
-            var toL: vec3f = lPos - p;
-            var d2: f32 = dot(toL, toL);
-            var lDir: vec3f = toL / max(0.06, sqrt(d2));
-            var upCone: f32 = 0.16 + 0.84 * smoothstep(-0.20, 0.72, -lDir.y);
-            var diff: f32 = 0.10 + 0.90 * sat(dot(n, lDir));
-            var atten: f32 = 1.0 / (0.65 + 0.24 * d2);
-            acc += lCol * uBoost * pulse * upCone * diff * atten;
-        }
-    }
-    var altarTo: vec3f = vec3f(0.0, 2.75, 36.2) - p;
-    var ad2: f32 = dot(altarTo, altarTo);
-    var altarDiff: f32 = 0.20 + 0.80 * sat(dot(n, altarTo / max(0.1, sqrt(ad2))));
-    acc += vec3f(2.45, 1.65, 0.78) * uBoost * altarDiff / (1.0 + 0.015 * ad2);
-    return acc;
+// Entry, material and local surface normal are computed on the same
+// solids for both primary rays and brine reflections.
+fn centered(x: f32, size: f32) -> f32 {
+    return x-size*floor(x/size+0.5);
+}
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn inverseSlope(x: f32) -> f32 {
+    return (2.0*step(0.0,x)-1.0)/max(0.000001,abs(x));
+}
+fn slab(x: f32, v: f32, halfSize: f32) -> vec2f {
+    var inv: f32 = inverseSlope(v);
+    return vec2f(-x*inv)+vec2f(-1.0,1.0)*(abs(inv)*halfSize);
+}
+fn overlap(a: vec2f, b: vec2f) -> vec2f {
+    return vec2f(max(a.x,b.x),min(a.y,b.y));
+}
+fn arch(q: vec2f, rise: f32, width: f32) -> f32 {
+    var v: vec2f = vec2f((abs(q.x)+0.13*width)/(1.13*width),max(0.0,q.y)/rise);
+    return (1.0-length(v))*min(rise,width);
 }
 
-fn evalCathedralSdf(p: vec3f, zScroll: f32) -> vec2f {
-    var pz: f32 = p.z + zScroll;
-    var bz: f32 = wrapMod(pz, BAY_Z);
-    var pzMod: f32 = wrapMod(pz, PERIOD_Z);
-    var ax: f32 = abs(p.x);
-
-    var az: f32 = pzMod * (6.2831853 / PERIOD_Z);
-    var rough: f32 = (sin(az * 3.0 + p.y * 1.45) * cos(p.x * 1.15 - p.y * 0.85) + 0.45 * sin(az * 6.0 - p.x * 2.2)) * 0.075;
-
-    var naveRoof: f32 = 7.05 - 0.34 * pow(ax, 1.38) + rough * 0.8;
-    var aisleRoof: f32 = 5.05 - 0.22 * sq(max(0.0, ax - 4.9)) + rough * 1.3;
-    var vaultY: f32 = mix(naveRoof, aisleRoof, smoothstep(3.0, 4.1, ax));
-    var dCeiling: f32 = vaultY - p.y;
-    var dOuterWall: f32 = (6.75 + rough * 1.6) - ax;
-
-    var dRibZ: f32 = min(bz, BAY_Z - bz);
-    var diag1: f32 = abs(ax * 0.72 - abs(bz - 0.5 * BAY_Z));
-    var ribTrans: f32 = (1.0 - smoothstep(0.14, 0.36, dRibZ)) * 0.36;
-    var ribDiag: f32 = (1.0 - smoothstep(0.10, 0.28, diag1)) * 0.22 * (1.0 - smoothstep(2.6, 3.6, ax));
-    dCeiling -= max(ribTrans, ribDiag) * smoothstep(3.2, 4.8, p.y);
-
-    var stalD: f32 = 10.0;
-    if (ax < 1.25 && p.y > 4.4 && dRibZ > 0.75) {
-        var scP: vec2f = vec2f(p.x * 4.5, pzMod * 4.5);
-        var sCell: vec2f = floor(scP);
-        var sF: vec2f = fract(scP) - vec2f(0.5);
-        var sHash: f32 = hashCell(sCell + vec2f(17.0, 31.0));
-        if (sHash > 0.78) {
-            var hangLen: f32 = (0.35 + 1.25 * sq((sHash - 0.78) / 0.22)) * (1.0 - smoothstep(0.25, 1.15, ax));
-            var tipY: f32 = vaultY - hangLen;
-            var u: f32 = sat((p.y - tipY) / max(0.12, hangLen));
-            var rCone: f32 = (0.008 + 0.052 * u * u);
-            var rXZ: f32 = length(sF) / 4.5;
-            stalD = max(rXZ - rCone, tipY - p.y);
-        }
+// Traverse only the lateral slab occupied by an arcade. Small nested
+// archivolts, fillets and recessed panels share the arch opening.
+fn arcade(p: vec3f, scroll: f32) -> f32 {
+    var x: f32 = abs(abs(p.x)-3.61);
+    var z: f32 = abs(centered(p.z+scroll,BAY_Z));
+    var y: f32 = p.y;
+    var edge: f32 = max(x,z);
+    var bevel: f32 = max(edge,(x+z)*0.7071-0.177);
+    var shaft: f32 = max(bevel-0.493,y-3.54);
+    var col: f32 = max(length(vec2f(x,z)-vec2f(0.451))-0.095,y-3.54);
+    var inset: f32 = 0.043*(1.0-smoothstep(0.271,0.32,min(x,z)))*smoothstep(1.13,1.21,y)*(1.0-smoothstep(3.071,3.19,y));
+    var pier: f32 = min(shaft+inset,col);
+    var foot: f32 = min(max(edge-0.703,y-0.567),max(edge-0.581,y-0.937));
+    foot = min(foot,max(edge-0.659,abs(y-0.914)-0.063));
+    foot = min(foot,max(edge-0.573,abs(y-1.043)-0.023));
+    var head: f32 = max(edge-0.63,abs(y-3.56)-0.103);
+    head = min(head,max(edge-0.691,abs(y-3.665)-0.051));
+    head = min(head,max(edge-0.557,abs(y-3.351)-0.041));
+    var opening: f32 = arch(vec2f(2.5-z,y-3.57),2.11,2.019);
+    var wall: f32 = max(x-0.451,max(3.555-y,opening));
+    var ring: f32 = max(x-0.573,max(3.62-y,abs(opening+0.133)-0.087));
+    ring = min(ring,max(x-0.531,max(3.63-y,abs(opening+0.299)-0.031)));
+    return min(min(foot,head),min(pier,min(wall,ring)));
+}
+fn pierTrace(eye: vec3f, ray: vec3f, limit: f32, scroll: f32) -> f32 {
+    var side: f32 = 2.0*step(0.0,ray.x)-1.0;
+    var cut: vec2f = slab(eye.x-3.61*side,ray.x,0.72);
+    var end: f32 = min(limit,cut.y);
+    var d: f32 = max(0.001,cut.x);
+    for (var j: i32 = 0; j < 163; j++) {
+        if (d>=end) { break; }
+        var dist: f32 = arcade(eye+ray*d,scroll);
+        if (dist<0.0015+0.00013*d) { return d; }
+        d += max(0.001,dist*0.89);
     }
-
-    var pierZ: f32 = min(bz, BAY_Z - bz);
-    var plinthPad: f32 = (1.0 - smoothstep(0.60, 0.85, p.y)) * 0.16 + (1.0 - smoothstep(0.0, 0.22, abs(p.y - 3.65))) * 0.15;
-    var pierHalf: f32 = 0.58 + plinthPad;
-    var pierBox: vec2f = vec2f(abs(ax - 3.45) - pierHalf, pierZ - pierHalf);
-    var dPier: f32 = length(max(pierBox, vec2f(0.0))) + min(max(pierBox.x, pierBox.y), 0.0) - 0.04 + rough * 0.22;
-
-    var archCenterZ: f32 = 0.5 * BAY_Z;
-    var archR: f32 = 2.04;
-    var dArchCut: f32 = length(vec2f(bz - archCenterZ, max(0.0, p.y - 3.72))) - archR;
-    var dArcadeWall: f32 = max(abs(ax - 3.45) - 0.54, max(3.68 - p.y, -dArchCut)) + rough * 0.20;
-    var dPiersAll: f32 = min(dPier, dArcadeWall);
-
-    var step1: f32 = smoothstep(2.08, 2.24, ax) * 0.20;
-    var step2: f32 = smoothstep(2.48, 2.66, ax) * 0.24;
-    var floorY: f32 = 0.00 + step1 + step2 + rough * 0.05;
-    var bowZ: f32 = 0.5 * BAY_Z - 0.42 * cos(sat(ax / 2.2) * 3.14159);
-    var damDist: f32 = abs(bz - bowZ);
-    var isDam: f32 = (1.0 - smoothstep(0.07, 0.24, damDist)) * (1.0 - smoothstep(2.00, 2.30, ax));
-    var damY: f32 = 0.19 + 0.03 * sin(p.x * 9.0 + az * 3.0);
-    var dFloor: f32 = p.y - max(floorY, mix(-0.4, damY, isDam));
-
-    var archApse: f32 = length(vec2f(p.x, max(0.0, p.y - 2.6)));
-    var apseDepth: f32 = 36.2 + 2.4 * (1.0 - smoothstep(0.0, 2.8, archApse));
-    var altarArch: f32 = length(vec2f(p.x * 1.15, max(0.0, p.y - 2.25) * 0.85));
-    var nicheRecess: f32 = (1.0 - smoothstep(1.35, 1.75, altarArch)) * smoothstep(0.45, 0.85, p.y) * 1.15;
-    var dApse: f32 = (apseDepth + nicheRecess) - p.z + rough * 0.25;
-    var altarQ: vec3f = abs(p - vec3f(0.0, 0.72, 37.8)) - vec3f(0.75, 0.58, 0.45);
-    var dAltar: f32 = length(max(altarQ, vec3f(0.0))) + min(max(altarQ.x, max(altarQ.y, altarQ.z)), 0.0);
-    dApse = min(dApse, dAltar);
-
-    var dEnv: f32 = min(min(dCeiling, dOuterWall), min(dFloor, dApse));
-    var dAll: f32 = min(min(dEnv, dPiersAll), stalD);
-
-    var matId: f32 = 1.0;
-    if (stalD <= dAll + 0.006) { matId = 3.0; }
-    else if (isDam > 0.35 && dFloor <= dAll + 0.025) { matId = 2.0; }
-    return vec2f(dAll, matId);
+    return limit;
 }
 
-fn calcSaltNormal(p: vec3f, zScroll: f32) -> vec3f {
-    var e: f32 = 0.008;
-    var k1: vec3f = vec3f(1.0, -1.0, -1.0);
-    var k2: vec3f = vec3f(-1.0, -1.0, 1.0);
-    var k3: vec3f = vec3f(-1.0, 1.0, -1.0);
-    var k4: vec3f = vec3f(1.0, 1.0, 1.0);
-    var n: vec3f = k1 * evalCathedralSdf(p + k1 * e, zScroll).x
-                 + k2 * evalCathedralSdf(p + k2 * e, zScroll).x
-                 + k3 * evalCathedralSdf(p + k3 * e, zScroll).x
-                 + k4 * evalCathedralSdf(p + k4 * e, zScroll).x;
-    return normalize(n + vec3f(1e-6));
+// Groin vaults meet the side arcades at the same spring line.
+fn ceiling(p: vec3f, scroll: f32) -> f32 {
+    var x: f32 = abs(p.x);
+    var z: f32 = abs(centered(p.z+scroll,BAY_Z));
+    var nave: f32 = arch(vec2f(x,p.y-3.71),3.761,3.891);
+    var aisle: f32 = arch(vec2f(x-5.13,p.y-3.53),2.59,2.11);
+    var crossCut: f32 = min(arch(vec2f(2.5-z,p.y-3.57),2.45,2.097),x-1.34);
+    var vault: f32 = max(nave,max(aisle,crossCut));
+    var cut: f32 = max(z-0.194,vault-0.229);
+    cut = min(cut,max(z-0.311,vault-0.093));
+    var diag: f32 = abs(0.69*x+z-2.5)*0.81;
+    cut = min(cut,max(max(diag-0.087,x-3.21),vault-0.137));
+    return min(vault,cut);
+}
+fn roofTrace(eye: vec3f, ray: vec3f, limit: f32, scroll: f32) -> f32 {
+    if (ray.y<0.013) { return limit; }
+    var d: f32 = (3.35-eye.y)/ray.y;
+    for (var i: i32 = 0; i<72; i++) {
+        if (d>=limit) { break; }
+        var p: vec3f = eye+ray*d;
+        var h: f32 = ceiling(p,scroll);
+        if (h<0.002+0.00011*d) { return d; }
+        d += max(h*0.97,(4.27-p.y)/ray.y);
+    }
+    return limit;
 }
 
-fn traceCathedral(eye: vec3f, ray: vec3f, maxDist: f32, zScroll: f32, isRefl: bool) -> vec2f {
-    var t: f32 = select(0.24, 0.16, isRefl);
-    var lastT: f32 = t;
-    var limit: f32 = min(maxDist, 40.0);
-    var maxSteps: i32 = select(58, 26, isRefl);
-    var outMat: f32 = 1.0;
-    for (var k: i32 = 0; k < 58; k++) {
-        if (k >= maxSteps || t > limit) { break; }
-        var p: vec3f = eye + ray * t;
-        var res: vec2f = evalCathedralSdf(p, zScroll);
-        if (res.x < 0.010) {
-            var lo: f32 = lastT;
-            var hi: f32 = t;
-            var m: f32 = res.y;
-            for (var b: i32 = 0; b < 2; b++) {
-                var mid: f32 = 0.5 * (lo + hi);
-                var mr: vec2f = evalCathedralSdf(eye + ray * mid, zScroll);
-                if (mr.x < 0.005) { hi = mid; m = mr.y; } else { lo = mid; }
-            }
-            return vec2f(hi, m);
-        }
-        lastT = t;
-        t += max(0.045, res.x * 0.90);
+// Stagger the growing salt curtains on separate seams. Each taper has
+// a rounded mineral collar, a faceted shaft and a narrow point.
+fn frost(p: vec3f, scroll: f32) -> f32 {
+    var q: vec2f = p.xz+vec2f(0.0,scroll);
+    var id: vec2f = floor(q*4.0);
+    var seed: f32 = hashCell(vec2f(id.x,wrapMod(id.y,60.0)));
+    var local: vec2f = fract(q*4.0)-vec2f(0.5);
+    var z: f32 = abs(centered((id.y+0.5)*0.25-2.5,BAY_Z));
+    var x: f32 = abs((id.x+0.5)*0.25);
+    var patchiness: f32 = 0.49+0.53*cos(4.1*x+1.6*z)+0.31*sin(9.1*x-5.7*z);
+    var bunch: f32 = sat(patchiness-0.45*z-0.071*x);
+    if (seed<0.63 || bunch<0.087) { return 10.0; }
+    var drop: f32 = 0.279+(0.211+1.41*bunch)*sq(seed);
+    var tip: f32 = 7.47-0.29*x-0.081*x*x-drop;
+    var h: f32 = sat((p.y-tip)/drop);
+    var r: f32 = 0.004+(0.016+0.041*seed)*sq(h);
+    var u: vec2f = abs(local*0.25+vec2f(0.037*seed-0.019,0.041*seed-0.021)*h);
+    var rad: f32 = max(max(u.x,u.y),0.7071*(u.x+u.y));
+    return max(tip-p.y,rad-r);
+}
+fn frostTrace(eye: vec3f, ray: vec3f, limit: f32, scroll: f32) -> f32 {
+    if (ray.y<=0.03) { return limit; }
+    var col: vec2f = slab(eye.x,ray.x,2.0);
+    var d: f32 = max(col.x,(4.961-eye.y)/ray.y);
+    var end: f32 = min(limit,col.y);
+    for (var i: i32 = 0; i<167; i++) {
+        if (d>=end) { break; }
+        var p: vec3f = eye+d*ray;
+        var h: f32 = frost(p,scroll);
+        if (h < 0.00091) { return d; }
+        var cell: vec2f = p.xz+vec2f(0.0,scroll);
+        var dir: vec2f = step(vec2f(0.0),ray.xz);
+        var dist: vec2f = abs(dir-fract(4.0*cell))*0.25/max(abs(ray.xz),vec2f(0.000001));
+        d += max(0.002,min(min(dist.x,dist.y)+0.0005,0.77*h));
     }
-    return vec2f(limit, outMat);
+    return limit;
+}
+fn sanctuary(p: vec3f) -> f32 {
+    var archD: f32 = arch(vec2f(p.x,p.y-2.7),3.32,2.68);
+    var doorway: f32 = arch(vec2f(p.x,p.y-2.35),2.57,1.53);
+    var altar: f32 = max(abs(p.z-37.43)-0.47,max(abs(p.x)-0.87,p.y-1.19));
+    var table: f32 = max(abs(p.z-37.43)-0.61,max(abs(p.x)-0.97,abs(p.y-1.21)-0.097));
+    var niche: f32 = max(36.2-p.z,archD);
+    niche = min(niche,max(38.19-p.z,doorway));
+    return min(min(niche,39.64-p.z),min(altar,table));
+}
+fn terrace(p: vec3f, scroll: f32) -> f32 {
+    var x: f32 = abs(p.x);
+    var shelf: f32 = max(2.071-x,p.y-0.23);
+    shelf = min(shelf,max(2.379-x,p.y-0.373));
+    shelf = min(shelf,max(2.67-x,p.y-0.531));
+    var z: f32 = p.z+scroll;
+    var lip: f32 = abs(centered(z-2.5+0.241*cos(1.411*p.x)+0.049*sin(7.3*p.x),5.0));
+    var face: f32 = 0.239+0.009*sin(7.7*p.x+1.25663706*z)+0.011*cos(31.0*p.x);
+    var weir: f32 = max(max(p.y-face,(lip-0.091-0.21*(face-p.y))*0.81),x-2.121);
+    return min(shelf,weir);
+}
+fn floorTrace(eye: vec3f, ray: vec3f, limit: f32, scroll: f32) -> f32 {
+    if (ray.y>=-0.001 && eye.y>0.54) { return limit; }
+    var d: f32 = 0.001;
+    if (eye.y>0.54) { d = (eye.y-0.54)/(-ray.y); }
+    for (var k: i32 = 0; k < 187; k++) {
+        if (d>=limit) { break; }
+        var p: vec3f = eye+ray*d;
+        var h: f32 = terrace(p,scroll);
+        if (h<0.0011) { return d; }
+        if (ray.y>0.0 && p.y>0.54) { break; }
+        var drop: f32 = max(0.0,(p.y-0.301)/max(0.001,-ray.y));
+        var stepX: f32 = max(0.0,(2.071-abs(p.x))/max(abs(ray.x),0.001));
+        d += max(h*0.74,min(drop,stepX));
+    }
+    return limit;
+}
+fn sanctuaryHit(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
+    var nearD: f32 = (36.2-eye.z)/ray.z;
+    if (nearD>=limit) { return limit; }
+    var midD: f32 = (38.19-eye.z)/ray.z;
+    var farD: f32 = (39.64-eye.z)/ray.z;
+    var end: f32 = min(limit,farD);
+    for (var k: i32 = 0; k<2; k++) {
+        var a: f32 = nearD;
+        var b: f32 = min(midD,end);
+        var base: f32 = 2.7;
+        var width: f32 = 2.68;
+        var rise: f32 = 3.32;
+        if (k==1) { a = midD; b = end; base = 2.35; width = 1.53; rise = 2.57; }
+        if (a>=end) { break; }
+        var start: vec2f = eye.xy-vec2f(0.0,base);
+        if (arch(start+ray.xy*b,rise,width)>0.0) { continue; }
+        if (arch(start+ray.xy*a,rise,width)<=0.0) { end = a; break; }
+        for (var j: i32 = 0; j<13; j++) {
+            var m: f32 = 0.5*(a+b);
+            if (arch(start+ray.xy*m,rise,width)>0.0) { a = m; } else { b = m; }
+        }
+        end = b;
+    }
+    var low: vec2f = overlap(slab(eye.x,ray.x,0.87),slab(eye.z-37.43,ray.z,0.47));
+    low = overlap(low,slab(eye.y-0.49,ray.y,0.70));
+    var top: vec2f = overlap(slab(eye.x,ray.x,0.97),slab(eye.z-37.43,ray.z,0.61));
+    top = overlap(top,slab(eye.y-1.21,ray.y,0.097));
+    if (low.y>=low.x) { end = min(end,low.x); }
+    if (top.y>=top.x) { end = min(end,top.x); }
+    return end;
+}
+fn traceSalt(eye: vec3f, ray: vec3f, limit: f32, scroll: f32) -> vec2f {
+    var d: f32 = min(limit,(6.94-(2.0*step(0.0,ray.x)-1.0)*eye.x)/max(0.00001,abs(ray.x)));
+    var mat: f32 = 1.0;
+    var altar: f32 = sanctuaryHit(eye,ray,d);
+    if (altar<d) { d = altar; mat = 6.0; }
+    var pier: f32 = pierTrace(eye,ray,d,scroll);
+    if (pier<d) { d = pier; mat = 4.0; }
+    var vault: f32 = roofTrace(eye,ray,d,scroll);
+    if (vault<d) { d = vault; mat = 5.0; }
+    var stal: f32 = frostTrace(eye,ray,d,scroll);
+    if (stal<d) { d = stal; mat = 3.0; }
+    var stepD: f32 = floorTrace(eye,ray,d,scroll);
+    if (stepD<d) { d = stepD; mat = 2.0; }
+    return vec2f(d,mat);
+}
+fn relief(p: vec3f, scroll: f32, part: i32) -> f32 {
+    if (part==2) { return terrace(p,scroll); }
+    if (part==3) { return frost(p,scroll); }
+    if (part==4) { return arcade(p,scroll); }
+    if (part==5) { return ceiling(p,scroll); }
+    if (part==6) { return sanctuary(p); }
+    return 6.94-abs(p.x);
+}
+fn calcSaltNormal(p: vec3f, scroll: f32, part: i32) -> vec3f {
+    var e: vec3f = vec3f(0.0021,0.0,0.0);
+    var m: f32 = relief(p,scroll,part);
+    var n: vec3f = vec3f(relief(p+e,scroll,part),relief(p+e.yxy,scroll,part),relief(p+e.yyx,scroll,part));
+    return normalize(n-vec3f(m)+vec3f(0.000001));
+}
+
+fn fixture(bay: f32) -> vec3f {
+    if (wrapMod(bay,3.0)==1.0) { return vec3f(0.42,0.871,1.28); }
+    return vec3f(2.91,1.46,0.51);
+}
+fn evalCathedralLights(p: vec3f, n: vec3f, scroll: f32, t: f32) -> vec3f {
+    var b0: f32 = floor((p.z+scroll)/BAY_Z+0.5);
+    var sum: vec3f = vec3f(0.0);
+    for (var j: i32 = -1; j<=1; j++) {
+        var bay: f32 = b0+f32(j);
+        var z: f32 = bay*BAY_Z-scroll;
+        var light: vec3f = fixture(bay);
+        var pulse: f32 = 0.97+0.03*sin(2.0*t+wrapMod(bay,3.0)*2.09);
+        for (var i: i32 = 0; i<2; i++) {
+            var x: f32 = (2.0*f32(i)-1.0)*2.72;
+            var delta: vec3f = vec3f(x,0.65,z-0.78)-p;
+            var d2: f32 = dot(delta,delta);
+            var dir: vec3f = delta/max(0.01,sqrt(d2));
+            var cone: f32 = 0.173+0.88*smoothstep(-0.13,0.841,-dir.y);
+            var facing: f32 = 0.176+0.83*sat(dot(dir,n));
+            sum += light*(cone*facing*pulse/(0.157+0.81*d2));
+        }
+    }
+    var altar: vec3f = vec3f(0.0,2.34,36.97)-p;
+    var warm: f32 = sat(dot(n,normalize(altar+vec3f(0.00001))));
+    sum += vec3f(2.71,1.57,0.731)*(0.13+0.87*warm)/(1.0+0.091*dot(altar,altar));
+    var y: f32 = 5.43-p.y;
+    var z: f32 = centered(p.z+scroll-2.5,BAY_Z);
+    var x: f32 = p.x+3.18;
+    var slit: f32 = sq(x)+sq(z)+sq(y);
+    var window: vec3f = normalize(vec3f(-x,y,-z)+vec3f(0.00001));
+    var beam: f32 = 0.14+0.86*sat(dot(n,window));
+    sum += vec3f(1.29,2.07,3.11)*beam/(0.19+0.77*slit);
+    sum += vec3f(0.571,0.531,0.47)*bell(z*0.41)*smoothstep(3.61,6.83,p.y)*(0.13+sat(-n.y));
+    sum += vec3f(0.103,0.14,0.193)*smoothstep(4.13,6.79,abs(p.x));
+    return sum*(0.378+1.12*uniforms.uplight);
 }
 
 fn noise2Z(p: vec2f, repY: f32) -> f32 {
@@ -236,10 +346,11 @@ fn fbm3Z(pIn: vec2f, repY: f32) -> f32 {
     return v / 0.875;
 }
 
-fn shadeHalite(p: vec3f, ray: vec3f, matId: f32, zScroll: f32, t: f32, isRefl: bool) -> vec3f {
-    var n: vec3f = select(calcSaltNormal(p, zScroll), normalize(vec3f(-sign(p.x) * 0.5, -0.6, -0.5)), isRefl);
+fn shadeHalite(p: vec3f, ray: vec3f, matId: i32, zScroll: f32, t: f32, isRefl: bool) -> vec3f {
+    var n: vec3f = calcSaltNormal(p,zScroll,matId);
     var isApse: bool = (p.z > 35.4);
-    var pzLin: f32 = select(p.z + zScroll, 0.0, isApse);
+    var pzLin: f32 = p.z+zScroll;
+    if (isApse) { pzLin = p.z; }
     var az: f32 = pzLin * (6.28318530718 / PERIOD_Z);
 
     var tw: vec3f = abs(n);
@@ -284,31 +395,27 @@ fn shadeHalite(p: vec3f, ray: vec3f, matId: f32, zScroll: f32, t: f32, isRefl: b
         }
     }
 
-    var bandPhase: f32 = p.y * 2.5 + 0.35 * sin(az) + (chiseled - 0.5) * 2.2;
-    var bands: f32 = 0.30 + 0.40 * (0.5 + 0.5 * sin(bandPhase * 3.14159));
-    var crease: f32 = 1.0 - smoothstep(0.0, 0.22, abs(chipF - 0.50));
-    var sharpVein: f32 = pow(1.0 - sat(abs(chiseled - 0.52) * 2.6), 3.0);
-    var roseVein: f32 = smoothstep(0.58, 0.90, 0.5 + 0.5 * cos(bandPhase * 4.2 + chiseled * 2.4)) * (0.45 + 0.55 * chipF);
-
-    if (!isRefl) {
-        var bump: vec3f = normalize(vec3f(
-            (chipF - 0.5) * 0.54 + (crystalFace - 0.5) * 0.28,
-            (chiseled - 0.5) * 0.44 - crease * 0.24,
-            (crystalFace - 0.5) * 0.46
-        ));
-        n = normalize(mix(n, bump, 0.28));
-    }
-
-    var deepSlate: vec3f = vec3f(0.085, 0.095, 0.110);
-    var silverSalt: vec3f = vec3f(0.32, 0.33, 0.34);
-    var roseQuartz: vec3f = vec3f(0.40, 0.27, 0.25);
-    var brightHalite: vec3f = vec3f(0.76, 0.76, 0.74);
-
-    var base: vec3f = mix(deepSlate, silverSalt, mix(bands, 0.34 + 0.46 * chiseled, tw.y));
-    base = mix(base, roseQuartz, roseVein * 0.30 * (1.0 - tw.y * 0.65));
-    base = mix(base, brightHalite, sat(sharpVein * 0.55 + smoothstep(0.68, 0.92, chipF) * 0.36));
-    base *= (0.68 + 0.48 * chiseled) * (1.0 - 0.42 * crease);
-
+    var blur: f32 = smoothstep(2.3,14.51,p.z*720.0/max(1.0,min(uniforms.resolution.y,1.24*uniforms.resolution.x)));
+    crystalGlint = mix(crystalGlint,0.49,blur*0.91);
+    crystalFace = mix(crystalFace,0.51,blur*0.69);
+    var fold: f32 = p.y+0.139*sin(3.0*az+1.61*p.x)+0.217*sin(p.y*1.29+az+1.21*chiseled)+0.209*(chipF-0.51);
+    var layer: f32 = 0.5+0.5*cos(fold*11.71+1.51*sin(fold*3.79));
+    var band: f32 = 0.5+0.5*sin(fold*21.7+1.11*chiseled);
+    var rose: f32 = smoothstep(0.43,0.81,layer*0.52+band*0.341+chipF*0.24);
+    var thread: f32 = abs(sin(fold*19.7+1.61*chipF+0.36*crystalFace));
+    var vein: f32 = 1.0-smoothstep(0.01,0.21,thread);
+    var slate: f32 = smoothstep(0.17,0.79,chiseled+0.16*band-0.13*crystalFace);
+    var base: vec3f = mix(vec3f(0.077,0.08,0.093),vec3f(0.473,0.469,0.433),slate);
+    base = mix(base,vec3f(0.61,0.293,0.227)*(0.38+chipF),0.34*rose);
+    base = mix(base,vec3f(0.941,0.911,0.871),vein*0.33);
+    var seam: f32 = abs(sin(0.47*p.x+az*2.0+fold*3.17+chiseled*2.89));
+    var hairline: f32 = bell((seam-0.117)*27.0)*(1.0-0.71*blur);
+    var mica: f32 = noise2Z(vec2f(136.0*p.x+51.0*p.y,pzLin*121.0+89.0*p.y),1815.0);
+    base *= (0.21+0.53*crystalFace+0.53*crystalGlint+0.21*chipF)*(0.48+0.81*chiseled);
+    base *= (0.731+0.539*mix(mica,0.52,blur))*(1.0-0.63*hairline);
+    base += vec3f(0.231,0.221,0.193)*bell((seam-0.181)*24.0)*chipF;
+    var bump: vec3f = vec3f(chipF-0.5,crystalFace-0.5,crystalGlint-0.5);
+    n = normalize(n+bump*(0.29+0.39*vein));
     if (isApse) {
         var archDist: f32 = abs(length(vec2f(p.x * 1.15, max(0.0, p.y - 2.25) * 0.85)) - 1.55);
         var archTrim: f32 = 1.0 - smoothstep(0.05, 0.24, archDist);
@@ -317,13 +424,41 @@ fn shadeHalite(p: vec3f, ray: vec3f, matId: f32, zScroll: f32, t: f32, isRefl: b
         base *= (0.82 + 0.26 * ribs);
     }
 
-    if (matId > 1.5) {
-        base = mix(vec3f(0.48, 0.48, 0.44), vec3f(0.88, 0.85, 0.78), 0.35 + 0.65 * chipF);
+    if ((matId == 2 && abs(p.x)<2.09) || matId == 3) {
+        base = mix(vec3f(0.139,0.107,0.086),vec3f(0.914,0.871,0.759),sq(0.16+chipF));
     }
 
     var saltCrust: f32 = (1.0 - smoothstep(0.10, 0.46, p.y)) * smoothstep(0.30, 0.74, chipF);
-    base = mix(base, vec3f(0.82, 0.80, 0.76), saltCrust * 0.72);
+    base = mix(base,vec3f(0.82,0.81,0.743),saltCrust*0.21);
+    if (matId==2 || matId==3) {
+        var mineral: f32 = noise2(vec2f(p.x*57.0+11.0*p.y,p.y*91.0+5.1*p.x));
+        var drip: f32 = noise2(vec2f(p.x*79.0,p.y*6.01+sin(az)));
+        var lip: f32 = smoothstep(0.181,0.231,p.y);
+        base *= 0.06+0.73*drip+0.61*mineral+0.15*lip;
+        if (matId==3) { base += vec3f(0.24,0.23,0.19)*sq(mineral); }
+    }
 
+    var z: f32 = centered(p.z+zScroll,BAY_Z);
+    var shelfShade: f32 = 1.0;
+    if (matId==4) {
+        var x: f32 = abs(abs(p.x)-3.61);
+        var channel: f32 = min(abs(z),x);
+        var lip: f32 = min(abs(p.y-3.41),abs(p.y-0.831));
+        var axis: f32 = min(abs(channel-0.32),abs(channel-0.409));
+        shelfShade *= 1.0-0.513*bell(lip*14.1);
+        shelfShade *= 1.0-0.39*bell((axis-0.009)*81.0)*smoothstep(1.11,1.26,p.y);
+        var gilt: f32 = bell((p.y-3.663)*51.3)+bell((p.y-0.951)*71.1);
+        base += vec3f(0.371,0.251,0.139)*gilt;
+    }
+    if (matId==2) {
+        var x: f32 = abs(p.x);
+        var seamD: f32 = min(abs(x-2.379),abs(x-2.67));
+        shelfShade *= 1.0-0.61*bell(seamD*19.0)*sat(n.y);
+        var edge: f32 = min(abs(p.y-0.231),abs(p.y-0.371));
+        base += vec3f(0.17,0.161,0.13)*bell(97.0*edge)*(1.0-sat(n.y));
+        var chisels: f32 = noise2Z(vec2f(29.0*p.x+13.0*p.y,pzLin*61.0+3.11*p.y),915.0);
+        base *= mix(0.29+1.39*chisels,0.93,blur);
+    }
     var lights: vec3f = evalCathedralLights(p, n, zScroll, t);
     var graze: f32 = pow(1.0 - sat(dot(n, -ray)), 2.6);
     var lowZone: f32 = 1.0 - smoothstep(0.15, 2.35, p.y);
@@ -334,65 +469,132 @@ fn shadeHalite(p: vec3f, ray: vec3f, matId: f32, zScroll: f32, t: f32, isRefl: b
     var glintSpec: f32 = pow(sat(crystalGlint), 14.0) * smoothstep(0.50, 0.86, chipF) * 1.15;
 
     var brineProx: f32 = exp(-0.24 * max(0.0, p.y)) * (1.0 - smoothstep(1.8, 5.2, abs(p.x)));
-    var brineBounce: vec3f = vec3f(0.06, 0.46, 0.40) * (0.45 + 0.65 * uniforms.brine) * brineProx * (0.45 + 0.55 * sat(-n.y));
-    var amb: vec3f = vec3f(0.048, 0.058, 0.072) * (0.5 + 0.5 * sat(n.y * 0.5 + 0.5));
+    var brineBounce: vec3f = vec3f(0.07, 0.29, 0.27) * (0.45 + 0.65 * uniforms.brine) * brineProx * (0.45 + 0.55 * sat(-n.y));
+    var amb: vec3f = vec3f(0.303, 0.331, 0.391) * (0.5 + 0.5 * sat(n.y * 0.5 + 0.5));
 
-    var aisleAO: f32 = 0.28 + 0.72 * smoothstep(0.0, 2.8, 6.4 - abs(p.x));
-    return base * aisleAO * (amb + brineBounce + lights) + (hotWash + lights * (facetSpec + glintSpec)) * aisleAO;
+    var aisleAO: f32 = 0.51 + 0.49 * smoothstep(0.0, 2.8, 6.4 - abs(p.x));
+    var lit: vec3f = base*(amb+brineBounce+lights)+hotWash+lights*(facetSpec+glintSpec);
+    return lit*aisleAO*shelfShade;
 }
 
-fn shadeBrine(p: vec3f, ray: vec3f, t: f32, zScroll: f32) -> vec3f {
-    var pzLin: f32 = p.z + zScroll;
-    var bAmp: f32 = 0.45 + 0.82 * uniforms.brine;
-
-    var adv: vec2f = vec2f(0.16 * cos(t), 0.20 * sin(t));
-    var r1: f32 = fbm3Z(vec2f(p.x * 3.0, pzLin * 3.0) + adv, 45.0);
-    var r2: f32 = noise2Z(vec2f(p.x * 10.0, pzLin * 10.0) - adv * 1.4, 150.0);
-    var n: vec3f = normalize(vec3f((r1 - 0.5) * 0.018, 1.0, (r2 - 0.5) * 0.022));
-
-    var refr: vec3f = refract(ray, n, 0.75);
-    var bedDepth: f32 = 0.38 + 0.20 * (1.0 - smoothstep(0.0, 2.1, abs(p.x)));
-    var bedP: vec3f = p + refr * (bedDepth / max(0.20, -refr.y));
-    var bedPz: f32 = bedP.z + zScroll;
-    var saltFloor: f32 = fbm3Z(vec2f(bedP.x * 3.0, bedPz * 3.0), 45.0);
-    var caustic: f32 = pow(sat(noise2Z(vec2f(bedP.x * 8.0 + 0.22 * sin(t), bedPz * 8.0 + 0.22 * cos(t)), 120.0)), 3.0);
-    var poolGlow: vec3f = mix(vec3f(0.012, 0.16, 0.14), vec3f(0.18, 0.62, 0.52), saltFloor * 0.68 + caustic * 0.42) * bAmp;
-    var lightsFloor: vec3f = evalCathedralLights(p, vec3f(0.0, 1.0, 0.0), zScroll, t);
-    var waterBody: vec3f = poolGlow * (0.58 + 0.42 * length(lightsFloor) * 0.32);
-
-    var bounce: vec3f = reflect(ray, n);
-    bounce.y = max(0.015, bounce.y);
-    bounce = normalize(bounce);
-    var rh: vec2f = traceCathedral(p + vec3f(0.0, 0.02, 0.0), bounce, 38.0, zScroll, true);
-    var reflCol: vec3f = shadeHalite(p + bounce * rh.x, bounce, rh.y, zScroll, t, true);
-    var rFog: f32 = 1.0 - exp(-max(0.0, rh.x - 4.0) * (0.016 + 0.022 * uniforms.mist));
-    reflCol = mix(reflCol, vec3f(0.10, 0.14, 0.16), rFog);
-
-    var nDotV: f32 = sat(dot(n, -ray));
-    var fres: f32 = mix(0.16, 0.92, pow(1.0 - nDotV, 2.6));
-    return mix(waterBody, reflCol, fres);
+// Analytic heights and slopes drive the surface, refracted floor,
+// reflected arches and the focusing of light on the basin bed.
+fn wave(p: vec2f, t: f32) -> vec3f {
+    var a: vec2f = vec2f(3.27,2.93215314);
+    var b: vec2f = vec2f(-2.19,6.70206433);
+    var c: vec2f = vec2f(6.21,11.72861257);
+    var u: f32 = dot(a,p)+2.0*t;
+    var v: f32 = dot(b,p)-3.0*t;
+    var w: f32 = dot(c,p)+4.0*t;
+    var y: f32 = 0.0041*sin(u)+0.0021*sin(v)+0.00073*sin(w);
+    var slope: vec2f = a*(0.0041*cos(u))+b*(0.0021*cos(v))+c*(0.00073*cos(w));
+    return vec3f(y,slope)*(0.40+0.53*uniforms.brine);
+}
+fn waterTrace(eye: vec3f, ray: vec3f, t: f32, scroll: f32) -> f32 {
+    if (ray.y>=-0.027) { return 120.0; }
+    var d: f32 = (eye.y-0.14)/(-ray.y);
+    if (d>37.1 || abs(eye.x+ray.x*d)>2.21) { return 120.0; }
+    for (var k: i32 = 0; k<4; k++) {
+        var p: vec3f = eye+ray*d;
+        var h: vec3f = wave(p.xz+vec2f(0.0,scroll),t);
+        var den: f32 = max(0.021,dot(h.yz,ray.xz)-ray.y);
+        d += (p.y-0.14-h.x)/den;
+    }
+    return d;
+}
+fn caustic(p: vec2f, t: f32) -> f32 {
+    var k: vec2f = vec2f(8.19,5.02654825);
+    var l: vec2f = vec2f(-4.37,11.72861257);
+    var m: vec2f = vec2f(7.89,14.66076572);
+    var a: f32 = 0.0063*sin(dot(k,p)+2.0*t);
+    var b: f32 = 0.0037*sin(dot(l,p)-3.0*t);
+    var c: f32 = 0.0018*sin(dot(m,p)+4.0*t);
+    var bend: vec2f = a*k*k+b*l*l+c*m*m;
+    var shear: f32 = a*k.x*k.y+b*l.x*l.y+c*m.x*m.y;
+    var jacobian: f32 = (1.0-bend.x)*(1.0-bend.y)-shear*shear;
+    return 0.117/sqrt(sq(jacobian)+0.009);
+}
+fn shadeBrine(p: vec3f, ray: vec3f, t: f32, scroll: f32) -> vec3f {
+    var q: vec2f = p.xz+vec2f(0.0,scroll);
+    var h: vec3f = wave(q,t);
+    var grit: f32 = noise2Z(vec2f(q.x*14.0,q.y*21.0)+vec2f(0.36*cos(t),0.31*sin(t)),315.0);
+    var fine: f32 = noise2Z(vec2f(q.x*29.0,q.y*39.0)+vec2f(0.27*sin(t),0.39*cos(t)),585.0);
+    var n: vec3f = normalize(vec3f(-h.y+0.009*(grit-0.5),1.0,-h.z+0.014*(fine-0.5)));
+    var refr: vec3f = refract(ray,n,0.751);
+    var height: f32 = 0.171+0.49*(1.0-smoothstep(0.13,2.19,abs(p.x)));
+    var bed: vec2f = q+refr.xz*(height/max(0.23,-refr.y));
+    var salt: f32 = fbm3Z(bed*4.0,60.0);
+    var shale: f32 = fbm3Z(bed*9.0+vec2f(0.83*salt),135.0);
+    var lens: f32 = caustic(bed+vec2f(0.037*shale),t);
+    var lamp: f32 = bell((abs(bed.x)-1.57)*2.69)*bell(centered(bed.y-0.53,5.0)*1.61);
+    var fissure: f32 = smoothstep(0.0,0.091,abs(salt+0.27*shale-0.611));
+    var sand: vec3f = mix(vec3f(0.011,0.087,0.091),vec3f(0.19,0.391,0.241),salt);
+    sand *= (0.11+1.39*shale)*(0.23+0.73*fissure)*(0.27+1.19*lens);
+    var bottom: vec3f = sand+vec3f(0.007,0.073,0.057)*height;
+    bottom += vec3f(1.491,1.047,0.384)*lamp*(0.19+2.43*sq(shale)+1.19*lens);
+    bottom *= 0.49+0.83*uniforms.brine;
+    var bounce: vec3f = normalize(reflect(ray,n));
+    var origin: vec3f = p+vec3f(0.0,0.0041,0.0);
+    var hit: vec2f = traceSalt(origin,bounce,51.0,scroll);
+    var reflected: vec3f = shadeHalite(origin+bounce*hit.x,bounce,i32(hit.y),scroll,t,true);
+    var haze: f32 = 1.0-exp(-max(0.0,hit.x-4.0)*(0.007+0.016*uniforms.mist));
+    reflected = mix(reflected,vec3f(0.11,0.143,0.163),haze);
+    var fresnel: f32 = 0.107+0.71*pow(1.0-sat(dot(n,-ray)),3.61);
+    return mix(bottom,reflected,fresnel);
 }
 
+// Integrate a finite shaft through each clerestory. Intersect the
+// light with the visible interval, including the nearest arcade.
+fn dustLight(eye: vec3f, ray: vec3f, depth: f32, scroll: f32, t: f32) -> vec3f {
+    if (uniforms.mist<0.001) { return vec3f(0.0); }
+    var light: vec3f = vec3f(0.0);
+    var slope: vec3f = vec3f(ray.x+0.761*ray.y,0.151*ray.y,ray.z+0.29*ray.y);
+    var inv: f32 = 1.0/max(0.001,dot(slope,slope));
+    var z0: f32 = floor((eye.z+scroll)/5.0)*5.0+2.5-scroll;
+    for (var j: i32 = 0; j<6; j++) {
+        var z: f32 = z0+f32(j)*5.0;
+        if (z>eye.z+depth*ray.z+1.4) { break; }
+        var start: vec3f = vec3f(eye.x+0.761*eye.y-1.214,0.151*(eye.y-4.37),eye.z-z+0.29*(eye.y-5.51));
+        var mid: f32 = -dot(slope,start)*inv;
+        var q: vec3f = start+mid*slope;
+        var l2: f32 = dot(q,q);
+        if (l2>=1.69) { continue; }
+        var halfSpan: f32 = sqrt((1.69-l2)*inv);
+        var a: f32 = max(0.0,mid-halfSpan);
+        var b: f32 = min(depth,mid+halfSpan);
+        if (a>=b) { continue; }
+        var mass: f32 = 0.0;
+        for (var k: i32 = 0; k<4; k++) {
+            var d: f32 = mix(a,b,(f32(k)+0.5)*0.25);
+            var local: vec3f = start+d*slope;
+            var stripe: f32 = noise2(vec2f(11.3*local.x,4.1*local.z));
+            var peak: f32 = exp(-1.7*dot(local,local)-1.91*sq(local.x));
+            var grain: f32 = noise2(vec2f(local.x+0.191*sin(t),local.y*3.0+0.14*cos(t)+local.z));
+            mass += peak*(0.23+1.19*stripe)*(0.371+grain);
+        }
+        light += vec3f(0.311,0.451,0.61)*mass*(b-a)*uniforms.mist*0.21;
+    }
+    return light;
+}
 fn applyAtmosphere(eye: vec3f, ray: vec3f, col: vec3f, depth: f32, t: f32, zScroll: f32) -> vec3f {
     var d: f32 = max(0.0, min(depth, 40.0) - 4.0);
-    var tau: f32 = d * (0.010 + 0.022 * uniforms.mist);
+    var tau: f32 = d * (0.006 + 0.011 * uniforms.mist);
     var fogCol: vec3f = mix(vec3f(0.075, 0.10, 0.12), vec3f(0.32, 0.22, 0.12) * (0.45 + 0.55 * uniforms.uplight), 0.46);
     var outCol: vec3f = mix(col, fogCol, 1.0 - exp(-tau));
 
     if (ray.z > 0.15) {
-        var uBoost: f32 = 0.38 + 1.05 * uniforms.uplight;
+        var uBoost: f32 = 0.33 + 0.79 * uniforms.uplight;
         var startBay: f32 = floor((eye.z + zScroll) / BAY_Z);
         for (var k: i32 = 0; k < 5; k++) {
             var b: f32 = startBay + f32(k);
-            var lz: f32 = (b + 0.14) * BAY_Z - zScroll;
+            var lz: f32 = (b - 0.156) * BAY_Z - zScroll;
             if (lz <= eye.z + 0.5 || lz > 35.5) { continue; }
             var bMod: f32 = wrapMod(b, 3.0);
-            var isCyan: bool = (i32(bMod) == 1);
-            var lCol: vec3f = select(vec3f(2.85, 1.52, 0.58), vec3f(0.28, 1.48, 2.15), isCyan);
+            var lCol: vec3f = fixture(b);
             var pulse: f32 = 0.95 + 0.05 * sin(2.0 * t + bMod * 2.1);
             for (var s: i32 = 0; s < 2; s++) {
-                var sx: f32 = select(2.72, -2.72, s == 0);
-                var lPos: vec3f = vec3f(sx, 0.48, lz);
+                var sx: f32 = (2.0*f32(s)-1.0)*2.72;
+                var lPos: vec3f = vec3f(sx, 0.693, lz);
                 var toL: vec3f = lPos - eye;
                 var lDist: f32 = length(toL);
                 if (lDist > depth + 0.35) { continue; }
@@ -407,11 +609,11 @@ fn applyAtmosphere(eye: vec3f, ray: vec3f, col: vec3f, depth: f32, t: f32, zScro
                 var mp: vec2f = eye.xy + ray.xy * mt;
                 var band: f32 = exp(-sq((mp.y - 2.05) * 1.4)) * (1.0 - smoothstep(2.6, 5.2, abs(mp.x)));
                 var mTex: f32 = fbm4(vec2f(mp.x * 0.72 + 0.24 * cos(t), bMod * 3.1 + 0.24 * sin(t)));
-                outCol += vec3f(0.46, 0.48, 0.50) * band * mTex * uniforms.mist * 0.24 * exp(-0.04 * mt);
+                outCol += vec3f(0.46, 0.48, 0.50) * band * mTex * uniforms.mist * 0.13 * exp(-0.04 * mt);
             }
         }
     }
-    return outCol;
+    return outCol+dustLight(eye,ray,depth,zScroll,t);
 }
 
 fn draw(uv: vec2f) -> vec4f {
@@ -420,23 +622,17 @@ fn draw(uv: vec2f) -> vec4f {
     var eye: vec3f = camera(t);
     var ray: vec3f = viewRay(uv, t);
 
-    var brineT: f32 = 120.0;
-    if (ray.y < -0.001 && eye.y > 0.14) {
-        var bt: f32 = (eye.y - 0.14) / (-ray.y);
-        var bp: vec3f = eye + ray * bt;
-        if (bt < 36.2 && abs(bp.x) <= 2.18) {
-            brineT = bt;
-        }
-    }
-
-    var ch: vec2f = traceCathedral(eye, ray, min(brineT + 0.05, 40.0), zScroll, false);
-    var depth: f32 = ch.x;
+    var brineT: f32 = waterTrace(eye,ray,t,zScroll);
+    var hit: vec2f = traceSalt(eye,ray,min(brineT+0.05,52.0),zScroll);
+    var caveT: f32 = hit.x;
+    var matId: i32 = i32(hit.y);
+    var depth: f32 = caveT;
     var col: vec3f = vec3f(0.0);
-    if (brineT < ch.x && brineT < 36.2) {
+    if (brineT < caveT && brineT < 36.2) {
         depth = brineT;
         col = shadeBrine(eye + ray * brineT, ray, t, zScroll);
     } else {
-        col = shadeHalite(eye + ray * ch.x, ray, ch.y, zScroll, t, false);
+        col = shadeHalite(eye + ray * caveT, ray, matId, zScroll, t, false);
     }
 
     col = applyAtmosphere(eye, ray, col, depth, t, zScroll);
@@ -445,5 +641,5 @@ fn draw(uv: vec2f) -> vec4f {
 
 @fragment
 fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
-    return draw(vec2f(uv.x, 1.0 - uv.y));
+    return draw(vec2f(uv.x,1.0-uv.y));
 }

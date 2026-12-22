@@ -24,18 +24,17 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 fn sq(x: f32) -> f32 { return x * x; }
 fn turn(p: vec2f, a: f32) -> vec2f { return p * cos(a) + vec2f(-p.y, p.x) * sin(a); }
 
 fn camera(t: f32) -> vec3f {
     var bob: f32 = 0.025 * sin(2.0 * t);
-    return vec3f(0.55 * (uniforms.travel - 0.5), 1.85 + 0.38 * (uniforms.altitude - 0.5) + bob, 1.8 * (uniforms.approach - 0.5));
+    return vec3f(0.55 * (uniforms.travel - 0.5), 1.62 + 0.48 * (uniforms.altitude - 0.5) + bob, 1.8 * (uniforms.approach - 0.5));
 }
 
 fn viewRay(uv: vec2f, t: f32) -> vec3f {
     var film: vec2f = (uv - vec2f(0.5)) * uniforms.resolution / min(uniforms.resolution.y, uniforms.resolution.x * 1.24);
-    var yz: vec2f = turn(vec2f(film.y, 0.96), -(0.06 - 0.03 * (uniforms.altitude - 0.5)));
+    var yz: vec2f = turn(vec2f(film.y, 0.741), -(0.061 - 0.03 * (uniforms.altitude - 0.5)));
     var xz: vec2f = turn(vec2f(film.x, yz.y), -0.06 * (uniforms.travel - 0.5));
     return normalize(vec3f(xz.x, yz.x, xz.y));
 }
@@ -51,6 +50,7 @@ fn expose(c: vec3f) -> vec3f {
     return sqrt(mix(film, colorGain, 0.24 - 0.17 * hot));
 }
 
+// Sparkling crystalline salt dust & damp mineral mist motes illuminated by amber and cyan floor sconces.
 fn saltMotes(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     var light: vec3f = vec3f(0.0);
     var uBoost: f32 = 0.45 + 0.85 * uniforms.uplight;
@@ -105,5 +105,5 @@ fn draw(uv: vec2f) -> vec4f {
 
 @fragment
 fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
-    return draw(vec2f(uv.x, 1.0 - uv.y));
+    return draw(vec2f(uv.x,1.0-uv.y));
 }

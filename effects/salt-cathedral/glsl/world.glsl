@@ -18,7 +18,7 @@ in vec2 v_texCoord;
 out vec4 fragColor;
 
 const float BAY_Z = 5.0;
-const float PERIOD_Z = 15.0; // 3 alternating amber/cyan sconce bays per seamless loop
+const float PERIOD_Z = 15.0;
 
 float hashCell(vec2 p) {
     uint h = (uint(int(p.x)) * 1597334677u) ^ (uint(int(p.y)) * 3812015801u);
@@ -54,177 +54,271 @@ float wrapMod(float x, float m) { return x - m * floor(x / m); }
 
 vec3 camera(float t) {
     float bob = 0.025 * sin(2.0 * t);
-    return vec3(0.55 * (travel - 0.5), 1.85 + 0.38 * (altitude - 0.5) + bob, 1.8 * (approach - 0.5));
+    return vec3(0.55 * (travel - 0.5), 1.62 + 0.48 * (altitude - 0.5) + bob, 1.8 * (approach - 0.5));
 }
 
 vec3 viewRay(vec2 uv, float t) {
     vec2 film = (uv - vec2(0.5)) * resolution / min(resolution.y, resolution.x * 1.24);
-    vec2 yz = turn(vec2(film.y, 0.96), -(0.06 - 0.03 * (altitude - 0.5)));
+    vec2 yz = turn(vec2(film.y, 0.741), -(0.061 - 0.03 * (altitude - 0.5)));
     vec2 xz = turn(vec2(film.x, yz.y), -0.06 * (travel - 0.5));
     return normalize(vec3(xz.x, yz.x, xz.y));
 }
 
-// High-contrast recessed floor uplights grazing the carved silver-rose salt piers (amber & glacial cyan)!
-vec3 evalCathedralLights(vec3 p, vec3 n, float zScroll, float t) {
-    float uBoost = 0.38 + 1.05 * uplight;
-    float pz = p.z + zScroll;
-    float b0 = floor(pz / BAY_Z);
-    vec3 acc = vec3(0.0);
-    for (int k = -1; k <= 1; k++) {
-        float b = b0 + float(k);
-        float lz = (b + 0.14) * BAY_Z - zScroll;
-        float bMod = wrapMod(b, 3.0);
-        bool isCyan = (int(bMod) == 1);
-        vec3 lCol = isCyan ? vec3(0.28, 1.48, 2.15) : vec3(2.85, 1.52, 0.58);
-        float pulse = 0.95 + 0.05 * sin(2.0 * t + bMod * 2.1);
-        for (int s = 0; s < 2; s++) {
-            float sx = (s == 0) ? -2.72 : 2.72;
-            vec3 lPos = vec3(sx, 0.48, lz);
-            vec3 toL = lPos - p;
-            float d2 = dot(toL, toL);
-            vec3 lDir = toL / max(0.06, sqrt(d2));
-            // Tight dramatic architectural uplight beam illuminating the lower pier & springing arches!
-            float upCone = 0.16 + 0.84 * smoothstep(-0.20, 0.72, -lDir.y);
-            float diff = 0.10 + 0.90 * sat(dot(n, lDir));
-            float atten = 1.0 / (0.65 + 0.24 * d2);
-            acc += lCol * uBoost * pulse * upCone * diff * atten;
-        }
-    }
-    // Warm gilded Gothic altar sanctuary apse glowing softly at the far end of the nave (z = 36.2m).
-    vec3 altarTo = vec3(0.0, 2.75, 36.2) - p;
-    float ad2 = dot(altarTo, altarTo);
-    float altarDiff = 0.20 + 0.80 * sat(dot(n, altarTo / max(0.1, sqrt(ad2))));
-    acc += vec3(2.45, 1.65, 0.78) * uBoost * altarDiff / (1.0 + 0.015 * ad2);
-    return acc;
+// Entry, material and local surface normal are computed on the same
+// solids for both primary rays and brine reflections.
+float centered(float x, float size) {
+    return x-size*floor(x/size+0.5);
+}
+float bell(float x) { return exp(-x*x); }
+float inverseSlope(float x) {
+    return (2.0*step(0.0,x)-1.0)/max(0.000001,abs(x));
+}
+vec2 slab(float x, float v, float halfSize) {
+    float inv = inverseSlope(v);
+    return vec2(-x*inv)+vec2(-1.0,1.0)*(abs(inv)*halfSize);
+}
+vec2 overlap(vec2 a, vec2 b) {
+    return vec2(max(a.x,b.x),min(a.y,b.y));
+}
+float arch(vec2 q, float rise, float width) {
+    vec2 v = vec2((abs(q.x)+0.13*width)/(1.13*width),max(0.0,q.y)/rise);
+    return (1.0-length(v))*min(rise,width);
 }
 
-// Fast analytic Gothic rock-salt vault SDF (zero fbm inside march loop -> locked 60fps on WebGL2 & WebGPU!).
-float evalCathedralSdf(vec3 p, float zScroll, out int matId) {
-    float pz = p.z + zScroll;
-    float bz = wrapMod(pz, BAY_Z);
-    float pzMod = wrapMod(pz, PERIOD_Z);
-    float ax = abs(p.x);
-
-    // Fast periodic rock-chisel modulation (strictly continuous mod PERIOD_Z = 15.0m!).
-    float az = pzMod * (6.2831853 / PERIOD_Z);
-    float rough = (sin(az * 3.0 + p.y * 1.45) * cos(p.x * 1.15 - p.y * 0.85) + 0.45 * sin(az * 6.0 - p.x * 2.2)) * 0.075;
-
-    // 1. Monumental wide pointed Gothic nave vault (|x| <= 3.5m, crown y = 7.0m) + tall arched side aisles (|x| <= 6.8m).
-    float naveRoof = 7.05 - 0.34 * pow(ax, 1.38) + rough * 0.8;
-    float aisleRoof = 5.05 - 0.22 * sq(max(0.0, ax - 4.9)) + rough * 1.3;
-    float vaultY = mix(naveRoof, aisleRoof, smoothstep(3.0, 4.1, ax));
-    float dCeiling = vaultY - p.y;
-    float dOuterWall = (6.75 + rough * 1.6) - ax;
-
-    // Transverse & crossed diagonal Gothic groin-vault ribs!
-    float dRibZ = min(bz, BAY_Z - bz);
-    float diag1 = abs(ax * 0.72 - abs(bz - 0.5 * BAY_Z));
-    float ribTrans = (1.0 - smoothstep(0.14, 0.36, dRibZ)) * 0.36;
-    float ribDiag = (1.0 - smoothstep(0.10, 0.28, diag1)) * 0.22 * (1.0 - smoothstep(2.6, 3.6, ax));
-    dCeiling -= max(ribTrans, ribDiag) * smoothstep(3.2, 4.8, p.y);
-
-    // Sparse natural halite stalactite icicles clustered ONLY near vault groin keystones (|x| < 1.25, y > 4.6).
-    float stalD = 10.0;
-    if (ax < 1.25 && p.y > 4.4 && dRibZ > 0.75) {
-        vec2 scP = vec2(p.x * 4.5, pzMod * 4.5);
-        vec2 sCell = floor(scP);
-        vec2 sF = fract(scP) - vec2(0.5);
-        float sHash = hashCell(sCell + vec2(17.0, 31.0));
-        if (sHash > 0.78) {
-            float hangLen = (0.35 + 1.25 * sq((sHash - 0.78) / 0.22)) * (1.0 - smoothstep(0.25, 1.15, ax));
-            float tipY = vaultY - hangLen;
-            float u = sat((p.y - tipY) / max(0.12, hangLen));
-            float rCone = (0.008 + 0.052 * u * u);
-            float rXZ = length(sF) / 4.5;
-            stalD = max(rXZ - rCone, tipY - p.y);
-        }
-    }
-
-    // 2. Massive carved square halite nave piers at |x| = 3.45 with stepped plinths, molded capitals & tall Gothic arcades!
-    float pierZ = min(bz, BAY_Z - bz);
-    float plinthPad = (1.0 - smoothstep(0.60, 0.85, p.y)) * 0.16 + (1.0 - smoothstep(0.0, 0.22, abs(p.y - 3.65))) * 0.15;
-    float pierHalf = 0.58 + plinthPad;
-    vec2 pierBox = vec2(abs(ax - 3.45) - pierHalf, pierZ - pierHalf);
-    float dPier = length(max(pierBox, vec2(0.0))) + min(max(pierBox.x, pierBox.y), 0.0) - 0.04 + rough * 0.22;
-
-    float archCenterZ = 0.5 * BAY_Z;
-    float archR = 2.04;
-    float dArchCut = length(vec2(bz - archCenterZ, max(0.0, p.y - 3.72))) - archR;
-    float dArcadeWall = max(abs(ax - 3.45) - 0.54, max(3.68 - p.y, -dArchCut)) + rough * 0.20;
-    float dPiersAll = min(dPier, dArcadeWall);
-
-    // 3. Stepped crystalline salt ledges & curved semicircular travertine overflow rims bordering the wide brine basins!
-    float step1 = smoothstep(2.08, 2.24, ax) * 0.20;
-    float step2 = smoothstep(2.48, 2.66, ax) * 0.24;
-    float floorY = 0.00 + step1 + step2 + rough * 0.05;
-    // Semicircular bowed travertine-salt cascade lip crossing the basin every BAY_Z!
-    float bowZ = 0.5 * BAY_Z - 0.42 * cos(sat(ax / 2.2) * 3.14159);
-    float damDist = abs(bz - bowZ);
-    float isDam = (1.0 - smoothstep(0.07, 0.24, damDist)) * (1.0 - smoothstep(2.00, 2.30, ax));
-    float damY = 0.19 + 0.03 * sin(p.x * 9.0 + az * 3.0);
-    float dFloor = p.y - max(floorY, mix(-0.4, damY, isDam));
-
-    // 4. Recessed Gothic arched sanctuary apse & carved pointed altar niche closing the nave at z = 36.2m!
-    float archApse = length(vec2(p.x, max(0.0, p.y - 2.6)));
-    float apseDepth = 36.2 + 2.4 * (1.0 - smoothstep(0.0, 2.8, archApse));
-    // Recessed pointed Gothic chancel arch & carved stone altar table inside the sanctuary!
-    float altarArch = length(vec2(p.x * 1.15, max(0.0, p.y - 2.25) * 0.85));
-    float nicheRecess = (1.0 - smoothstep(1.35, 1.75, altarArch)) * smoothstep(0.45, 0.85, p.y) * 1.15;
-    float dApse = (apseDepth + nicheRecess) - p.z + rough * 0.25;
-    // Carved stone altar block centered inside the recessed apse!
-    vec3 altarQ = abs(p - vec3(0.0, 0.72, 37.8)) - vec3(0.75, 0.58, 0.45);
-    float dAltar = length(max(altarQ, vec3(0.0))) + min(max(altarQ.x, max(altarQ.y, altarQ.z)), 0.0);
-    dApse = min(dApse, dAltar);
-
-    float dEnv = min(min(dCeiling, dOuterWall), min(dFloor, dApse));
-    float dAll = min(min(dEnv, dPiersAll), stalD);
-
-    matId = 1;
-    if (stalD <= dAll + 0.006) { matId = 3; }
-    else if (isDam > 0.35 && dFloor <= dAll + 0.025) { matId = 2; }
-    return dAll;
+// Traverse only the lateral slab occupied by an arcade. Small nested
+// archivolts, fillets and recessed panels share the arch opening.
+float arcade(vec3 p, float scroll) {
+    float x = abs(abs(p.x)-3.61);
+    float z = abs(centered(p.z+scroll,BAY_Z));
+    float y = p.y;
+    float edge = max(x,z);
+    float bevel = max(edge,(x+z)*0.7071-0.177);
+    float shaft = max(bevel-0.493,y-3.54);
+    float col = max(length(vec2(x,z)-vec2(0.451))-0.095,y-3.54);
+    float inset = 0.043*(1.0-smoothstep(0.271,0.32,min(x,z)))*smoothstep(1.13,1.21,y)*(1.0-smoothstep(3.071,3.19,y));
+    float pier = min(shaft+inset,col);
+    float foot = min(max(edge-0.703,y-0.567),max(edge-0.581,y-0.937));
+    foot = min(foot,max(edge-0.659,abs(y-0.914)-0.063));
+    foot = min(foot,max(edge-0.573,abs(y-1.043)-0.023));
+    float head = max(edge-0.63,abs(y-3.56)-0.103);
+    head = min(head,max(edge-0.691,abs(y-3.665)-0.051));
+    head = min(head,max(edge-0.557,abs(y-3.351)-0.041));
+    float opening = arch(vec2(2.5-z,y-3.57),2.11,2.019);
+    float wall = max(x-0.451,max(3.555-y,opening));
+    float ring = max(x-0.573,max(3.62-y,abs(opening+0.133)-0.087));
+    ring = min(ring,max(x-0.531,max(3.63-y,abs(opening+0.299)-0.031)));
+    return min(min(foot,head),min(pier,min(wall,ring)));
 }
-
-vec3 calcSaltNormal(vec3 p, float zScroll) {
-    float e = 0.008;
-    int m;
-    vec3 k1 = vec3(1.0, -1.0, -1.0);
-    vec3 k2 = vec3(-1.0, -1.0, 1.0);
-    vec3 k3 = vec3(-1.0, 1.0, -1.0);
-    vec3 k4 = vec3(1.0, 1.0, 1.0);
-    vec3 n = k1 * evalCathedralSdf(p + k1 * e, zScroll, m)
-           + k2 * evalCathedralSdf(p + k2 * e, zScroll, m)
-           + k3 * evalCathedralSdf(p + k3 * e, zScroll, m)
-           + k4 * evalCathedralSdf(p + k4 * e, zScroll, m);
-    return normalize(n + vec3(1e-6));
-}
-
-float traceCathedral(vec3 eye, vec3 ray, float maxDist, float zScroll, bool isRefl, out int outMat) {
-    float t = isRefl ? 0.16 : 0.24;
-    float lastT = t;
-    float limit = min(maxDist, 40.0);
-    int maxSteps = isRefl ? 26 : 58;
-    outMat = 1;
-    for (int k = 0; k < 58; k++) {
-        if (k >= maxSteps || t > limit) { break; }
-        vec3 p = eye + ray * t;
-        int m = 1;
-        float d = evalCathedralSdf(p, zScroll, m);
-        if (d < 0.010) {
-            float lo = lastT;
-            float hi = t;
-            for (int b = 0; b < 2; b++) {
-                float mid = 0.5 * (lo + hi);
-                int bm;
-                if (evalCathedralSdf(eye + ray * mid, zScroll, bm) < 0.005) { hi = mid; m = bm; } else { lo = mid; }
-            }
-            outMat = m;
-            return hi;
-        }
-        lastT = t;
-        t += max(0.045, d * 0.90);
+float pierTrace(vec3 eye, vec3 ray, float limit, float scroll) {
+    float side = 2.0*step(0.0,ray.x)-1.0;
+    vec2 cut = slab(eye.x-3.61*side,ray.x,0.72);
+    float end = min(limit,cut.y);
+    float d = max(0.001,cut.x);
+    for (int j = 0; j < 163; j++) {
+        if (d>=end) { break; }
+        float dist = arcade(eye+ray*d,scroll);
+        if (dist<0.0015+0.00013*d) { return d; }
+        d += max(0.001,dist*0.89);
     }
     return limit;
+}
+
+// Groin vaults meet the side arcades at the same spring line.
+float ceiling(vec3 p, float scroll) {
+    float x = abs(p.x);
+    float z = abs(centered(p.z+scroll,BAY_Z));
+    float nave = arch(vec2(x,p.y-3.71),3.761,3.891);
+    float aisle = arch(vec2(x-5.13,p.y-3.53),2.59,2.11);
+    float crossCut = min(arch(vec2(2.5-z,p.y-3.57),2.45,2.097),x-1.34);
+    float vault = max(nave,max(aisle,crossCut));
+    float cut = max(z-0.194,vault-0.229);
+    cut = min(cut,max(z-0.311,vault-0.093));
+    float diag = abs(0.69*x+z-2.5)*0.81;
+    cut = min(cut,max(max(diag-0.087,x-3.21),vault-0.137));
+    return min(vault,cut);
+}
+float roofTrace(vec3 eye, vec3 ray, float limit, float scroll) {
+    if (ray.y<0.013) { return limit; }
+    float d = (3.35-eye.y)/ray.y;
+    for (int i = 0; i<72; i++) {
+        if (d>=limit) { break; }
+        vec3 p = eye+ray*d;
+        float h = ceiling(p,scroll);
+        if (h<0.002+0.00011*d) { return d; }
+        d += max(h*0.97,(4.27-p.y)/ray.y);
+    }
+    return limit;
+}
+
+// Stagger the growing salt curtains on separate seams. Each taper has
+// a rounded mineral collar, a faceted shaft and a narrow point.
+float frost(vec3 p, float scroll) {
+    vec2 q = p.xz+vec2(0.0,scroll);
+    vec2 id = floor(q*4.0);
+    float seed = hashCell(vec2(id.x,wrapMod(id.y,60.0)));
+    vec2 local = fract(q*4.0)-vec2(0.5);
+    float z = abs(centered((id.y+0.5)*0.25-2.5,BAY_Z));
+    float x = abs((id.x+0.5)*0.25);
+    float patchiness = 0.49+0.53*cos(4.1*x+1.6*z)+0.31*sin(9.1*x-5.7*z);
+    float bunch = sat(patchiness-0.45*z-0.071*x);
+    if (seed<0.63 || bunch<0.087) { return 10.0; }
+    float drop = 0.279+(0.211+1.41*bunch)*sq(seed);
+    float tip = 7.47-0.29*x-0.081*x*x-drop;
+    float h = sat((p.y-tip)/drop);
+    float r = 0.004+(0.016+0.041*seed)*sq(h);
+    vec2 u = abs(local*0.25+vec2(0.037*seed-0.019,0.041*seed-0.021)*h);
+    float rad = max(max(u.x,u.y),0.7071*(u.x+u.y));
+    return max(tip-p.y,rad-r);
+}
+float frostTrace(vec3 eye, vec3 ray, float limit, float scroll) {
+    if (ray.y<=0.03) { return limit; }
+    vec2 col = slab(eye.x,ray.x,2.0);
+    float d = max(col.x,(4.961-eye.y)/ray.y);
+    float end = min(limit,col.y);
+    for (int i = 0; i<167; i++) {
+        if (d>=end) { break; }
+        vec3 p = eye+d*ray;
+        float h = frost(p,scroll);
+        if (h < 0.00091) { return d; }
+        vec2 cell = p.xz+vec2(0.0,scroll);
+        vec2 dir = step(vec2(0.0),ray.xz);
+        vec2 dist = abs(dir-fract(4.0*cell))*0.25/max(abs(ray.xz),vec2(0.000001));
+        d += max(0.002,min(min(dist.x,dist.y)+0.0005,0.77*h));
+    }
+    return limit;
+}
+float sanctuary(vec3 p) {
+    float archD = arch(vec2(p.x,p.y-2.7),3.32,2.68);
+    float doorway = arch(vec2(p.x,p.y-2.35),2.57,1.53);
+    float altar = max(abs(p.z-37.43)-0.47,max(abs(p.x)-0.87,p.y-1.19));
+    float table = max(abs(p.z-37.43)-0.61,max(abs(p.x)-0.97,abs(p.y-1.21)-0.097));
+    float niche = max(36.2-p.z,archD);
+    niche = min(niche,max(38.19-p.z,doorway));
+    return min(min(niche,39.64-p.z),min(altar,table));
+}
+float terrace(vec3 p, float scroll) {
+    float x = abs(p.x);
+    float shelf = max(2.071-x,p.y-0.23);
+    shelf = min(shelf,max(2.379-x,p.y-0.373));
+    shelf = min(shelf,max(2.67-x,p.y-0.531));
+    float z = p.z+scroll;
+    float lip = abs(centered(z-2.5+0.241*cos(1.411*p.x)+0.049*sin(7.3*p.x),5.0));
+    float face = 0.239+0.009*sin(7.7*p.x+1.25663706*z)+0.011*cos(31.0*p.x);
+    float weir = max(max(p.y-face,(lip-0.091-0.21*(face-p.y))*0.81),x-2.121);
+    return min(shelf,weir);
+}
+float floorTrace(vec3 eye, vec3 ray, float limit, float scroll) {
+    if (ray.y>=-0.001 && eye.y>0.54) { return limit; }
+    float d = 0.001;
+    if (eye.y>0.54) { d = (eye.y-0.54)/(-ray.y); }
+    for (int k = 0; k < 187; k++) {
+        if (d>=limit) { break; }
+        vec3 p = eye+ray*d;
+        float h = terrace(p,scroll);
+        if (h<0.0011) { return d; }
+        if (ray.y>0.0 && p.y>0.54) { break; }
+        float drop = max(0.0,(p.y-0.301)/max(0.001,-ray.y));
+        float stepX = max(0.0,(2.071-abs(p.x))/max(abs(ray.x),0.001));
+        d += max(h*0.74,min(drop,stepX));
+    }
+    return limit;
+}
+float sanctuaryHit(vec3 eye, vec3 ray, float limit) {
+    float nearD = (36.2-eye.z)/ray.z;
+    if (nearD>=limit) { return limit; }
+    float midD = (38.19-eye.z)/ray.z;
+    float farD = (39.64-eye.z)/ray.z;
+    float end = min(limit,farD);
+    for (int k=0; k<2; k++) {
+        float a = nearD;
+        float b = min(midD,end);
+        float base = 2.7;
+        float width = 2.68;
+        float rise = 3.32;
+        if (k==1) { a = midD; b = end; base = 2.35; width = 1.53; rise = 2.57; }
+        if (a>=end) { break; }
+        vec2 start = eye.xy-vec2(0.0,base);
+        if (arch(start+ray.xy*b,rise,width)>0.0) { continue; }
+        if (arch(start+ray.xy*a,rise,width)<=0.0) { end = a; break; }
+        for (int j=0; j<13; j++) {
+            float m = 0.5*(a+b);
+            if (arch(start+ray.xy*m,rise,width)>0.0) { a = m; } else { b = m; }
+        }
+        end = b;
+    }
+    vec2 low = overlap(slab(eye.x,ray.x,0.87),slab(eye.z-37.43,ray.z,0.47));
+    low = overlap(low,slab(eye.y-0.49,ray.y,0.70));
+    vec2 top = overlap(slab(eye.x,ray.x,0.97),slab(eye.z-37.43,ray.z,0.61));
+    top = overlap(top,slab(eye.y-1.21,ray.y,0.097));
+    if (low.y>=low.x) { end = min(end,low.x); }
+    if (top.y>=top.x) { end = min(end,top.x); }
+    return end;
+}
+vec2 traceSalt(vec3 eye, vec3 ray, float limit, float scroll) {
+    float d = min(limit,(6.94-(2.0*step(0.0,ray.x)-1.0)*eye.x)/max(0.00001,abs(ray.x)));
+    float mat = 1.0;
+    float altar = sanctuaryHit(eye,ray,d);
+    if (altar<d) { d = altar; mat = 6.0; }
+    float pier = pierTrace(eye,ray,d,scroll);
+    if (pier<d) { d = pier; mat = 4.0; }
+    float vault = roofTrace(eye,ray,d,scroll);
+    if (vault<d) { d = vault; mat = 5.0; }
+    float stal = frostTrace(eye,ray,d,scroll);
+    if (stal<d) { d = stal; mat = 3.0; }
+    float stepD = floorTrace(eye,ray,d,scroll);
+    if (stepD<d) { d = stepD; mat = 2.0; }
+    return vec2(d,mat);
+}
+float relief(vec3 p, float scroll, int part) {
+    if (part==2) { return terrace(p,scroll); }
+    if (part==3) { return frost(p,scroll); }
+    if (part==4) { return arcade(p,scroll); }
+    if (part==5) { return ceiling(p,scroll); }
+    if (part==6) { return sanctuary(p); }
+    return 6.94-abs(p.x);
+}
+vec3 calcSaltNormal(vec3 p, float scroll, int part) {
+    vec3 e = vec3(0.0021,0.0,0.0);
+    float m = relief(p,scroll,part);
+    vec3 n = vec3(relief(p+e,scroll,part),relief(p+e.yxy,scroll,part),relief(p+e.yyx,scroll,part));
+    return normalize(n-vec3(m)+vec3(0.000001));
+}
+
+vec3 fixture(float bay) {
+    if (wrapMod(bay,3.0)==1.0) { return vec3(0.42,0.871,1.28); }
+    return vec3(2.91,1.46,0.51);
+}
+vec3 evalCathedralLights(vec3 p, vec3 n, float scroll, float t) {
+    float b0 = floor((p.z+scroll)/BAY_Z+0.5);
+    vec3 sum = vec3(0.0);
+    for (int j = -1; j<=1; j++) {
+        float bay = b0+float(j);
+        float z = bay*BAY_Z-scroll;
+        vec3 light = fixture(bay);
+        float pulse = 0.97+0.03*sin(2.0*t+wrapMod(bay,3.0)*2.09);
+        for (int i=0; i<2; i++) {
+            float x = (2.0*float(i)-1.0)*2.72;
+            vec3 delta = vec3(x,0.65,z-0.78)-p;
+            float d2 = dot(delta,delta);
+            vec3 dir = delta/max(0.01,sqrt(d2));
+            float cone = 0.173+0.88*smoothstep(-0.13,0.841,-dir.y);
+            float facing = 0.176+0.83*sat(dot(dir,n));
+            sum += light*(cone*facing*pulse/(0.157+0.81*d2));
+        }
+    }
+    vec3 altar = vec3(0.0,2.34,36.97)-p;
+    float warm = sat(dot(n,normalize(altar+vec3(0.00001))));
+    sum += vec3(2.71,1.57,0.731)*(0.13+0.87*warm)/(1.0+0.091*dot(altar,altar));
+    float y = 5.43-p.y;
+    float z = centered(p.z+scroll-2.5,BAY_Z);
+    float x = p.x+3.18;
+    float slit = sq(x)+sq(z)+sq(y);
+    vec3 window = normalize(vec3(-x,y,-z)+vec3(0.00001));
+    float beam = 0.14+0.86*sat(dot(n,window));
+    sum += vec3(1.29,2.07,3.11)*beam/(0.19+0.77*slit);
+    sum += vec3(0.571,0.531,0.47)*bell(z*0.41)*smoothstep(3.61,6.83,p.y)*(0.13+sat(-n.y));
+    sum += vec3(0.103,0.14,0.193)*smoothstep(4.13,6.79,abs(p.x));
+    return sum*(0.378+1.12*uplight);
 }
 
 float noise2Z(vec2 p, float repY) {
@@ -240,7 +334,8 @@ float noise2Z(vec2 p, float repY) {
     );
 }
 
-float fbm3Z(vec2 p, float repY) {
+float fbm3Z(vec2 pIn, float repY) {
+    vec2 p = pIn;
     float v = 0.0;
     float a = 0.5;
     float r = repY;
@@ -253,19 +348,17 @@ float fbm3Z(vec2 p, float repY) {
     return v / 0.875;
 }
 
-// Sparkling fractured rock-salt halite strata with true triplanar integer-periodic Z noise (zero Jacobian streaks, zero sliding seam)!
 vec3 shadeHalite(vec3 p, vec3 ray, int matId, float zScroll, float t, bool isRefl) {
-    vec3 n = isRefl ? normalize(vec3(-sign(p.x) * 0.5, -0.6, -0.5)) : calcSaltNormal(p, zScroll);
+    vec3 n = calcSaltNormal(p,zScroll,matId);
     bool isApse = (p.z > 35.4);
-    float pzLin = isApse ? 0.0 : (p.z + zScroll);
+    float pzLin = p.z+zScroll;
+    if (isApse) { pzLin = p.z; }
     float az = pzLin * (6.28318530718 / PERIOD_Z);
 
-    // True 3-axis scalar triplanar weights (never mixes UVs -> unit Jacobian on every wall, pier, capital, bevel & floor!).
     vec3 tw = abs(n);
     tw = tw * tw;
     tw /= max(0.0001, tw.x + tw.y + tw.z);
 
-    // Gate each axis by weight (> 0.01) & use fast 1-octave reflection shading -> identical crisp detail at locked 60fps!
     float chiseled = 0.0;
     float chipF = 0.0;
     float crystalFace = 0.0;
@@ -304,32 +397,27 @@ vec3 shadeHalite(vec3 p, vec3 ray, int matId, float zScroll, float t, bool isRef
         }
     }
 
-    // Subtle geological halite strata broken by sharp angular crystal creases & bright mineral veins!
-    float bandPhase = p.y * 2.5 + 0.35 * sin(az) + (chiseled - 0.5) * 2.2;
-    float bands = 0.30 + 0.40 * (0.5 + 0.5 * sin(bandPhase * 3.14159));
-    float crease = 1.0 - smoothstep(0.0, 0.22, abs(chipF - 0.50));
-    float sharpVein = pow(1.0 - sat(abs(chiseled - 0.52) * 2.6), 3.0);
-    float roseVein = smoothstep(0.58, 0.90, 0.5 + 0.5 * cos(bandPhase * 4.2 + chiseled * 2.4)) * (0.45 + 0.55 * chipF);
-
-    if (!isRefl) {
-        vec3 bump = normalize(vec3(
-            (chipF - 0.5) * 0.54 + (crystalFace - 0.5) * 0.28,
-            (chiseled - 0.5) * 0.44 - crease * 0.24,
-            (crystalFace - 0.5) * 0.46
-        ));
-        n = normalize(mix(n, bump, 0.28));
-    }
-
-    vec3 deepSlate = vec3(0.085, 0.095, 0.110);
-    vec3 silverSalt = vec3(0.32, 0.33, 0.34);
-    vec3 roseQuartz = vec3(0.40, 0.27, 0.25);
-    vec3 brightHalite = vec3(0.76, 0.76, 0.74);
-
-    vec3 base = mix(deepSlate, silverSalt, mix(bands, 0.34 + 0.46 * chiseled, tw.y));
-    base = mix(base, roseQuartz, roseVein * 0.30 * (1.0 - tw.y * 0.65));
-    base = mix(base, brightHalite, sat(sharpVein * 0.55 + smoothstep(0.68, 0.92, chipF) * 0.36));
-    base *= (0.68 + 0.48 * chiseled) * (1.0 - 0.42 * crease);
-
+    float blur = smoothstep(2.3,14.51,p.z*720.0/max(1.0,min(resolution.y,1.24*resolution.x)));
+    crystalGlint = mix(crystalGlint,0.49,blur*0.91);
+    crystalFace = mix(crystalFace,0.51,blur*0.69);
+    float fold = p.y+0.139*sin(3.0*az+1.61*p.x)+0.217*sin(p.y*1.29+az+1.21*chiseled)+0.209*(chipF-0.51);
+    float layer = 0.5+0.5*cos(fold*11.71+1.51*sin(fold*3.79));
+    float band = 0.5+0.5*sin(fold*21.7+1.11*chiseled);
+    float rose = smoothstep(0.43,0.81,layer*0.52+band*0.341+chipF*0.24);
+    float thread = abs(sin(fold*19.7+1.61*chipF+0.36*crystalFace));
+    float vein = 1.0-smoothstep(0.01,0.21,thread);
+    float slate = smoothstep(0.17,0.79,chiseled+0.16*band-0.13*crystalFace);
+    vec3 base = mix(vec3(0.077,0.08,0.093),vec3(0.473,0.469,0.433),slate);
+    base = mix(base,vec3(0.61,0.293,0.227)*(0.38+chipF),0.34*rose);
+    base = mix(base,vec3(0.941,0.911,0.871),vein*0.33);
+    float seam = abs(sin(0.47*p.x+az*2.0+fold*3.17+chiseled*2.89));
+    float hairline = bell((seam-0.117)*27.0)*(1.0-0.71*blur);
+    float mica = noise2Z(vec2(136.0*p.x+51.0*p.y,pzLin*121.0+89.0*p.y),1815.0);
+    base *= (0.21+0.53*crystalFace+0.53*crystalGlint+0.21*chipF)*(0.48+0.81*chiseled);
+    base *= (0.731+0.539*mix(mica,0.52,blur))*(1.0-0.63*hairline);
+    base += vec3(0.231,0.221,0.193)*bell((seam-0.181)*24.0)*chipF;
+    vec3 bump = vec3(chipF-0.5,crystalFace-0.5,crystalGlint-0.5);
+    n = normalize(n+bump*(0.29+0.39*vein));
     if (isApse) {
         float archDist = abs(length(vec2(p.x * 1.15, max(0.0, p.y - 2.25) * 0.85)) - 1.55);
         float archTrim = 1.0 - smoothstep(0.05, 0.24, archDist);
@@ -338,13 +426,41 @@ vec3 shadeHalite(vec3 p, vec3 ray, int matId, float zScroll, float t, bool isRef
         base *= (0.82 + 0.26 * ribs);
     }
 
-    if (matId == 2 || matId == 3) {
-        base = mix(vec3(0.48, 0.48, 0.44), vec3(0.88, 0.85, 0.78), 0.35 + 0.65 * chipF);
+    if ((matId == 2 && abs(p.x)<2.09) || matId == 3) {
+        base = mix(vec3(0.139,0.107,0.086),vec3(0.914,0.871,0.759),sq(0.16+chipF));
     }
 
     float saltCrust = (1.0 - smoothstep(0.10, 0.46, p.y)) * smoothstep(0.30, 0.74, chipF);
-    base = mix(base, vec3(0.82, 0.80, 0.76), saltCrust * 0.72);
+    base = mix(base,vec3(0.82,0.81,0.743),saltCrust*0.21);
+    if (matId==2 || matId==3) {
+        float mineral = noise2(vec2(p.x*57.0+11.0*p.y,p.y*91.0+5.1*p.x));
+        float drip = noise2(vec2(p.x*79.0,p.y*6.01+sin(az)));
+        float lip = smoothstep(0.181,0.231,p.y);
+        base *= 0.06+0.73*drip+0.61*mineral+0.15*lip;
+        if (matId==3) { base += vec3(0.24,0.23,0.19)*sq(mineral); }
+    }
 
+    float z = centered(p.z+zScroll,BAY_Z);
+    float shelfShade = 1.0;
+    if (matId==4) {
+        float x = abs(abs(p.x)-3.61);
+        float channel = min(abs(z),x);
+        float lip = min(abs(p.y-3.41),abs(p.y-0.831));
+        float axis = min(abs(channel-0.32),abs(channel-0.409));
+        shelfShade *= 1.0-0.513*bell(lip*14.1);
+        shelfShade *= 1.0-0.39*bell((axis-0.009)*81.0)*smoothstep(1.11,1.26,p.y);
+        float gilt = bell((p.y-3.663)*51.3)+bell((p.y-0.951)*71.1);
+        base += vec3(0.371,0.251,0.139)*gilt;
+    }
+    if (matId==2) {
+        float x = abs(p.x);
+        float seamD = min(abs(x-2.379),abs(x-2.67));
+        shelfShade *= 1.0-0.61*bell(seamD*19.0)*sat(n.y);
+        float edge = min(abs(p.y-0.231),abs(p.y-0.371));
+        base += vec3(0.17,0.161,0.13)*bell(97.0*edge)*(1.0-sat(n.y));
+        float chisels = noise2Z(vec2(29.0*p.x+13.0*p.y,pzLin*61.0+3.11*p.y),915.0);
+        base *= mix(0.29+1.39*chisels,0.93,blur);
+    }
     vec3 lights = evalCathedralLights(p, n, zScroll, t);
     float graze = pow(1.0 - sat(dot(n, -ray)), 2.6);
     float lowZone = 1.0 - smoothstep(0.15, 2.35, p.y);
@@ -355,69 +471,132 @@ vec3 shadeHalite(vec3 p, vec3 ray, int matId, float zScroll, float t, bool isRef
     float glintSpec = pow(sat(crystalGlint), 14.0) * smoothstep(0.50, 0.86, chipF) * 1.15;
 
     float brineProx = exp(-0.24 * max(0.0, p.y)) * (1.0 - smoothstep(1.8, 5.2, abs(p.x)));
-    vec3 brineBounce = vec3(0.06, 0.46, 0.40) * (0.45 + 0.65 * brine) * brineProx * (0.45 + 0.55 * sat(-n.y));
-    vec3 amb = vec3(0.048, 0.058, 0.072) * (0.5 + 0.5 * sat(n.y * 0.5 + 0.5));
+    vec3 brineBounce = vec3(0.07, 0.29, 0.27) * (0.45 + 0.65 * brine) * brineProx * (0.45 + 0.55 * sat(-n.y));
+    vec3 amb = vec3(0.303, 0.331, 0.391) * (0.5 + 0.5 * sat(n.y * 0.5 + 0.5));
 
-    float aisleAO = 0.28 + 0.72 * smoothstep(0.0, 2.8, 6.4 - abs(p.x));
-    return base * aisleAO * (amb + brineBounce + lights) + (hotWash + lights * (facetSpec + glintSpec)) * aisleAO;
+    float aisleAO = 0.51 + 0.49 * smoothstep(0.0, 2.8, 6.4 - abs(p.x));
+    vec3 lit = base*(amb+brineBounce+lights)+hotWash+lights*(facetSpec+glintSpec);
+    return lit*aisleAO*shelfShade;
 }
 
-// Translucent emerald-turquoise subterranean brine pools with linear integer-periodic Z ripples & refracted bed!
-vec3 shadeBrine(vec3 p, vec3 ray, float t, float zScroll) {
-    float pzLin = p.z + zScroll;
-    float bAmp = 0.45 + 0.82 * brine;
-
-    vec2 adv = vec2(0.16 * cos(t), 0.20 * sin(t));
-    float r1 = fbm3Z(vec2(p.x * 3.0, pzLin * 3.0) + adv, 45.0);
-    float r2 = noise2Z(vec2(p.x * 10.0, pzLin * 10.0) - adv * 1.4, 150.0);
-    vec3 n = normalize(vec3((r1 - 0.5) * 0.018, 1.0, (r2 - 0.5) * 0.022));
-
-    vec3 refr = refract(ray, n, 0.75);
-    float bedDepth = 0.38 + 0.20 * (1.0 - smoothstep(0.0, 2.1, abs(p.x)));
-    vec3 bedP = p + refr * (bedDepth / max(0.20, -refr.y));
-    float bedPz = bedP.z + zScroll;
-    float saltFloor = fbm3Z(vec2(bedP.x * 3.0, bedPz * 3.0), 45.0);
-    float caustic = pow(sat(noise2Z(vec2(bedP.x * 8.0 + 0.22 * sin(t), bedPz * 8.0 + 0.22 * cos(t)), 120.0)), 3.0);
-    vec3 poolGlow = mix(vec3(0.012, 0.16, 0.14), vec3(0.18, 0.62, 0.52), saltFloor * 0.68 + caustic * 0.42) * bAmp;
-    vec3 lightsFloor = evalCathedralLights(p, vec3(0.0, 1.0, 0.0), zScroll, t);
-    vec3 waterBody = poolGlow * (0.58 + 0.42 * length(lightsFloor) * 0.32);
-
-    // 2. Glassy mirror reflection of the pointed Gothic salt arches, ribs & glowing altar apse!
-    vec3 bounce = reflect(ray, n);
-    bounce.y = max(0.015, bounce.y);
-    bounce = normalize(bounce);
-    int rMat = 1;
-    float rT = traceCathedral(p + vec3(0.0, 0.02, 0.0), bounce, 38.0, zScroll, true, rMat);
-    vec3 reflCol = shadeHalite(p + bounce * rT, bounce, rMat, zScroll, t, true);
-    float rFog = 1.0 - exp(-max(0.0, rT - 4.0) * (0.016 + 0.022 * mist));
-    reflCol = mix(reflCol, vec3(0.10, 0.14, 0.16), rFog);
-
-    float nDotV = sat(dot(n, -ray));
-    float fres = mix(0.16, 0.92, pow(1.0 - nDotV, 2.6));
-    return mix(waterBody, reflCol, fres);
+// Analytic heights and slopes drive the surface, refracted floor,
+// reflected arches and the focusing of light on the basin bed.
+vec3 wave(vec2 p, float t) {
+    vec2 a = vec2(3.27,2.93215314);
+    vec2 b = vec2(-2.19,6.70206433);
+    vec2 c = vec2(6.21,11.72861257);
+    float u = dot(a,p)+2.0*t;
+    float v = dot(b,p)-3.0*t;
+    float w = dot(c,p)+4.0*t;
+    float y = 0.0041*sin(u)+0.0021*sin(v)+0.00073*sin(w);
+    vec2 slope = a*(0.0041*cos(u))+b*(0.0021*cos(v))+c*(0.00073*cos(w));
+    return vec3(y,slope)*(0.40+0.53*brine);
+}
+float waterTrace(vec3 eye, vec3 ray, float t, float scroll) {
+    if (ray.y>=-0.027) { return 120.0; }
+    float d = (eye.y-0.14)/(-ray.y);
+    if (d>37.1 || abs(eye.x+ray.x*d)>2.21) { return 120.0; }
+    for (int k=0; k<4; k++) {
+        vec3 p = eye+ray*d;
+        vec3 h = wave(p.xz+vec2(0.0,scroll),t);
+        float den = max(0.021,dot(h.yz,ray.xz)-ray.y);
+        d += (p.y-0.14-h.x)/den;
+    }
+    return d;
+}
+float caustic(vec2 p, float t) {
+    vec2 k = vec2(8.19,5.02654825);
+    vec2 l = vec2(-4.37,11.72861257);
+    vec2 m = vec2(7.89,14.66076572);
+    float a = 0.0063*sin(dot(k,p)+2.0*t);
+    float b = 0.0037*sin(dot(l,p)-3.0*t);
+    float c = 0.0018*sin(dot(m,p)+4.0*t);
+    vec2 bend = a*k*k+b*l*l+c*m*m;
+    float shear = a*k.x*k.y+b*l.x*l.y+c*m.x*m.y;
+    float jacobian = (1.0-bend.x)*(1.0-bend.y)-shear*shear;
+    return 0.117/sqrt(sq(jacobian)+0.009);
+}
+vec3 shadeBrine(vec3 p, vec3 ray, float t, float scroll) {
+    vec2 q = p.xz+vec2(0.0,scroll);
+    vec3 h = wave(q,t);
+    float grit = noise2Z(vec2(q.x*14.0,q.y*21.0)+vec2(0.36*cos(t),0.31*sin(t)),315.0);
+    float fine = noise2Z(vec2(q.x*29.0,q.y*39.0)+vec2(0.27*sin(t),0.39*cos(t)),585.0);
+    vec3 n = normalize(vec3(-h.y+0.009*(grit-0.5),1.0,-h.z+0.014*(fine-0.5)));
+    vec3 refr = refract(ray,n,0.751);
+    float height = 0.171+0.49*(1.0-smoothstep(0.13,2.19,abs(p.x)));
+    vec2 bed = q+refr.xz*(height/max(0.23,-refr.y));
+    float salt = fbm3Z(bed*4.0,60.0);
+    float shale = fbm3Z(bed*9.0+vec2(0.83*salt),135.0);
+    float lens = caustic(bed+vec2(0.037*shale),t);
+    float lamp = bell((abs(bed.x)-1.57)*2.69)*bell(centered(bed.y-0.53,5.0)*1.61);
+    float fissure = smoothstep(0.0,0.091,abs(salt+0.27*shale-0.611));
+    vec3 sand = mix(vec3(0.011,0.087,0.091),vec3(0.19,0.391,0.241),salt);
+    sand *= (0.11+1.39*shale)*(0.23+0.73*fissure)*(0.27+1.19*lens);
+    vec3 bottom = sand+vec3(0.007,0.073,0.057)*height;
+    bottom += vec3(1.491,1.047,0.384)*lamp*(0.19+2.43*sq(shale)+1.19*lens);
+    bottom *= 0.49+0.83*brine;
+    vec3 bounce = normalize(reflect(ray,n));
+    vec3 origin = p+vec3(0.0,0.0041,0.0);
+    vec2 hit = traceSalt(origin,bounce,51.0,scroll);
+    vec3 reflected = shadeHalite(origin+bounce*hit.x,bounce,int(hit.y),scroll,t,true);
+    float haze = 1.0-exp(-max(0.0,hit.x-4.0)*(0.007+0.016*mist));
+    reflected = mix(reflected,vec3(0.11,0.143,0.163),haze);
+    float fresnel = 0.107+0.71*pow(1.0-sat(dot(n,-ray)),3.61);
+    return mix(bottom,reflected,fresnel);
 }
 
-// Suspended subterranean mist ribbon & dramatic recessed floor sconce light cores!
+// Integrate a finite shaft through each clerestory. Intersect the
+// light with the visible interval, including the nearest arcade.
+vec3 dustLight(vec3 eye, vec3 ray, float depth, float scroll, float t) {
+    if (mist<0.001) { return vec3(0.0); }
+    vec3 light = vec3(0.0);
+    vec3 slope = vec3(ray.x+0.761*ray.y,0.151*ray.y,ray.z+0.29*ray.y);
+    float inv = 1.0/max(0.001,dot(slope,slope));
+    float z0 = floor((eye.z+scroll)/5.0)*5.0+2.5-scroll;
+    for (int j=0; j<6; j++) {
+        float z = z0+float(j)*5.0;
+        if (z>eye.z+depth*ray.z+1.4) { break; }
+        vec3 start = vec3(eye.x+0.761*eye.y-1.214,0.151*(eye.y-4.37),eye.z-z+0.29*(eye.y-5.51));
+        float mid = -dot(slope,start)*inv;
+        vec3 q = start+mid*slope;
+        float l2 = dot(q,q);
+        if (l2>=1.69) { continue; }
+        float halfSpan = sqrt((1.69-l2)*inv);
+        float a = max(0.0,mid-halfSpan);
+        float b = min(depth,mid+halfSpan);
+        if (a>=b) { continue; }
+        float mass = 0.0;
+        for (int k=0; k<4; k++) {
+            float d = mix(a,b,(float(k)+0.5)*0.25);
+            vec3 local = start+d*slope;
+            float stripe = noise2(vec2(11.3*local.x,4.1*local.z));
+            float peak = exp(-1.7*dot(local,local)-1.91*sq(local.x));
+            float grain = noise2(vec2(local.x+0.191*sin(t),local.y*3.0+0.14*cos(t)+local.z));
+            mass += peak*(0.23+1.19*stripe)*(0.371+grain);
+        }
+        light += vec3(0.311,0.451,0.61)*mass*(b-a)*mist*0.21;
+    }
+    return light;
+}
 vec3 applyAtmosphere(vec3 eye, vec3 ray, vec3 col, float depth, float t, float zScroll) {
     float d = max(0.0, min(depth, 40.0) - 4.0);
-    float tau = d * (0.010 + 0.022 * mist);
+    float tau = d * (0.006 + 0.011 * mist);
     vec3 fogCol = mix(vec3(0.075, 0.10, 0.12), vec3(0.32, 0.22, 0.12) * (0.45 + 0.55 * uplight), 0.46);
     vec3 outCol = mix(col, fogCol, 1.0 - exp(-tau));
 
     if (ray.z > 0.15) {
-        float uBoost = 0.38 + 1.05 * uplight;
+        float uBoost = 0.33 + 0.79 * uplight;
         float startBay = floor((eye.z + zScroll) / BAY_Z);
         for (int k = 0; k < 5; k++) {
             float b = startBay + float(k);
-            float lz = (b + 0.14) * BAY_Z - zScroll;
+            float lz = (b - 0.156) * BAY_Z - zScroll;
             if (lz <= eye.z + 0.5 || lz > 35.5) { continue; }
             float bMod = wrapMod(b, 3.0);
-            bool isCyan = (int(bMod) == 1);
-            vec3 lCol = isCyan ? vec3(0.28, 1.48, 2.15) : vec3(2.85, 1.52, 0.58);
+            vec3 lCol = fixture(b);
             float pulse = 0.95 + 0.05 * sin(2.0 * t + bMod * 2.1);
             for (int s = 0; s < 2; s++) {
-                float sx = (s == 0) ? -2.72 : 2.72;
-                vec3 lPos = vec3(sx, 0.48, lz);
+                float sx = (2.0*float(s)-1.0)*2.72;
+                vec3 lPos = vec3(sx, 0.693, lz);
                 vec3 toL = lPos - eye;
                 float lDist = length(toL);
                 if (lDist > depth + 0.35) { continue; }
@@ -432,11 +611,11 @@ vec3 applyAtmosphere(vec3 eye, vec3 ray, vec3 col, float depth, float t, float z
                 vec2 mp = eye.xy + ray.xy * mt;
                 float band = exp(-sq((mp.y - 2.05) * 1.4)) * (1.0 - smoothstep(2.6, 5.2, abs(mp.x)));
                 float mTex = fbm4(vec2(mp.x * 0.72 + 0.24 * cos(t), bMod * 3.1 + 0.24 * sin(t)));
-                outCol += vec3(0.46, 0.48, 0.50) * band * mTex * mist * 0.24 * exp(-0.04 * mt);
+                outCol += vec3(0.46, 0.48, 0.50) * band * mTex * mist * 0.13 * exp(-0.04 * mt);
             }
         }
     }
-    return outCol;
+    return outCol+dustLight(eye,ray,depth,zScroll,t);
 }
 
 vec4 draw(vec2 uv) {
@@ -445,18 +624,10 @@ vec4 draw(vec2 uv) {
     vec3 eye = camera(t);
     vec3 ray = viewRay(uv, t);
 
-    float brineT = 120.0;
-    if (ray.y < -0.001 && eye.y > 0.14) {
-        float bt = (eye.y - 0.14) / (-ray.y);
-        vec3 bp = eye + ray * bt;
-        if (bt < 36.2 && abs(bp.x) <= 2.18) {
-            brineT = bt;
-        }
-    }
-
-    int matId = 1;
-    float caveT = traceCathedral(eye, ray, min(brineT + 0.05, 40.0), zScroll, false, matId);
-
+    float brineT = waterTrace(eye,ray,t,zScroll);
+    vec2 hit = traceSalt(eye,ray,min(brineT+0.05,52.0),zScroll);
+    float caveT = hit.x;
+    int matId = int(hit.y);
     float depth = caveT;
     vec3 col = vec3(0.0);
     if (brineT < caveT && brineT < 36.2) {

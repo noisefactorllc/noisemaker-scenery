@@ -26,18 +26,17 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
 vec2 turn(vec2 p, float a) { return p * cos(a) + vec2(-p.y, p.x) * sin(a); }
 
 vec3 camera(float t) {
     float bob = 0.025 * sin(2.0 * t);
-    return vec3(0.55 * (travel - 0.5), 1.85 + 0.38 * (altitude - 0.5) + bob, 1.8 * (approach - 0.5));
+    return vec3(0.55 * (travel - 0.5), 1.62 + 0.48 * (altitude - 0.5) + bob, 1.8 * (approach - 0.5));
 }
 
 vec3 viewRay(vec2 uv, float t) {
     vec2 film = (uv - vec2(0.5)) * resolution / min(resolution.y, resolution.x * 1.24);
-    vec2 yz = turn(vec2(film.y, 0.96), -(0.06 - 0.03 * (altitude - 0.5)));
+    vec2 yz = turn(vec2(film.y, 0.741), -(0.061 - 0.03 * (altitude - 0.5)));
     vec2 xz = turn(vec2(film.x, yz.y), -0.06 * (travel - 0.5));
     return normalize(vec3(xz.x, yz.x, xz.y));
 }
