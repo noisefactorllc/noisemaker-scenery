@@ -3,30 +3,35 @@
 // SPDX-License-Identifier: MIT
 
 precision highp float;
-
-uniform sampler2D worldTex;
+precision highp int;
 uniform vec2 resolution;
-
+uniform float time;
+uniform float travel;
+uniform float drift;
+uniform float altitude;
+uniform float aurora;
+uniform float lichen;
+uniform float foliage;
+uniform float ripples;
+uniform float stars;
+uniform highp sampler2D worldTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-vec3 softKey(vec3 c) {
-    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float w = smoothstep(0.88, 1.95, l);
-    return c * w;
+vec3 softKey(vec3 c, float th) {
+    float l = max(c.r, max(c.g, c.b));
+    return max(c - vec3(th * 0.78), vec3(0.0)) * smoothstep(th, th + 0.55, l);
+}
+vec4 draw(vec2 uv) {
+    ivec2 size = ivec2(textureSize(worldTex,0));
+    ivec2 pos = ivec2(uv*vec2(size));
+    float threshold = 0.714-0.171*aurora;
+    vec3 light = vec3(0.0);
+    for (int i = 0; i<9; i++) {
+        ivec2 p = pos+ivec2(i%3-1,i/3-1)*3;
+        light += softKey(texelFetch(worldTex,clamp(p,ivec2(0),size-ivec2(1)),0).rgb,threshold);
+    }
+    return vec4(light/9.0,1.0);
 }
 
-void main() {
-    vec2 px = 1.0 / max(resolution, vec2(1.0));
-    vec3 acc = vec3(0.0);
-    acc += softKey(texture(worldTex, v_texCoord).rgb) * 0.24;
-    acc += softKey(texture(worldTex, v_texCoord + vec2(px.x * 2.5, 0.0)).rgb) * 0.13;
-    acc += softKey(texture(worldTex, v_texCoord - vec2(px.x * 2.5, 0.0)).rgb) * 0.13;
-    acc += softKey(texture(worldTex, v_texCoord + vec2(0.0, px.y * 2.5)).rgb) * 0.13;
-    acc += softKey(texture(worldTex, v_texCoord - vec2(0.0, px.y * 2.5)).rgb) * 0.13;
-    acc += softKey(texture(worldTex, v_texCoord + vec2(px.x * 4.5, px.y * 4.5)).rgb) * 0.06;
-    acc += softKey(texture(worldTex, v_texCoord + vec2(-px.x * 4.5, px.y * 4.5)).rgb) * 0.06;
-    acc += softKey(texture(worldTex, v_texCoord + vec2(px.x * 4.5, -px.y * 4.5)).rgb) * 0.06;
-    acc += softKey(texture(worldTex, v_texCoord + vec2(-px.x * 4.5, -px.y * 4.5)).rgb) * 0.06;
-    fragColor = vec4(acc, 1.0);
-}
+void main() { fragColor = draw(v_texCoord); }

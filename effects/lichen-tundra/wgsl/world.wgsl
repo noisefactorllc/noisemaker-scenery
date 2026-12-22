@@ -12,391 +12,438 @@ struct Uniforms {
     foliage: f32,
     ripples: f32,
     stars: f32,
-    _pad0: f32,
-};
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var fieldSampler: sampler;
+@group(0) @binding(2) var canopyTex: texture_2d<f32>;
+@group(0) @binding(3) var stemsTex: texture_2d<f32>;
+@group(0) @binding(4) var rangeTex: texture_2d<f32>;
+@group(0) @binding(5) var snowTex: texture_2d<f32>;
+@group(0) @binding(6) var depthTex: texture_2d<f32>;
+@group(0) @binding(7) var landTex: texture_2d<f32>;
+@group(0) @binding(8) var mistTex: texture_2d<f32>;
 
-@group(0) @binding(0) var<uniform> uniforms : Uniforms;
-
-const PI : f32 = 3.14159265359;
-const TAU : f32 = 6.28318530718;
-const PERIOD_Z : f32 = 24.0;
-
-fn sat(x : f32) -> f32 { return clamp(x, 0.0, 1.0); }
-fn sq(x : f32) -> f32 { return x * x; }
-fn wrapMod(x : f32, m : f32) -> f32 { return x - m * floor(x / m); }
-
-fn hash21(p : vec2f) -> f32 {
-    var p3 = fract(vec3f(p.x, p.y, p.x) * 0.1031);
-    p3 += vec3f(dot(p3, vec3f(p3.y, p3.z, p3.x) + vec3f(33.33)));
-    return fract((p3.x + p3.y) * p3.z);
+fn hashCell(p: vec2f) -> f32 {
+    var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p : vec2f) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let u = f * f * (vec2f(3.0) - 2.0 * f);
-    return mix(
-        mix(hash21(i), hash21(i + vec2f(1.0, 0.0)), u.x),
-        mix(hash21(i + vec2f(0.0, 1.0)), hash21(i + vec2f(1.0, 1.0)), u.x),
-        u.y
-    );
+fn noise2(p: vec2f) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f = f*f*(vec2f(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
 }
 
-fn noise2Z(p : vec2f, repY : f32) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let u = f * f * (vec2f(3.0) - 2.0 * f);
-    let y0 = wrapMod(i.y, repY);
-    let y1 = wrapMod(i.y + 1.0, repY);
-    return mix(
-        mix(hash21(vec2f(i.x, y0)), hash21(vec2f(i.x + 1.0, y0)), u.x),
-        mix(hash21(vec2f(i.x, y1)), hash21(vec2f(i.x + 1.0, y1)), u.x),
-        u.y
-    );
-}
-
-fn fbm3Z(pIn : vec2f, repY : f32) -> f32 {
-    var v = 0.0;
-    var a = 0.52;
-    var q = pIn;
-    var r = repY;
-    for (var i : i32 = 0; i < 3; i = i + 1) {
-        v += a * noise2Z(q, r);
-        q = vec2f(q.x * 2.0 + 7.13, q.y * 2.0);
-        r *= 2.0;
-        a *= 0.48;
+fn fbm(q: vec2f) -> f32 {
+    var p: vec2f = q;
+    var a: f32 = 0.51;
+    var v: f32 = 0.0;
+    for (var i: i32 = 0; i < 6; i++) {
+        v += a*noise2(p);
+        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
+        a *= 0.5;
     }
     return v;
 }
 
-fn fbm3(pIn : vec2f) -> f32 {
-    var p = pIn;
-    var s = 0.0;
-    var a = 0.52;
-    for (var i : i32 = 0; i < 3; i = i + 1) {
-        s += a * noise2(p);
-        let nx = 0.80 * p.x + 0.60 * p.y;
-        let ny = -0.60 * p.x + 0.80 * p.y;
-        p = vec2f(nx, ny) * 2.03 + vec2f(13.7, 9.3);
-        a *= 0.48;
-    }
-    return s;
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
+fn sq(a: f32) -> f32 { return a*a; }
+fn turn(p: vec2f, a: f32) -> vec2f {
+    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
 
-fn fbm4(pIn : vec2f) -> f32 {
-    var p = pIn;
-    var s = 0.0;
-    var a = 0.5;
-    for (var i : i32 = 0; i < 4; i = i + 1) {
-        s += a * noise2(p);
-        let nx = 0.80 * p.x + 0.60 * p.y;
-        let ny = -0.60 * p.x + 0.80 * p.y;
-        p = vec2f(nx, ny) * 2.03 + vec2f(13.7, 9.3);
-        a *= 0.5;
-    }
-    return s;
+fn wave() -> f32 { return 6.28318530718*fract(uniforms.time); }
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn cp(q: f32) -> f32 { return 6.28318530718*fract(q/24.0); }
+fn tile(p: vec2f, count: vec2f) -> f32 {
+    var l: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f *= f*(vec2f(3.0)-2.0*f);
+    var a: vec2f = l-count*floor(l/count);
+    var b: vec2f = a+vec2f(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2f(b.x,a.y)),f.x),
+               mix(hashCell(vec2f(a.x,b.y)),hashCell(b),f.x),f.y);
 }
 
-fn streamCenterA(pzLin : f32) -> f32 {
-    let a = pzLin * (TAU / PERIOD_Z);
-    return -1.45 + 2.35 * sin(a) + 0.68 * cos(2.0 * a + 0.6);
+fn braid(z: f32) -> f32 {
+    var a: f32 = cp(z);
+    return 0.497*sin(a*2.0-0.97)+0.307*cos(a*3.0+0.913)-0.533*sin(a-0.56);
 }
 
-fn streamCenterB(pzLin : f32) -> f32 {
-    let a = pzLin * (TAU / PERIOD_Z);
-    return 2.95 + 1.45 * cos(a + 0.6) - 0.42 * sin(2.0 * a - 0.3);
+fn camera() -> vec3f {
+    var t: f32 = wave();
+    var z: f32 = fract(uniforms.travel)*24.0;
+    var x: f32 = 0.617*braid(z+1.33)+2.511*(uniforms.drift-0.5)+0.147*sin(t);
+    var h: f32 = 1.313+0.719*(uniforms.altitude-0.5)+0.079*cos(cp(z)*2.0-1.681);
+    return vec3f(x,h,z);
 }
 
-fn tundraHeight(xz : vec2f, zScroll : f32) -> f32 {
-    let pzLin = xz.y + zScroll;
-    let cA = streamCenterA(pzLin);
-    let cB = streamCenterB(pzLin);
-    let edgeWarp = (noise2Z(vec2f(xz.x * 1.4, pzLin * 1.5), 36.0) - 0.5) * 0.66
-                 + (noise2Z(vec2f(xz.x * 3.8 + 4.1, pzLin * 3.5), 84.0) - 0.5) * 0.28;
-    let dA = abs(xz.x - cA) + edgeWarp;
-    let dB = abs(xz.x - cB) + edgeWarp * 0.85;
-
-    let wA = 0.96 + 0.34 * sin(pzLin * (TAU / PERIOD_Z) * 2.0 + 0.8);
-    let wB = 0.74 + 0.28 * cos(pzLin * (TAU / PERIOD_Z) * 2.0 - 0.5);
-
-    let chanA = 1.0 - smoothstep(wA * 0.45, wA * 1.95, dA);
-    let chanB = 1.0 - smoothstep(wB * 0.42, wB * 1.88, dB);
-    let channelCut = sat(chanA + chanB * 1.12);
-
-    let hummock = noise2Z(vec2f(xz.x * 0.75, pzLin * 0.75), 18.0) * 0.68
-                + noise2Z(vec2f(xz.x * 1.65 + 7.1, pzLin * 1.5), 36.0) * 0.32;
-    let cushion = pow(max(1e-4, noise2Z(vec2f(xz.x * 2.5 + hummock * 1.1, pzLin * 2.5), 60.0)), 1.35);
-    let rosette = noise2Z(vec2f(xz.x * 6.5, pzLin * 6.0), 144.0);
-    let bankRagged = smoothstep(0.08, 0.52, 1.0 - channelCut) * (1.0 - smoothstep(0.52, 0.92, 1.0 - channelCut));
-    let swell = 0.28 * sin(xz.x * 0.16 + 0.6) * smoothstep(4.0, 18.0, abs(xz.x));
-
-    let landH = 0.04 + 0.28 * hummock + 0.22 * cushion + 0.075 * rosette * (0.45 + 0.85 * bankRagged) + max(0.0, swell);
-    return mix(landH, -0.16, smoothstep(0.08, 0.92, channelCut));
+fn viewRay(uv: vec2f) -> vec3f {
+    var t: f32 = wave();
+    var tall: f32 = 1.0-smoothstep(0.67,1.537,uniforms.resolution.x/uniforms.resolution.y);
+    var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,1.211*uniforms.resolution.x);
+    p = turn(p,0.0091*sin(t*2.0+0.37));
+    var yz: vec2f = turn(vec2f(p.y,1.031-0.193*tall),0.073+0.097*(uniforms.altitude-0.51)+0.014*sin(t));
+    var xz: vec2f = turn(vec2f(p.x,yz.y),0.026+0.057*tall-0.039*sin(t+0.71)+0.101*(uniforms.drift-0.5));
+    return normalize(vec3f(xz.x,yz.x,xz.y));
+}
+fn anchor() -> f32 { return floor(camera().z*32.0); }
+fn fieldAt(p: vec2f) -> vec4f {
+    let q = vec2f(p.x*32.0+576.0,p.y*32.0-anchor());
+    return textureSampleLevel(landTex,fieldSampler,clamp(q,vec2f(0.5),vec2f(1151.499,767.499))/vec2f(1152.0,768.0),0.0);
+}
+fn clouds(p: vec2f) -> vec4f {
+    var uv: vec2f = fract(p)*640.0-vec2f(0.5);
+    if (min(uv.x,uv.y)>=0.0 && max(uv.x,uv.y)<639.0) { return textureSampleLevel(mistTex,fieldSampler,fract(p),0.0); }
+    var a: vec2i = (vec2i(floor(uv))+vec2i(640))%vec2i(640);
+    var b: vec2i = (a+vec2i(1))%vec2i(640);
+    var x: vec4f = textureLoad(mistTex,a,0);
+    var y: vec4f = textureLoad(mistTex,vec2i(b.x,a.y),0);
+    var z: vec4f = textureLoad(mistTex,vec2i(a.x,b.y),0);
+    var w: vec4f = textureLoad(mistTex,b,0);
+    var f: vec2f = fract(uv);
+    return mix(mix(x,y,f.x),mix(z,w,f.x),f.y);
 }
 
-fn evalTundraSky(rd : vec3f, t : f32, includePeaks : bool) -> vec3f {
-    let aBoost = sat(uniforms.aurora);
-    let stBoost = sat(uniforms.stars);
-    let up = sat(rd.y);
-    let az = atan2(rd.x, max(rd.z, 0.001));
-
-    let glowAz = exp(-sq((az + 0.36) * 1.55));
-    let notchAz = exp(-sq((az + 0.14) * 3.2));
-    let zenCol = vec3f(0.024, 0.044, 0.092);
-    let midCol = mix(vec3f(0.068, 0.088, 0.145), vec3f(0.18, 0.14, 0.18), glowAz * 0.55);
-    let horWarm = mix(vec3f(0.14, 0.16, 0.22), vec3f(0.76, 0.46, 0.28), sat(glowAz * 0.85 + notchAz * 0.45));
-    var sky = mix(horWarm, midCol, smoothstep(0.0, 0.24, up));
-    sky = mix(sky, zenCol, smoothstep(0.18, 0.62, up));
-    sky += vec3f(0.55, 0.30, 0.14) * notchAz * exp(-up * 11.0) * 0.55;
-
-    if (stBoost > 0.01 && rd.y > 0.04) {
-        let elev = asin(up);
-        let sph = vec2f(az * max(0.24, cos(elev)), elev);
-        let sUV1 = sph * 72.0;
-        let sC1 = floor(sUV1);
-        let sF1 = fract(sUV1) - vec2f(0.5);
-        let sh1 = hash21(sC1 + vec2f(17.0, 41.0));
-        if (sh1 > 0.86) {
-            let j1 = (vec2f(hash21(sC1 + vec2f(3.1)), hash21(sC1 + vec2f(9.7))) - vec2f(0.5)) * 0.66;
-            let sd1 = sF1 - j1;
-            let starDot1 = exp(-dot(sd1, sd1) * 340.0);
-            let twink1 = 0.68 + 0.32 * sin(2.0 * t + sh1 * 42.0);
-            sky += vec3f(0.76, 0.88, 1.0) * starDot1 * twink1 * stBoost * smoothstep(0.05, 0.24, rd.y) * 1.15;
+// Sum the slopes of dispersive capillaries. Opposite sweeps carry
+// the small ripples through the wider standing wave at the fork.
+fn waterNormal(p: vec2f) -> vec3f {
+    var t: f32 = wave();
+    var a: f32 = cp(p.y);
+    var u: f32 = cos(3.11*p.x+19.0*a-2.0*t+0.57*sin(3.0*a));
+    var v: f32 = cos(-9.611*p.x+33.0*a+3.0*t+1.1*u);
+    var w: f32 = cos(12.0*p.x+57.0*a-4.0*t+0.71*v);
+    var grit: f32 = tile(p*vec2f(13.17,29.0),vec2f(1024.0,696.0))-0.5;
+    var fine: f32 = tile(p*vec2f(16.67,49.0)+vec2f(0.39*v,0.39*u),vec2f(1024.0,1176.0))-0.5;
+    return normalize(vec3f((u-1.41*v+0.71*w+1.57*fine)*0.0057*uniforms.ripples,1.0,(2.37*u+1.03*v-0.56*w+1.937*grit+0.641*fine)*0.0073*uniforms.ripples));
+}
+fn polarSky(rd: vec3f) -> vec3f {
+    var t: f32 = wave();
+    var az: f32 = atan2(rd.x,max(0.001,rd.z));
+    var h: f32 = max(0.0,rd.y);
+    var glow: f32 = bell((az+0.411)*1.673);
+    var notch: f32 = bell((az+0.231)*4.717);
+    var low: vec3f = mix(vec3f(0.259,0.231,0.31),vec3f(1.493,0.811,0.511),sat(1.193*glow+0.137*notch));
+    var blue: vec3f = mix(vec3f(0.079,0.103,0.176),vec3f(0.129,0.113,0.143),glow);
+    var sky: vec3f = mix(low,blue,smoothstep(0.014,0.287,h));
+    sky += vec3f(1.091,0.597,0.131)*notch*exp(-h*11.0);
+    sky += vec3f(0.141,0.087,0.097)*glow*bell((h-0.182)*9.391);
+    sky *= 1.0-0.567*smoothstep(0.191,0.873,h);
+    if (h>0.049) {
+        var polar: vec2f = vec2f(az,asin(min(1.0,h)));
+        var grid: vec2f = polar*83.0;
+        var cell: vec2f = floor(grid);
+        var seed: f32 = hashCell(cell);
+        if (seed>0.879) {
+            var pos: vec2f = fract(grid)-vec2f(0.5);
+            var delta: vec2f = pos-0.61*(vec2f(hashCell(cell+vec2f(3.0)),hashCell(cell+vec2f(7.0)))-vec2f(0.5));
+            var sparkle: f32 = (0.61+0.36*sin(2.0*t+seed*133.0))*exp(-dot(delta,delta)*177.0);
+            sky += vec3f(0.73,0.79,1.0)*uniforms.stars*sparkle*smoothstep(0.057,0.39,h);
         }
-        let sUV2 = sph * 30.0 + vec2f(5.1, -2.7);
-        let sC2 = floor(sUV2);
-        let sF2 = fract(sUV2) - vec2f(0.5);
-        let sh2 = hash21(sC2 + vec2f(61.0, 19.0));
-        if (sh2 > 0.925) {
-            let j2 = (vec2f(hash21(sC2 + vec2f(4.3)), hash21(sC2 + vec2f(8.1))) - vec2f(0.5)) * 0.60;
-            let sd2 = sF2 - j2;
-            let starDot2 = exp(-dot(sd2, sd2) * 260.0);
-            let twink2 = 0.74 + 0.26 * cos(t + sh2 * 35.0);
-            sky += vec3f(0.92, 0.94, 1.0) * starDot2 * twink2 * stBoost * smoothstep(0.07, 0.28, rd.y) * 1.45;
+        var cloud: vec4f = clouds(polar*vec2f(0.41,1.37)+vec2f(0.027*cos(t),0.031*sin(t)));
+        sky *= 0.931+0.141*cloud.z;
+        if (uniforms.aurora>0.0001) {
+            // Integrate fine rays on a pleated luminous curtain.
+            var light: vec3f = vec3f(0.0);
+            for (var i: i32 = 0; i<17; i++) {
+                var z: f32 = f32(i)/16.0;
+                var x: f32 = (az-0.243)*(0.811+0.267*z)-0.081*sin(t)+0.131*z;
+                var fiber: vec4f = clouds(vec2f(0.637*x,0.093*z)+vec2f(0.013*cos(2.0*t),0.021*sin(t)));
+                var path: f32 = x+0.133*(fiber.y-0.5)+0.041*sin(6.17*x+0.871*cos(t));
+                var fold: f32 = path*11.19+1.091*sin(7.11*path-0.97*cos(t))+0.371*sin(t);
+                var elevation: f32 = 0.203+0.041*cos(8.31*path+0.67*sin(t))+0.031*sin(17.917*path+0.67*cos(t));
+                elevation += 0.067*(fiber.z-0.5)+0.063*(z-0.47);
+                var ribbon: f32 = bell((z-0.47-0.213*sin(fold))*5.11);
+                var y: f32 = h-elevation;
+                var shaft: f32 = smoothstep(-0.021,0.011,y)*exp(-max(y,0.0)*13.73);
+                var base: f32 = bell(y*35.0);
+                var drape: f32 = 0.471+0.437*fiber.w+0.231*cos(fold+0.77*cos(t));
+                var intensity: f32 = 0.39+0.977*bell((x-0.097)*4.711);
+                light += (vec3f(0.099,0.461,0.197)*base+vec3f(0.053,0.341,0.241)*shaft)*drape*ribbon*intensity;
+            }
+            var ray: f32 = 0.439+1.071*noise2(vec2f(az*63.771+h*7.171+0.871*cos(t),1.31+sin(t)));
+            sky += light*uniforms.aurora*ray*0.077*smoothstep(0.081,0.181,h);
         }
     }
-
-    if (aBoost > 0.01 && rd.y > 0.04) {
-        let aUV = rd.xz / (rd.y + 0.20);
-        var aurAcc = vec3f(0.0);
-        for (var k : i32 = 0; k < 2; k = k + 1) {
-            let fk = f32(k);
-            let warpA = fbm3(vec2f(aUV.x * 0.72 + 0.18 * sin(t + fk * 1.7), aUV.y * 0.62 + fk * 2.4));
-            let warpB = noise2(vec2f(aUV.x * 1.85 - 0.14 * cos(t) + warpA * 1.9, aUV.y * 1.25 + fk * 3.7));
-            let twist = (warpA - 0.5) * 2.5 + (warpB - 0.5) * 1.15;
-            let phaseT = select(-t, t, k == 0);
-            let baseElev = 0.22 + fk * 0.125 + 0.085 * sin(aUV.x * 1.15 + twist + phaseT);
-            let upDist = rd.y - baseElev;
-            let curtainEnv = smoothstep(-0.025, 0.018, upDist) * exp(-max(0.0, upDist) * (6.6 - fk * 1.4));
-            let rayCoord = aUV.x * 3.8 + twist * 2.6 + upDist * 3.2;
-            let veilA = fbm3(vec2f(rayCoord * 1.45 + 0.22 * sin(t + fk), upDist * 2.4 + fk * 4.3));
-            let veilB = noise2(vec2f(rayCoord * 3.8 - 0.18 * cos(t) + veilA * 1.4, upDist * 1.8 - fk * 2.7));
-            let striations = smoothstep(0.28, 0.82, veilA * 0.58 + veilB * 0.42);
-            let brightKnot = smoothstep(0.50, 0.88, warpB);
-            let arcMask = exp(-sq((az - 0.05 - fk * 0.22) * 0.98)) * smoothstep(0.05, 0.16, rd.y);
-            var aurCol = mix(vec3f(0.12, 0.92, 0.48), vec3f(0.22, 0.58, 0.84), sat(upDist * 6.5));
-            aurCol = mix(aurCol, vec3f(0.46, 0.24, 0.68), smoothstep(0.11, 0.24, upDist) * 0.42);
-            aurAcc += aurCol * curtainEnv * (0.28 + 0.95 * striations) * (0.68 + 0.55 * brightKnot) * arcMask * (0.64 - fk * 0.14);
-        }
-        sky += aurAcc * aBoost * 0.95;
-    }
-
-    if (!includePeaks) { return sky; }
-
-    let valleyNotch = 1.0 - 0.80 * exp(-sq((az + 0.14) * 3.0));
-    let leftMtn = 0.13 * exp(-abs(az + 0.62) * 3.6) + 0.10 * exp(-abs(az + 0.38) * 5.2);
-    let rightHero = 0.185 * exp(-abs(az - 0.24) * 4.4) + 0.16 * exp(-abs(az - 0.62) * 3.4);
-    let farPass = 0.072 * exp(-abs(az + 0.06) * 6.5);
-    let crag = 0.032 * abs(fbm4(vec2f(az * 10.5 + 1.2, 3.4)) - 0.48) + 0.014 * abs(fbm4(vec2f(az * 26.0 - 0.7, 7.1)) - 0.50);
-    let mtnH = max(farPass, (0.018 + leftMtn + rightHero + crag) * (0.26 + 0.74 * valleyNotch));
-
-    let flankH = max(0.0, (abs(az + 0.10) - 0.52)) * 0.12 + 0.008 * sin(az * 9.0);
-    let ridgeTop = max(mtnH, flankH);
-
-    if (rd.y < ridgeTop) {
-        let edgeAA = 1.0 - smoothstep(ridgeTop - 0.0025, ridgeTop, rd.y);
-        let hFrac = sat(rd.y / max(0.05, ridgeTop));
-        let warp = fbm4(vec2f(az * 12.0, rd.y * 16.0));
-        let hL = fbm4(vec2f((az - 0.009) * 24.0 + warp * 1.5, rd.y * 30.0 - warp));
-        let hR = fbm4(vec2f((az + 0.009) * 24.0 + warp * 1.5, rd.y * 30.0 - warp));
-        let cragFine = fbm4(vec2f(az * 56.0 + warp * 2.1, rd.y * 64.0));
-        let slopeSun = smoothstep(-0.09, 0.11, (hL - hR) + (cragFine - 0.5) * 0.14);
-        let gully = smoothstep(0.56, 0.82, 1.0 - abs(hR - hL) * 4.2) * smoothstep(0.46, 0.78, cragFine);
-        let snowCap = smoothstep(0.42, 0.86, hFrac + (cragFine - 0.5) * 0.25);
-        let snowMask = sat(gully * smoothstep(0.22, 0.72, hFrac) * 0.70 + snowCap * 0.45);
-
-        let basaltDark = vec3f(0.022, 0.028, 0.044);
-        let basaltLit = vec3f(0.095, 0.092, 0.116);
-        let snowTint = mix(vec3f(0.24, 0.31, 0.44), vec3f(0.56, 0.42, 0.35), glowAz * 0.55);
-        var mtnCol = mix(basaltDark, basaltLit, sat(slopeSun * 0.78 + cragFine * 0.22));
-        mtnCol = mix(mtnCol, snowTint, snowMask * 0.72);
-
-        let valleyMist = exp(-sq(max(0.0, rd.y) * 24.0)) * (0.50 + 0.50 * notchAz);
-        let mistCol = mix(vec3f(0.11, 0.13, 0.19), vec3f(0.42, 0.28, 0.22), glowAz * 0.65);
-        mtnCol = mix(mtnCol, mistCol, sat(valleyMist * 0.72));
-        sky = mix(sky, mtnCol, edgeAA);
-    }
-
     return sky;
 }
+fn ridgeHeight(column: i32, row: i32, f: f32) -> vec4f {
+    var lo: vec2i = vec2i(column,clamp(row,0,191));
+    return mix(textureLoad(rangeTex,lo,0),textureLoad(rangeTex,lo+vec2i(1,0),0),f);
+}
 
-fn traceTundra(eye : vec3f, ray : vec3f, maxDist : f32, zScroll : f32) -> f32 {
-    if (ray.y > 0.12) { return maxDist; }
-    var tm = 0.25;
-    var lastT = tm;
-    for (var i : i32 = 0; i < 56; i = i + 1) {
-        if (tm > maxDist) { break; }
-        let p = eye + ray * tm;
-        let h = tundraHeight(p.xz, zScroll);
-        if (p.y <= h) {
-            var lo = lastT;
-            var hi = tm;
-            for (var b : i32 = 0; b < 4; b = b + 1) {
-                let mid = 0.5 * (lo + hi);
-                let pm = eye + ray * mid;
-                if (pm.y <= tundraHeight(pm.xz, zScroll)) { hi = mid; } else { lo = mid; }
-            }
-            return hi;
+fn ridgeLight(ix: i32, iz: i32, u: f32, field: vec4f, rd: vec3f) -> vec3f {
+    var r: f32 = 22.0+(f32(iz)+0.5)*0.57;
+    var across: f32 = ridgeHeight(ix+1,iz,u).y-ridgeHeight(ix-1,iz,u).y;
+    var along: f32 = ridgeHeight(ix,iz+1,u).y-ridgeHeight(ix,iz-1,u).y;
+    var n: vec3f = normalize(vec3f(-across/(0.003166*r),1.0,-along/1.14));
+    var x: f32 = (f32(ix)+0.5+u)/1536.0;
+    var strata: f32 = 0.073*sin(21.1*x+1.7)+0.039*sin(47.19*x);
+    var face: vec2f = vec2f(x,rd.y)*vec2f(31.7,21.0);
+    var fold: vec4f = clouds(face*0.41);
+    var ice: vec4f = clouds(vec2f(face.x*0.937+face.y*0.27+0.086*fold.y,face.y*0.44));
+    var fiss: f32 = (face.x+0.211*face.y+0.371*fold.z)*2.71;
+    var wind: vec4f = clouds(vec2f(fiss,rd.y+1.17*strata));
+    var gully: f32 = 1.0-abs(wind.y*2.0-1.0);
+    var high: f32 = smoothstep(0.019,0.119,field.x);
+    var deposits: f32 = (0.19*n.y+0.091*n.x+0.14*field.w+0.217*fold.z+0.227*gully+0.171*ice.w+0.173*wind.w);
+    var snow: f32 = smoothstep(0.639,0.853,deposits)*field.z*high*(0.271+0.837*smoothstep(0.371,0.693,fold.x+0.33*ice.z));
+    var rib: f32 = 0.44*face.x+face.y+0.216*fold.z+0.211*wind.z;
+    var snowbank: f32 = smoothstep(0.717,0.937,0.871*clouds(vec2f(rib*0.493,0.09*face.x)).w+0.31*gully);
+    snow = sat(snow+snowbank*field.z*high*smoothstep(0.337,0.651,x));
+    var sun: f32 = sat(0.31+0.617*n.y-0.476*n.x);
+    var fissure: f32 = sat(0.31*fold.y+0.33*ice.w+0.29*ice.z+0.19*gully);
+    var rock: vec3f = mix(vec3f(0.023,0.027,0.041),vec3f(0.086,0.071,0.067),fissure);
+    var frost: vec3f = vec3f(0.369,0.393,0.464)*(0.37+0.613*ice.z);
+    var color: vec3f = mix(rock,frost,snow)*(0.511+0.823*sun);
+    color += vec3f(0.097,0.053,0.037)*sun*high*pow(sat(n.x*-1.0),3.0);
+    // Exposed schist, moraine and outwash fans at the foot of the pass.
+    var glow: f32 = bell((x-0.361)*6.11);
+    var mistY: f32 = rd.y+0.017;
+    var atlas: vec2f = vec2f(x+0.000331*r,rd.y);
+    var fan: vec4f = clouds(atlas*vec2f(1.917,6.31)+0.017*fold.xy);
+    var heath: vec4f = clouds(atlas*vec2f(7.11,31.17)+0.073*fan.xy);
+    var wash: f32 = sat(0.291*fan.z+0.393*heath.y+0.319*wind.w+0.327*ice.z);
+    var edge: f32 = 0.013+0.171*abs(x-0.411)+0.071*(fan.z-0.5);
+    var base: f32 = smoothstep(-0.011,0.036,edge-rd.y);
+    var warm: f32 = smoothstep(0.317,0.673,fan.x+0.171*(heath.z-0.53));
+    var scree: vec3f = mix(vec3f(0.034,0.029,0.037),vec3f(0.171,0.091,0.053),warm*wash);
+    scree *= (0.517+0.721*heath.w)*(0.419+0.867*sun);
+    color = mix(color+vec3f(0.007,0.017,0.037)*high,scree,base*0.731);
+    var valleyFloor: f32 = 0.006+0.043*(fan.z-0.51)+0.031*(heath.x-0.5);
+    var plain: f32 = 1.0-smoothstep(valleyFloor-0.033,valleyFloor+0.007,rd.y);
+    var flats: vec3f = mix(vec3f(0.021,0.019,0.017),vec3f(0.197,0.111,0.049),sq(wash));
+    color = mix(color,flats*(0.37+0.817*heath.w),plain);
+    var vapour: f32 = bell((mistY-0.023*fan.z-0.057*abs(x-0.419))*73.1);
+    var fog: f32 = sat((r-36.0)*0.00173)+vapour*(0.157+0.597*heath.y)*(0.29+0.619*glow);
+    var air: vec3f = mix(vec3f(0.197,0.163,0.237),vec3f(0.27,0.237,0.251),glow);
+    return mix(color,air,sat(fog));
+}
+
+fn valley(dir: vec3f) -> vec3f {
+    var h: f32 = dir.y/max(0.31,length(dir.xz));
+    var az: f32 = atan2(dir.x,max(0.0001,dir.z));
+    if (h>0.369) { return polarSky(dir); }
+    var px: f32 = clamp((az/2.431+0.5)*1536.0-0.5,1.0,1533.99);
+    var ix: i32 = i32(px);
+    var f: f32 = fract(px);
+    for (var j: i32 = 0; j<12; j++) {
+        var high: vec4f = max(textureLoad(snowTex,vec2i(ix,j),0),textureLoad(snowTex,vec2i(ix+1,j),0));
+        if (h>high.w) { continue; }
+        for (var i: i32 = 0; i<16; i++) {
+            if (h>high[i/4]) { continue; }
+            var z: i32 = j*16+i;
+            var p: vec4f = ridgeHeight(ix,z,f);
+            if (h>p.x) { continue; }
+            return ridgeLight(ix,z,f,p,dir);
         }
-        lastT = tm;
-        tm += max(0.045, (p.y - h) * 0.62 + 0.042 * tm);
     }
-    return maxDist;
+    return polarSky(dir);
+}
+fn tundra(p: vec3f, ray: vec3f, d: f32) -> vec3f {
+    var q: vec2f = p.xz;
+    var field: vec4f = fieldAt(q);
+    var dx: f32 = fieldAt(q-vec2f(0.029,0.0)).x-fieldAt(q+vec2f(0.029,0.0)).x;
+    var dz: f32 = fieldAt(q-vec2f(0.0,0.029)).x-fieldAt(q+vec2f(0.0,0.029)).x;
+    var n: vec3f = normalize(vec3f(dx,0.058,dz));
+    var fine: f32 = tile(q*vec2f(39.711,39.0),vec2f(4096.0,936.0));
+    var grain: f32 = tile(q*vec2f(89.173,87.0),vec2f(4096.0,2088.0));
+    var mat: f32 = tile(q*vec2f(6.781,7.0),vec2f(512.0,168.0));
+    var dry: f32 = smoothstep(0.021,0.143,p.y);
+    var lobe: f32 = smoothstep(0.216,0.813,0.479*fine+0.621*grain);
+    var clump: f32 = sat(0.229+0.53*fine+0.471*mat);
+    var peat: vec3f = mix(vec3f(0.013,0.009,0.009),vec3f(0.084,0.057,0.027),clump);
+    var heather: vec3f = mix(vec3f(0.113,0.071,0.026),vec3f(0.381,0.123,0.025),lobe);
+    var leaf: vec3f = mix(vec3f(0.113,0.013,0.009),vec3f(0.631,0.039,0.013),lobe);
+    var moss: vec3f = mix(vec3f(0.131,0.141,0.09),vec3f(0.621,0.657,0.518),lobe);
+    var gravel: vec3f = mix(vec3f(0.019,0.019,0.027),vec3f(0.199,0.201,0.217),lobe);
+    var color: vec3f = mix(peat,heather,uniforms.foliage*mat);
+    color = mix(color,leaf,field.z*uniforms.foliage*clump);
+    color = mix(color,moss,sat(field.y*uniforms.lichen*clump*1.297));
+    var seed: f32 = tile(q*vec2f(21.017,23.0),vec2f(1024.0,552.0));
+    var shale: f32 = 1.0-smoothstep(0.091,0.153,abs((fine-grain)*0.231+seed-0.517));
+    gravel *= 0.57+0.553*shale;
+    gravel += vec3f(0.141,0.117,0.113)*pow(sat(fine*grain),3.0);
+    color = mix(color,gravel,field.w);
+    color = mix(peat*0.39+gravel*0.31,color,dry);
+    var direct: f32 = sat(dot(n,normalize(vec3f(-0.47,0.411,0.831))));
+    var grazing: f32 = pow(1.0-sat(-dot(n,ray)),3.0);
+    var light: vec3f = vec3f(0.279,0.329,0.329)*(0.33+0.667*n.y)+vec3f(0.633,0.417,0.219)*direct;
+    color *= light*(0.673+0.791*grain+0.23*fine);
+    color += vec3f(0.117,0.079,0.049)*grazing*direct;
+    color += vec3f(0.083,0.053,0.017)*smoothstep(3.0,9.31,d)*field.z*direct*grain;
+    var rocky: f32 = smoothstep(0.197,0.741,field.w);
+    color += vec3f(0.146,0.107,0.093)*rocky*grazing*grain;
+    return color;
+}
+// Traverse the near canopy in world space. Each stand carries
+// forked reindeer lichen, paired bearberry leaves or a bent sedge.
+fn tundraPlants(eye: vec3f, ray: vec3f, backdrop: vec3f, limit: f32) -> vec3f {
+    if (ray.z<0.037 || limit>8.331) { return backdrop; }
+    var inv: f32 = 1.0/ray.z;
+    var start: f32 = max(0.173,limit*ray.z-0.853);
+    var base: f32 = anchor();
+    var first: f32 = ceil((start+eye.z)*32.0-0.5)-base;
+    var color: vec3f = vec3f(0.0);
+    var trans: f32 = 1.0;
+    var size: f32 = 0.711/min(uniforms.resolution.y,uniforms.resolution.x*1.211);
+    for (var j: i32 = 0; j<29; j++) {
+        var z: f32 = first+f32(j);
+        var rz: f32 = (z+base+0.5)/32.0-eye.z;
+        var t: f32 = rz*inv;
+        if (trans<0.037 || t>limit+0.011) { break; }
+        var p: vec2f = eye.xy+t*ray.xy;
+        var center: i32 = i32(floor(p.x*32.0))+256;
+        var blur: f32 = max(0.0011,t*size);
+        if (z<0.0 || z>=288.0) { continue; }
+        var coverY: vec2f = textureLoad(canopyTex,vec2i(clamp(center,0,511),i32(z)),0).xy;
+        var pad: f32 = abs(ray.y*inv)*0.01451+0.00731+blur;
+        if (p.y>coverY.y+pad || p.y<coverY.x-pad) { continue; }
+        for (var k: i32 = -3; k<=3; k++) {
+            var i: i32 = center+k;
+            if (i<0 || i>=512) { continue; }
+            var plant: vec4f = textureLoad(stemsTex,vec2i(i,i32(z)),0);
+            var y: f32 = p.y-plant.x;
+            if (y< -0.034 || y>0.157) { continue; }
+            var seed: f32 = plant.z;
+            var jitter: f32 = fract(seed*7.73)-0.5;
+            var dz: f32 = (fract(seed*193.31)-0.5)*0.029;
+            var reach: vec2f = ray.xy*(dz*inv);
+            var x: f32 = p.x-(f32(i)-255.5)/32.0+0.0253*jitter+reach.x;
+            y += (fract(seed*33.93)-0.5)*0.0131+reach.y;
+            var twist: f32 = fract(seed*41.71);
+            var lean: f32 = 0.711*plant.y;
+            var a: f32 = fract(seed*19.71);
+            var h: f32 = 0.013+0.023*seed;
+            if (plant.w>2.5) { h = 0.019+0.073*seed*seed; }
+            var u: f32 = y/h;
+            if (u>1.0+blur/h || u< -0.37) { continue; }
+            var offset: f32 = x-y*lean+(twist-0.5)*0.197*y;
+            var radiusX: f32 = 0.027+2.17*blur;
+            if (plant.w<0.5 || plant.w>2.5) { radiusX = 0.004+1.07*blur+max(0.0,y)*0.527; }
+            if (abs(offset)>radiusX) { continue; }
+            var litSide: f32 = 0.49+0.51*fract(seed*47.1);
+            var grain: f32 = 0.51+0.49*hashCell(vec2f(floor(x*337.0+seed*93.71),floor(y*313.0)));
+            var mixLight: f32 = sat(0.11+0.71*grain+0.341*a+0.27*litSide);
+            var gap: f32 = 1.0;
+            var lit: f32 = 0.3;
+            var paint: vec3f = vec3f(0.0);
+            if (plant.w<0.5 || plant.w>2.5) {
+                var spread: f32 = (0.29+0.213*a)*y*(1.0-0.41*u);
+                var across: f32 = abs(offset-0.313*y*u*(twist-0.51));
+                var blade: f32 = min(across,abs(across-spread));
+                var thin: f32 = 0.00231-0.00181*sat(u);
+                gap = blade-thin;
+                lit = 0.253+0.691*a+0.31*sat(u);
+                paint = mix(vec3f(0.027,0.027,0.011),vec3f(0.341,0.173,0.041),seed);
+                if (plant.w<0.5) { paint = vec3f(0.077,0.093,0.041); }
+                if (a>0.861 && u>0.79) {
+                    gap = min(gap,across-0.0039);
+                    paint += vec3f(0.229,0.167,0.071);
+                }
+            } else if (plant.w<1.5) {
+                var branch: f32 = abs(offset)-max(0.0,y-0.231*h)*(0.379+0.263*twist);
+                var twine: f32 = abs(branch)-max(0.0,y-0.591*h)*0.511;
+                gap = abs(twine)-0.0013;
+                var relief: f32 = 0.0;
+                for (var k2: i32 = 0; k2<4; k2++) {
+                    var l: f32 = f32(k2);
+                    var skew: f32 = fract(seed*931.157+l*0.619);
+                    var tipX: f32 = (l-1.5)*(0.00339+0.00331*twist);
+                    var tipY: f32 = h*(0.637+0.273*skew)-0.093*abs(tipX);
+                    var local: vec2f = vec2f(offset-tipX,y-tipY);
+                    var radius: f32 = 0.00371+0.00273*fract(twist*3.71+l*0.381);
+                    var q: vec2f = local/radius;
+                    var cap: f32 = (length(q)-1.0)*radius;
+                    if (cap<gap) {
+                        gap = cap;
+                        relief = sat(0.361+0.471*q.y-0.373*q.x+0.381*skew);
+                        relief *= 0.49+0.701*grain;
+                    }
+                }
+                lit = (0.26+0.67*sat(u)+0.391*relief)*(0.619+0.433*a);
+                paint = mix(vec3f(0.077,0.071,0.049),vec3f(0.389,0.449,0.357),sat(0.713*relief+0.529*a));
+            } else {
+                var phase: f32 = step(0.0,offset);
+                var tier: f32 = u*(1.73+0.57*a)+0.711*a+0.493*phase;
+                var side: f32 = abs(offset);
+                var q: f32 = fract(tier)-0.5;
+                var width: f32 = 0.0051+0.00313*seed;
+                var local: vec2f = vec2f(side-0.00671,q*h*0.427);
+                local = turn(local,-0.073-0.493*twist-0.281*phase);
+                var point: vec2f = local/vec2f(width,0.0033+0.00137*twist);
+                var leaf: f32 = length(point);
+                gap = min(side-0.00107,(leaf-1.0)*0.0051);
+                lit = sat(0.63+0.437*u+0.237*point.y-0.379*leaf);
+                paint = mix(vec3f(0.083,0.008,0.013),vec3f(0.491,0.022,0.024),seed);
+                paint += vec3f(0.117,0.059,0.046)*bell(point.y*5.37)*a;
+                paint += vec3f(0.349,0.183,0.123)*bell((point.y+0.39)*5.33)*bell((point.x+0.31)*2.67);
+            }
+            gap = max(gap,max(-y,y-h));
+            if (gap>=blur) { continue; }
+            var cover: f32 = (1.0-smoothstep(-blur,blur,gap))*smoothstep(0.0,0.159,rz-start);
+            var rim: f32 = sat(-lean+0.33)*pow(sat(u),4.0);
+            paint *= (0.31+0.641*lit)*(0.261+0.83*sat(u));
+            paint += vec3f(0.127,0.093,0.081)*rim;
+            paint *= 0.193+0.671*twist+0.291*a;
+            color += trans*cover*paint*mixLight;
+            trans *= 1.0-cover;
+        }
+    }
+    return mix(color+trans*backdrop,backdrop,smoothstep(3.671,8.291,limit));
+}
+fn distant(rd: vec3f) -> vec3f {
+    return valley(rd);
 }
 
-fn shadeTundraGround(p : vec3f, eye : vec3f, ray : vec3f, zScroll : f32, t : f32) -> vec3f {
-    let pzLin = p.z + zScroll;
-    let lAmt = sat(uniforms.lichen);
-    let fAmt = sat(uniforms.foliage);
-    let aBoost = sat(uniforms.aurora);
-    let dist = length(p - eye);
-    let distAtten = exp(-dist * 0.045);
-
-    let e = 0.055;
-    let hL = tundraHeight(p.xz - vec2f(e, 0.0), zScroll);
-    let hR = tundraHeight(p.xz + vec2f(e, 0.0), zScroll);
-    let hD = tundraHeight(p.xz - vec2f(0.0, e), zScroll);
-    let hU = tundraHeight(p.xz + vec2f(0.0, e), zScroll);
-    let nBase = normalize(vec3f(hL - hR, 2.0 * e, hD - hU));
-
-    let zoneA = fbm3Z(vec2f(p.x * 0.95, pzLin * 0.75), 18.0);
-    let zoneB = fbm3Z(vec2f(p.x * 2.15 + 3.4, pzLin * 2.0), 48.0);
-    let tuftA = noise2Z(vec2f(p.x * 9.5, pzLin * 9.0), 216.0);
-    let tuftB = noise2Z(vec2f(p.x * 24.0 + tuftA * 1.6, pzLin * 24.0), 576.0);
-    let tuftC = noise2Z(vec2f(p.x * 52.0 - tuftB * 1.8, pzLin * 52.0), 1248.0);
-    let micro = mix(0.5, tuftA * 0.45 + tuftB * 0.35 + tuftC * 0.20, distAtten);
-
-    let dryHummock = smoothstep(0.05, 0.26, p.y);
-    let rosetteShape = smoothstep(0.42, 0.78, tuftB * 0.62 + tuftC * 0.38);
-    let lichenPatch = smoothstep(0.42 - 0.16 * lAmt, 0.68 - 0.12 * lAmt, zoneB * 0.62 + tuftA * 0.38) * dryHummock * lAmt;
-    let crimsonPatch = smoothstep(0.40 - 0.14 * fAmt, 0.66 - 0.10 * fAmt, (1.0 - zoneA) * 0.58 + zoneB * 0.42) * dryHummock * fAmt;
-    let heatherPatch = smoothstep(0.30, 0.64, zoneA * 0.55 + tuftA * 0.45) * fAmt;
-    let gravelShore = (1.0 - smoothstep(0.0, 0.08, p.y)) * smoothstep(-0.02, 0.02, p.y);
-    let wetBank = 1.0 - smoothstep(0.0, 0.14, p.y);
-
-    let darkPeat = vec3f(0.018, 0.015, 0.013);
-    let oliveMoss = vec3f(0.048, 0.078, 0.024);
-    let rustHeather = vec3f(0.32, 0.095, 0.024);
-    let crimsonBerry = mix(vec3f(0.38, 0.028, 0.028), vec3f(0.68, 0.085, 0.055), smoothstep(0.45, 0.85, tuftC));
-    let paleLichen = mix(vec3f(0.38, 0.45, 0.36), vec3f(0.76, 0.82, 0.68), rosetteShape);
-    let wetGravel = mix(vec3f(0.075, 0.082, 0.088), vec3f(0.18, 0.175, 0.165), tuftC);
-
-    var albedo = mix(darkPeat, oliveMoss, sat(micro * 0.78 + 0.22));
-    albedo = mix(albedo, rustHeather, heatherPatch * (0.45 + 0.55 * micro) * 0.88);
-    albedo = mix(albedo, crimsonBerry, crimsonPatch * (0.42 + 0.58 * rosetteShape) * 0.95);
-    albedo = mix(albedo, paleLichen, lichenPatch * (0.35 + 0.65 * rosetteShape) * 0.94);
-    albedo = mix(albedo, wetGravel, gravelShore * 0.72);
-    albedo *= mix(1.0, 0.52, wetBank * (1.0 - gravelShore * 0.65));
-
-    let n = normalize(nBase + vec3f((tuftB - 0.5) * 0.58 + (tuftC - 0.5) * 0.32, 0.0, (tuftA - 0.5) * 0.54 + (tuftC - 0.5) * 0.30) * distAtten);
-    let warmSkyDir = normalize(vec3f(-0.36, 0.24, 0.90));
-    let aurDir = normalize(vec3f(0.22, 0.68, 0.70));
-
-    let warmNdl = sat(dot(n, warmSkyDir));
-    let aurNdl = sat(dot(n, aurDir));
-    let hVec = normalize(warmSkyDir - ray);
-    let dewCatch = pow(max(1e-4, sat(dot(n, hVec))), 36.0) * (0.35 + 0.65 * tuftC) * distAtten;
-    let rim = pow(max(1e-4, 1.0 - sat(dot(n, -ray))), 2.8) * dryHummock;
-
-    let skyAmb = mix(vec3f(0.08, 0.11, 0.18), vec3f(0.22, 0.24, 0.32), sat(n.y * 0.5 + 0.5));
-    let warmFill = vec3f(0.92, 0.54, 0.34) * warmNdl * 0.84;
-    let aurFill = vec3f(0.14, 0.56, 0.36) * aurNdl * aBoost * 0.48;
-    return albedo * (skyAmb + warmFill + aurFill) + vec3f(0.86, 0.62, 0.44) * (rim * 0.18 + dewCatch * 0.38);
+fn stream(point: vec3f, ray: vec3f, d: f32, bank: f32) -> vec3f {
+    var n: vec3f = waterNormal(point.xz);
+    var bounce: vec3f = reflect(ray,n);
+    var color: vec3f = vec3f(0.0);
+    if (bank<99.0) {
+        color = tundra(point+bank*bounce,bounce,d+bank);
+        if (d+bank<8.331) {
+            var mirror: vec3f = point-d*bounce;
+            color = tundraPlants(mirror,bounce,color,d+bank);
+        }
+        color *= vec3f(0.691,0.763,0.864);
+        var fade: f32 = smoothstep(0.71,1.0,bank/max(0.001,min(14.0,(23.749-point.z+camera().z)/max(0.017,bounce.z))));
+        if (fade>0.0) { color = mix(color,distant(bounce),fade); }
+    } else {
+        color = distant(bounce);
+    }
+    var depth: f32 = max(0.0,-fieldAt(point.xz).x);
+    var wavelet: f32 = tile(point.xz*vec2f(41.17,45.0),vec2f(2048.0,1080.0));
+    var fresnel: f32 = 0.187+0.799*pow(1.0-sat(-dot(n,ray)),3.831);
+    var silt: vec3f = mix(vec3f(0.083,0.063,0.059)*(0.41+wavelet),vec3f(0.011,0.021,0.027),smoothstep(0.0,0.153,depth));
+    return mix(silt,color,sat(fresnel*1.131+0.109));
 }
-
-fn shadeMeltwater(p : vec3f, ray : vec3f, zScroll : f32, t : f32) -> vec3f {
-    let pzLin = p.z + zScroll;
-    let ripAmp = 0.008 + 0.036 * sat(uniforms.ripples);
-
-    let w1 = sin(pzLin * (TAU / 4.0) - t * 2.0 + p.x * 2.2) * 0.5;
-    let w2 = noise2Z(vec2f(p.x * 3.5 + 0.18 * sin(t), pzLin * 5.0), 120.0) - 0.5;
-    let w3 = noise2Z(vec2f(p.x * 9.0 - 0.22 * cos(t), pzLin * 11.0), 264.0) - 0.5;
-    let wn = normalize(vec3f((w2 * 0.55 + w3 * 0.45) * ripAmp * 0.8, 1.0, (w1 * 0.45 + w2 * 0.55 + w3 * 0.45) * ripAmp * 1.4));
-
-    var reflRay = reflect(ray, wn);
-    reflRay.y = max(0.005, reflRay.y);
-    reflRay = normalize(reflRay);
-
-    let skyRefl = evalTundraSky(reflRay, t, true);
-
-    let bankDist = min(abs(p.x - streamCenterA(pzLin)), abs(p.x - streamCenterB(pzLin)));
-    let bankShade = smoothstep(0.18, 0.72, bankDist);
-    let reflCol = mix(vec3f(0.025, 0.022, 0.020), skyRefl, 0.42 + 0.58 * bankShade);
-
-    let waterDeep = vec3f(0.012, 0.018, 0.024);
-    let fres = mix(0.24, 0.92, pow(max(1e-4, 1.0 - sat(dot(wn, -ray))), 2.8));
-    return mix(waterDeep, reflCol, fres);
+fn draw(uv: vec2f) -> vec4f {
+    var eye: vec3f = camera();
+    var ray: vec3f = viewRay(uv);
+    var hit: vec4f = textureLoad(depthTex,vec2i(uv*vec2f(textureDimensions(depthTex,0))),0);
+    var d: f32 = hit.x;
+    var col: vec3f = vec3f(0.0);
+    if (d<95.0) {
+        var p: vec3f = eye+ray*d;
+        if (hit.z>0.5) { col = stream(p,ray,d,hit.y); }
+        else { col = tundra(p,ray,d); }
+        var mist: f32 = sat((d-6.0)*0.0071);
+        col = mix(col,vec3f(0.211,0.149,0.141),mist);
+    }
+    if (d*ray.z>13.71) {
+        col = mix(col,distant(ray),smoothstep(13.71,23.27,d*ray.z));
+    }
+    col = tundraPlants(eye,ray,col,d);
+    return vec4f(col,d);
 }
 
 @fragment
-fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
-    let res = max(uniforms.resolution, vec2f(1.0));
-    let uv = (vec2f(uvIn.x, 1.0 - uvIn.y) - vec2f(0.5)) * res / min(res.y, res.x * 1.24);
-    let t = uniforms.time * TAU;
-    let zScroll = fract(uniforms.travel) * PERIOD_Z;
-
-    let swayX = (sat(uniforms.drift) - 0.5) * 1.65 + 0.14 * sin(t);
-    let baseH = max(0.15, tundraHeight(vec2f(0.35 + swayX, 0.0), zScroll));
-    let eye = vec3f(0.35 + swayX, baseH + 0.95 + (sat(uniforms.altitude) - 0.5) * 0.75 + 0.025 * cos(2.0 * t), 0.0);
-    let lookAt = vec3f(0.15 + swayX * 0.28, baseH + 1.05 + (sat(uniforms.altitude) - 0.5) * 0.25, 14.0);
-    let fwd = normalize(lookAt - eye);
-    let right = normalize(cross(vec3f(0.0, 1.0, 0.0), fwd));
-    let up = cross(fwd, right);
-    let ray = normalize(fwd * 0.82 + right * uv.x + up * uv.y);
-
-    let maxDist = 155.0;
-    var col = vec3f(0.0);
-    var bestT = maxDist;
-
-    let gT = traceTundra(eye, ray, maxDist, zScroll);
-    var waterT = maxDist;
-    if (ray.y < -0.001 && eye.y > 0.0) {
-        waterT = -eye.y / ray.y;
-    }
-
-    if (waterT < gT && waterT < maxDist) {
-        bestT = waterT;
-        col = shadeMeltwater(eye + ray * waterT, ray, zScroll, t);
-    } else if (gT < maxDist) {
-        bestT = gT;
-        col = shadeTundraGround(eye + ray * gT, eye, ray, zScroll, t);
-    } else {
-        col = evalTundraSky(ray, t, true);
-    }
-
-    if (bestT < maxDist - 0.5) {
-        let az = atan2(ray.x, max(ray.z, 0.001));
-        let glowAz = exp(-sq((az + 0.32) * 1.8));
-        let fog = 1.0 - exp(-max(0.0, bestT - 10.0) * 0.018);
-        let farDissolve = smoothstep(68.0, 148.0, bestT);
-        let mistCol = mix(vec3f(0.10, 0.13, 0.19), vec3f(0.42, 0.30, 0.24), glowAz * 0.58);
-        var targetCol = mistCol;
-        if (farDissolve > 0.005) {
-            let skyCol = evalTundraSky(ray, t, true);
-            targetCol = mix(mistCol, skyCol, sat(0.28 + 0.72 * farDissolve));
-        }
-        col = mix(col, targetCol, sat(max(fog * 0.65, farDissolve)));
-    }
-
-    return vec4f(max(col, vec3f(0.0)), 1.0);
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }

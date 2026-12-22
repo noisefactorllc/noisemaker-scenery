@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 precision highp float;
-
+precision highp int;
 uniform vec2 resolution;
 uniform float time;
 uniform float travel;
@@ -14,403 +14,437 @@ uniform float lichen;
 uniform float foliage;
 uniform float ripples;
 uniform float stars;
-
+uniform highp sampler2D canopyTex;
+uniform highp sampler2D stemsTex;
+uniform highp sampler2D rangeTex;
+uniform highp sampler2D snowTex;
+uniform highp sampler2D depthTex;
+uniform highp sampler2D landTex;
+uniform highp sampler2D mistTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-const float PI = 3.14159265359;
-const float TAU = 6.28318530718;
-const float PERIOD_Z = 24.0;
-
-float sat(float x) { return clamp(x, 0.0, 1.0); }
-float sq(float x) { return x * x; }
-float wrapMod(float x, float m) { return x - m * floor(x / m); }
-
-float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+float hashCell(vec2 p) {
+    uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
 float noise2(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-        u.y
-    );
+    f = f*f*(vec2(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
 }
 
-float noise2Z(vec2 p, float repY) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    float y0 = wrapMod(i.y, repY);
-    float y1 = wrapMod(i.y + 1.0, repY);
-    return mix(
-        mix(hash21(vec2(i.x, y0)), hash21(vec2(i.x + 1.0, y0)), u.x),
-        mix(hash21(vec2(i.x, y1)), hash21(vec2(i.x + 1.0, y1)), u.x),
-        u.y
-    );
-}
-
-float fbm3Z(vec2 p, float repY) {
+float fbm(vec2 q) {
+    vec2 p = q;
+    float a = 0.51;
     float v = 0.0;
-    float a = 0.52;
-    vec2 q = p;
-    float r = repY;
-    for (int i = 0; i < 3; i++) {
-        v += a * noise2Z(q, r);
-        q = vec2(q.x * 2.0 + 7.13, q.y * 2.0);
-        r *= 2.0;
-        a *= 0.48;
+    for (int i = 0; i < 6; i++) {
+        v += a*noise2(p);
+        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
+        a *= 0.5;
     }
     return v;
 }
 
-float fbm3(vec2 p) {
-    float s = 0.0;
-    float a = 0.52;
-    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-    for (int i = 0; i < 3; i++) {
-        s += a * noise2(p);
-        p = rot * p * 2.03 + vec2(13.7, 9.3);
-        a *= 0.48;
-    }
-    return s;
+float sat(float a) { return clamp(a,0.0,1.0); }
+float sq(float a) { return a*a; }
+vec2 turn(vec2 p, float a) {
+    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
 
-float fbm4(vec2 p) {
-    float s = 0.0;
-    float a = 0.5;
-    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-    for (int i = 0; i < 4; i++) {
-        s += a * noise2(p);
-        p = rot * p * 2.03 + vec2(13.7, 9.3);
-        a *= 0.5;
-    }
-    return s;
+float wave() { return 6.28318530718*fract(time); }
+float bell(float x) { return exp(-x*x); }
+float cp(float q) { return 6.28318530718*fract(q/24.0); }
+float tile(vec2 p, vec2 count) {
+    vec2 l = floor(p);
+    vec2 f = fract(p);
+    f *= f*(vec2(3.0)-2.0*f);
+    vec2 a = l-count*floor(l/count);
+    vec2 b = a+vec2(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2(b.x,a.y)),f.x),
+               mix(hashCell(vec2(a.x,b.y)),hashCell(b),f.x),f.y);
 }
 
-// Sinuous sub-arctic glacial meltwater stream carving through peat tundra hummocks
-float streamCenterA(float pzLin) {
-    float a = pzLin * (TAU / PERIOD_Z);
-    return -1.45 + 2.35 * sin(a) + 0.68 * cos(2.0 * a + 0.6);
+float braid(float z) {
+    float a = cp(z);
+    return 0.497*sin(a*2.0-0.97)+0.307*cos(a*3.0+0.913)-0.533*sin(a-0.56);
 }
 
-float streamCenterB(float pzLin) {
-    float a = pzLin * (TAU / PERIOD_Z);
-    return 2.95 + 1.45 * cos(a + 0.6) - 0.42 * sin(2.0 * a - 0.3);
+vec3 camera() {
+    float t = wave();
+    float z = fract(travel)*24.0;
+    float x = 0.617*braid(z+1.33)+2.511*(drift-0.5)+0.147*sin(t);
+    float h = 1.313+0.719*(altitude-0.5)+0.079*cos(cp(z)*2.0-1.681);
+    return vec3(x,h,z);
 }
 
-// Sculpted 3D mossy cushion tundra hummocks with ragged bank tufts and eroded meltwater margins
-float tundraHeight(vec2 xz, float zScroll) {
-    float pzLin = xz.y + zScroll;
-    float cA = streamCenterA(pzLin);
-    float cB = streamCenterB(pzLin);
-    // Domain-warp shoreline distance for rugged undercut peat-bank inlets and tufted edges
-    float edgeWarp = (noise2Z(vec2(xz.x * 1.4, pzLin * 1.5), 36.0) - 0.5) * 0.66
-                   + (noise2Z(vec2(xz.x * 3.8 + 4.1, pzLin * 3.5), 84.0) - 0.5) * 0.28;
-    float dA = abs(xz.x - cA) + edgeWarp;
-    float dB = abs(xz.x - cB) + edgeWarp * 0.85;
-
-    float wA = 0.96 + 0.34 * sin(pzLin * (TAU / PERIOD_Z) * 2.0 + 0.8);
-    float wB = 0.74 + 0.28 * cos(pzLin * (TAU / PERIOD_Z) * 2.0 - 0.5);
-
-    float chanA = 1.0 - smoothstep(wA * 0.45, wA * 1.95, dA);
-    float chanB = 1.0 - smoothstep(wB * 0.42, wB * 1.88, dB);
-    float channelCut = sat(chanA + chanB * 1.12);
-
-    // Distinct 3D rounded cushion hummock mounds and close clumped moss/lichen rosettes along banks
-    float hummock = noise2Z(vec2(xz.x * 0.75, pzLin * 0.75), 18.0) * 0.68
-                  + noise2Z(vec2(xz.x * 1.65 + 7.1, pzLin * 1.5), 36.0) * 0.32;
-    float cushion = pow(max(1e-4, noise2Z(vec2(xz.x * 2.5 + hummock * 1.1, pzLin * 2.5), 60.0)), 1.35);
-    float rosette = noise2Z(vec2(xz.x * 6.5, pzLin * 6.0), 144.0);
-    float bankRagged = smoothstep(0.08, 0.52, 1.0 - channelCut) * (1.0 - smoothstep(0.52, 0.92, 1.0 - channelCut));
-    float swell = 0.28 * sin(xz.x * 0.16 + 0.6) * smoothstep(4.0, 18.0, abs(xz.x));
-
-    float landH = 0.04 + 0.28 * hummock + 0.22 * cushion + 0.075 * rosette * (0.45 + 0.85 * bankRagged) + max(0.0, swell);
-    return mix(landH, -0.16, smoothstep(0.08, 0.92, channelCut));
+vec3 viewRay(vec2 uv) {
+    float t = wave();
+    float tall = 1.0-smoothstep(0.67,1.537,resolution.x/resolution.y);
+    vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,1.211*resolution.x);
+    p = turn(p,0.0091*sin(t*2.0+0.37));
+    vec2 yz = turn(vec2(p.y,1.031-0.193*tall),0.073+0.097*(altitude-0.51)+0.014*sin(t));
+    vec2 xz = turn(vec2(p.x,yz.y),0.026+0.057*tall-0.039*sin(t+0.71)+0.101*(drift-0.5));
+    return normalize(vec3(xz.x,yz.x,xz.y));
+}
+float anchor() { return floor(camera().z*32.0); }
+vec4 fieldAt(vec2 p) {
+    vec2 q = clamp(vec2(p.x*32.0+575.5,p.y*32.0-anchor()-0.5),vec2(0.0),vec2(1150.999,766.999));
+    ivec2 a = ivec2(q);
+    vec2 u = fract(q);
+    vec4 c = mix(texelFetch(landTex,a,0),texelFetch(landTex,a+ivec2(1,0),0),u.x);
+    vec4 b = mix(texelFetch(landTex,a+ivec2(0,1),0),texelFetch(landTex,a+ivec2(1),0),u.x);
+    return mix(c,b,u.y);
+}
+vec4 clouds(vec2 p) {
+    vec2 uv = fract(p)*640.0-vec2(0.5);
+    ivec2 a = (ivec2(floor(uv))+ivec2(640))%ivec2(640);
+    ivec2 b = (a+ivec2(1))%ivec2(640);
+    vec4 x = texelFetch(mistTex,a,0);
+    vec4 y = texelFetch(mistTex,ivec2(b.x,a.y),0);
+    vec4 z = texelFetch(mistTex,ivec2(a.x,b.y),0);
+    vec4 w = texelFetch(mistTex,b,0);
+    vec2 f = fract(uv);
+    return mix(mix(x,y,f.x),mix(z,w,f.x),f.y);
 }
 
-// Sub-arctic blue-hour twilight sky with warm peach valley afterglow, sweeping aurora, stars, and snow-dusted glacial peaks
-vec3 evalTundraSky(vec3 rd, float t, bool includePeaks) {
-    float aBoost = sat(aurora);
-    float stBoost = sat(stars);
-    float up = sat(rd.y);
-    float az = atan(rd.x, max(rd.z, 0.001));
-
-    // Left-center warm peach-amber arctic twilight afterglow contrasting deep slate-indigo polar dusk
-    float glowAz = exp(-sq((az + 0.36) * 1.55));
-    float notchAz = exp(-sq((az + 0.14) * 3.2));
-    vec3 zenCol = vec3(0.024, 0.044, 0.092);
-    vec3 midCol = mix(vec3(0.068, 0.088, 0.145), vec3(0.18, 0.14, 0.18), glowAz * 0.55);
-    vec3 horWarm = mix(vec3(0.14, 0.16, 0.22), vec3(0.76, 0.46, 0.28), sat(glowAz * 0.85 + notchAz * 0.45));
-    vec3 sky = mix(horWarm, midCol, smoothstep(0.0, 0.24, up));
-    sky = mix(sky, zenCol, smoothstep(0.18, 0.62, up));
-    sky += vec3(0.55, 0.30, 0.14) * notchAz * exp(-up * 11.0) * 0.55;
-
-    // Crisp spherical polar twilight starfield above horizon glow
-    if (stBoost > 0.01 && rd.y > 0.04) {
-        float elev = asin(up);
-        vec2 sph = vec2(az * max(0.24, cos(elev)), elev);
-        vec2 sUV1 = sph * 72.0;
-        vec2 sC1 = floor(sUV1);
-        vec2 sF1 = fract(sUV1) - vec2(0.5);
-        float sh1 = hash21(sC1 + vec2(17.0, 41.0));
-        if (sh1 > 0.86) {
-            vec2 j1 = (vec2(hash21(sC1 + 3.1), hash21(sC1 + 9.7)) - 0.5) * 0.66;
-            float starDot1 = exp(-dot(sF1 - j1, sF1 - j1) * 340.0);
-            float twink1 = 0.68 + 0.32 * sin(2.0 * t + sh1 * 42.0);
-            sky += vec3(0.76, 0.88, 1.0) * starDot1 * twink1 * stBoost * smoothstep(0.05, 0.24, rd.y) * 1.15;
+// Sum the slopes of dispersive capillaries. Opposite sweeps carry
+// the small ripples through the wider standing wave at the fork.
+vec3 waterNormal(vec2 p) {
+    float t = wave();
+    float a = cp(p.y);
+    float u = cos(3.11*p.x+19.0*a-2.0*t+0.57*sin(3.0*a));
+    float v = cos(-9.611*p.x+33.0*a+3.0*t+1.1*u);
+    float w = cos(12.0*p.x+57.0*a-4.0*t+0.71*v);
+    float grit = tile(p*vec2(13.17,29.0),vec2(1024.0,696.0))-0.5;
+    float fine = tile(p*vec2(16.67,49.0)+vec2(0.39*v,0.39*u),vec2(1024.0,1176.0))-0.5;
+    return normalize(vec3((u-1.41*v+0.71*w+1.57*fine)*0.0057*ripples,1.0,(2.37*u+1.03*v-0.56*w+1.937*grit+0.641*fine)*0.0073*ripples));
+}
+vec3 polarSky(vec3 rd) {
+    float t = wave();
+    float az = atan(rd.x,max(0.001,rd.z));
+    float h = max(0.0,rd.y);
+    float glow = bell((az+0.411)*1.673);
+    float notch = bell((az+0.231)*4.717);
+    vec3 low = mix(vec3(0.259,0.231,0.31),vec3(1.493,0.811,0.511),sat(1.193*glow+0.137*notch));
+    vec3 blue = mix(vec3(0.079,0.103,0.176),vec3(0.129,0.113,0.143),glow);
+    vec3 sky = mix(low,blue,smoothstep(0.014,0.287,h));
+    sky += vec3(1.091,0.597,0.131)*notch*exp(-h*11.0);
+    sky += vec3(0.141,0.087,0.097)*glow*bell((h-0.182)*9.391);
+    sky *= 1.0-0.567*smoothstep(0.191,0.873,h);
+    if (h>0.049) {
+        vec2 polar = vec2(az,asin(min(1.0,h)));
+        vec2 grid = polar*83.0;
+        vec2 cell = floor(grid);
+        float seed = hashCell(cell);
+        if (seed>0.879) {
+            vec2 pos = fract(grid)-vec2(0.5);
+            vec2 delta = pos-0.61*(vec2(hashCell(cell+vec2(3.0)),hashCell(cell+vec2(7.0)))-vec2(0.5));
+            float sparkle = (0.61+0.36*sin(2.0*t+seed*133.0))*exp(-dot(delta,delta)*177.0);
+            sky += vec3(0.73,0.79,1.0)*stars*sparkle*smoothstep(0.057,0.39,h);
         }
-        vec2 sUV2 = sph * 30.0 + vec2(5.1, -2.7);
-        vec2 sC2 = floor(sUV2);
-        vec2 sF2 = fract(sUV2) - vec2(0.5);
-        float sh2 = hash21(sC2 + vec2(61.0, 19.0));
-        if (sh2 > 0.925) {
-            vec2 j2 = (vec2(hash21(sC2 + 4.3), hash21(sC2 + 8.1)) - 0.5) * 0.60;
-            float starDot2 = exp(-dot(sF2 - j2, sF2 - j2) * 260.0);
-            float twink2 = 0.74 + 0.26 * cos(t + sh2 * 35.0);
-            sky += vec3(0.92, 0.94, 1.0) * starDot2 * twink2 * stBoost * smoothstep(0.07, 0.28, rd.y) * 1.45;
+        vec4 cloud = clouds(polar*vec2(0.41,1.37)+vec2(0.027*cos(t),0.031*sin(t)));
+        sky *= 0.931+0.141*cloud.z;
+        if (aurora>0.0001) {
+            // Integrate fine rays on a pleated luminous curtain.
+            vec3 light = vec3(0.0);
+            for (int i = 0; i<17; i++) {
+                float z = float(i)/16.0;
+                float x = (az-0.243)*(0.811+0.267*z)-0.081*sin(t)+0.131*z;
+                vec4 fiber = clouds(vec2(0.637*x,0.093*z)+vec2(0.013*cos(2.0*t),0.021*sin(t)));
+                float path = x+0.133*(fiber.y-0.5)+0.041*sin(6.17*x+0.871*cos(t));
+                float fold = path*11.19+1.091*sin(7.11*path-0.97*cos(t))+0.371*sin(t);
+                float elevation = 0.203+0.041*cos(8.31*path+0.67*sin(t))+0.031*sin(17.917*path+0.67*cos(t));
+                elevation += 0.067*(fiber.z-0.5)+0.063*(z-0.47);
+                float ribbon = bell((z-0.47-0.213*sin(fold))*5.11);
+                float y = h-elevation;
+                float shaft = smoothstep(-0.021,0.011,y)*exp(-max(y,0.0)*13.73);
+                float base = bell(y*35.0);
+                float drape = 0.471+0.437*fiber.w+0.231*cos(fold+0.77*cos(t));
+                float intensity = 0.39+0.977*bell((x-0.097)*4.711);
+                light += (vec3(0.099,0.461,0.197)*base+vec3(0.053,0.341,0.241)*shaft)*drape*ribbon*intensity;
+            }
+            float ray = 0.439+1.071*noise2(vec2(az*63.771+h*7.171+0.871*cos(t),1.31+sin(t)));
+            sky += light*aurora*ray*0.077*smoothstep(0.081,0.181,h);
         }
     }
-
-    // Organic twisting emerald-mint and violet-cyan aurora veil curtains drifting above the peaks
-    if (aBoost > 0.01 && rd.y > 0.04) {
-        vec2 aUV = rd.xz / (rd.y + 0.20);
-        vec3 aurAcc = vec3(0.0);
-        for (int k = 0; k < 2; k++) {
-            float fk = float(k);
-            float warpA = fbm3(vec2(aUV.x * 0.72 + 0.18 * sin(t + fk * 1.7), aUV.y * 0.62 + fk * 2.4));
-            float warpB = noise2(vec2(aUV.x * 1.85 - 0.14 * cos(t) + warpA * 1.9, aUV.y * 1.25 + fk * 3.7));
-            float twist = (warpA - 0.5) * 2.5 + (warpB - 0.5) * 1.15;
-            float phaseT = (k == 0) ? t : -t;
-            float baseElev = 0.22 + fk * 0.125 + 0.085 * sin(aUV.x * 1.15 + twist + phaseT);
-            float upDist = rd.y - baseElev;
-            float curtainEnv = smoothstep(-0.025, 0.018, upDist) * exp(-max(0.0, upDist) * (6.6 - fk * 1.4));
-            float rayCoord = aUV.x * 3.8 + twist * 2.6 + upDist * 3.2;
-            float veilA = fbm3(vec2(rayCoord * 1.45 + 0.22 * sin(t + fk), upDist * 2.4 + fk * 4.3));
-            float veilB = noise2(vec2(rayCoord * 3.8 - 0.18 * cos(t) + veilA * 1.4, upDist * 1.8 - fk * 2.7));
-            float striations = smoothstep(0.28, 0.82, veilA * 0.58 + veilB * 0.42);
-            float brightKnot = smoothstep(0.50, 0.88, warpB);
-            float arcMask = exp(-sq((az - 0.05 - fk * 0.22) * 0.98)) * smoothstep(0.05, 0.16, rd.y);
-            vec3 aurCol = mix(vec3(0.12, 0.92, 0.48), vec3(0.22, 0.58, 0.84), sat(upDist * 6.5));
-            aurCol = mix(aurCol, vec3(0.46, 0.24, 0.68), smoothstep(0.11, 0.24, upDist) * 0.42);
-            aurAcc += aurCol * curtainEnv * (0.28 + 0.95 * striations) * (0.68 + 0.55 * brightKnot) * arcMask * (0.64 - fk * 0.14);
-        }
-        sky += aurAcc * aBoost * 0.95;
-    }
-
-    if (!includePeaks) { return sky; }
-
-    // Distant sharp serrated sub-arctic peaks framing the broad U-shaped glacial valley notch
-    float valleyNotch = 1.0 - 0.80 * exp(-sq((az + 0.14) * 3.0));
-    float leftMtn = 0.13 * exp(-abs(az + 0.62) * 3.6) + 0.10 * exp(-abs(az + 0.38) * 5.2);
-    float rightHero = 0.185 * exp(-abs(az - 0.24) * 4.4) + 0.16 * exp(-abs(az - 0.62) * 3.4);
-    float farPass = 0.072 * exp(-abs(az + 0.06) * 6.5);
-    float crag = 0.032 * abs(fbm4(vec2(az * 10.5 + 1.2, 3.4)) - 0.48) + 0.014 * abs(fbm4(vec2(az * 26.0 - 0.7, 7.1)) - 0.50);
-    float mtnH = max(farPass, (0.018 + leftMtn + rightHero + crag) * (0.26 + 0.74 * valleyNotch));
-
-    // Gentle glacial valley flank aprons descending cleanly into the wide tundra plain
-    float flankH = max(0.0, (abs(az + 0.10) - 0.52)) * 0.12 + 0.008 * sin(az * 9.0);
-    float ridgeTop = max(mtnH, flankH);
-
-    if (rd.y < ridgeTop) {
-        float edgeAA = 1.0 - smoothstep(ridgeTop - 0.0025, ridgeTop, rd.y);
-        float hFrac = sat(rd.y / max(0.05, ridgeTop));
-        // Natural faceted Arctic granite peaks and wind-drifted snow gullies via domain-warped fbm derivatives
-        float warp = fbm4(vec2(az * 12.0, rd.y * 16.0));
-        float hL = fbm4(vec2((az - 0.009) * 24.0 + warp * 1.5, rd.y * 30.0 - warp));
-        float hR = fbm4(vec2((az + 0.009) * 24.0 + warp * 1.5, rd.y * 30.0 - warp));
-        float cragFine = fbm4(vec2(az * 56.0 + warp * 2.1, rd.y * 64.0));
-        float slopeSun = smoothstep(-0.09, 0.11, (hL - hR) + (cragFine - 0.5) * 0.14);
-        float gully = smoothstep(0.56, 0.82, 1.0 - abs(hR - hL) * 4.2) * smoothstep(0.46, 0.78, cragFine);
-        float snowCap = smoothstep(0.42, 0.86, hFrac + (cragFine - 0.5) * 0.25);
-        float snowMask = sat(gully * smoothstep(0.22, 0.72, hFrac) * 0.70 + snowCap * 0.45);
-
-        vec3 basaltDark = vec3(0.022, 0.028, 0.044);
-        vec3 basaltLit = vec3(0.095, 0.092, 0.116);
-        vec3 snowTint = mix(vec3(0.24, 0.31, 0.44), vec3(0.56, 0.42, 0.35), glowAz * 0.55);
-        vec3 mtnCol = mix(basaltDark, basaltLit, sat(slopeSun * 0.78 + cragFine * 0.22));
-        mtnCol = mix(mtnCol, snowTint, snowMask * 0.72);
-
-        float valleyMist = exp(-sq(max(0.0, rd.y) * 24.0)) * (0.50 + 0.50 * notchAz);
-        vec3 mistCol = mix(vec3(0.11, 0.13, 0.19), vec3(0.42, 0.28, 0.22), glowAz * 0.65);
-        mtnCol = mix(mtnCol, mistCol, sat(valleyMist * 0.72));
-        sky = mix(sky, mtnCol, edgeAA);
-    }
-
     return sky;
 }
+vec4 ridgeHeight(int column, int row, float f) {
+    ivec2 lo = ivec2(column,clamp(row,0,191));
+    return mix(texelFetch(rangeTex,lo,0),texelFetch(rangeTex,lo+ivec2(1,0),0),f);
+}
 
-// Trace tundra hummock heightfield out to the valley horizon
-float traceTundra(vec3 eye, vec3 ray, float maxDist, float zScroll) {
-    if (ray.y > 0.12) { return maxDist; }
-    float tm = 0.25;
-    float lastT = tm;
-    for (int i = 0; i < 56; i++) {
-        if (tm > maxDist) { break; }
-        vec3 p = eye + ray * tm;
-        float h = tundraHeight(p.xz, zScroll);
-        if (p.y <= h) {
-            float lo = lastT;
-            float hi = tm;
-            for (int b = 0; b < 4; b++) {
-                float mid = 0.5 * (lo + hi);
-                vec3 pm = eye + ray * mid;
-                if (pm.y <= tundraHeight(pm.xz, zScroll)) { hi = mid; } else { lo = mid; }
+vec3 ridgeLight(int ix, int iz, float u, vec4 field, vec3 rd) {
+    float r = 22.0+(float(iz)+0.5)*0.57;
+    float across = ridgeHeight(ix+1,iz,u).y-ridgeHeight(ix-1,iz,u).y;
+    float along = ridgeHeight(ix,iz+1,u).y-ridgeHeight(ix,iz-1,u).y;
+    vec3 n = normalize(vec3(-across/(0.003166*r),1.0,-along/1.14));
+    float x = (float(ix)+0.5+u)/1536.0;
+    float strata = 0.073*sin(21.1*x+1.7)+0.039*sin(47.19*x);
+    vec2 face = vec2(x,rd.y)*vec2(31.7,21.0);
+    vec4 fold = clouds(face*0.41);
+    vec4 ice = clouds(vec2(face.x*0.937+face.y*0.27+0.086*fold.y,face.y*0.44));
+    float fiss = (face.x+0.211*face.y+0.371*fold.z)*2.71;
+    vec4 wind = clouds(vec2(fiss,rd.y+1.17*strata));
+    float gully = 1.0-abs(wind.y*2.0-1.0);
+    float high = smoothstep(0.019,0.119,field.x);
+    float deposits = (0.19*n.y+0.091*n.x+0.14*field.w+0.217*fold.z+0.227*gully+0.171*ice.w+0.173*wind.w);
+    float snow = smoothstep(0.639,0.853,deposits)*field.z*high*(0.271+0.837*smoothstep(0.371,0.693,fold.x+0.33*ice.z));
+    float rib = 0.44*face.x+face.y+0.216*fold.z+0.211*wind.z;
+    float snowbank = smoothstep(0.717,0.937,0.871*clouds(vec2(rib*0.493,0.09*face.x)).w+0.31*gully);
+    snow = sat(snow+snowbank*field.z*high*smoothstep(0.337,0.651,x));
+    float sun = sat(0.31+0.617*n.y-0.476*n.x);
+    float fissure = sat(0.31*fold.y+0.33*ice.w+0.29*ice.z+0.19*gully);
+    vec3 rock = mix(vec3(0.023,0.027,0.041),vec3(0.086,0.071,0.067),fissure);
+    vec3 frost = vec3(0.369,0.393,0.464)*(0.37+0.613*ice.z);
+    vec3 color = mix(rock,frost,snow)*(0.511+0.823*sun);
+    color += vec3(0.097,0.053,0.037)*sun*high*pow(sat(n.x*-1.0),3.0);
+    // Exposed schist, moraine and outwash fans at the foot of the pass.
+    float glow = bell((x-0.361)*6.11);
+    float mistY = rd.y+0.017;
+    vec2 atlas = vec2(x+0.000331*r,rd.y);
+    vec4 fan = clouds(atlas*vec2(1.917,6.31)+0.017*fold.xy);
+    vec4 heath = clouds(atlas*vec2(7.11,31.17)+0.073*fan.xy);
+    float wash = sat(0.291*fan.z+0.393*heath.y+0.319*wind.w+0.327*ice.z);
+    float edge = 0.013+0.171*abs(x-0.411)+0.071*(fan.z-0.5);
+    float base = smoothstep(-0.011,0.036,edge-rd.y);
+    float warm = smoothstep(0.317,0.673,fan.x+0.171*(heath.z-0.53));
+    vec3 scree = mix(vec3(0.034,0.029,0.037),vec3(0.171,0.091,0.053),warm*wash);
+    scree *= (0.517+0.721*heath.w)*(0.419+0.867*sun);
+    color = mix(color+vec3(0.007,0.017,0.037)*high,scree,base*0.731);
+    float valleyFloor = 0.006+0.043*(fan.z-0.51)+0.031*(heath.x-0.5);
+    float plain = 1.0-smoothstep(valleyFloor-0.033,valleyFloor+0.007,rd.y);
+    vec3 flats = mix(vec3(0.021,0.019,0.017),vec3(0.197,0.111,0.049),sq(wash));
+    color = mix(color,flats*(0.37+0.817*heath.w),plain);
+    float vapour = bell((mistY-0.023*fan.z-0.057*abs(x-0.419))*73.1);
+    float fog = sat((r-36.0)*0.00173)+vapour*(0.157+0.597*heath.y)*(0.29+0.619*glow);
+    vec3 air = mix(vec3(0.197,0.163,0.237),vec3(0.27,0.237,0.251),glow);
+    return mix(color,air,sat(fog));
+}
+
+vec3 valley(vec3 dir) {
+    float h = dir.y/max(0.31,length(dir.xz));
+    float az = atan(dir.x,max(0.0001,dir.z));
+    if (h>0.369) { return polarSky(dir); }
+    float px = clamp((az/2.431+0.5)*1536.0-0.5,1.0,1533.99);
+    int ix = int(px);
+    float f = fract(px);
+    for (int j = 0; j<12; j++) {
+        vec4 high = max(texelFetch(snowTex,ivec2(ix,j),0),texelFetch(snowTex,ivec2(ix+1,j),0));
+        if (h>high.w) { continue; }
+        for (int i = 0; i<16; i++) {
+            if (h>high[i/4]) { continue; }
+            int z = j*16+i;
+            vec4 p = ridgeHeight(ix,z,f);
+            if (h>p.x) { continue; }
+            return ridgeLight(ix,z,f,p,dir);
+        }
+    }
+    return polarSky(dir);
+}
+vec3 tundra(vec3 p, vec3 ray, float d) {
+    vec2 q = p.xz;
+    vec4 field = fieldAt(q);
+    float dx = fieldAt(q-vec2(0.029,0.0)).x-fieldAt(q+vec2(0.029,0.0)).x;
+    float dz = fieldAt(q-vec2(0.0,0.029)).x-fieldAt(q+vec2(0.0,0.029)).x;
+    vec3 n = normalize(vec3(dx,0.058,dz));
+    float fine = tile(q*vec2(39.711,39.0),vec2(4096.0,936.0));
+    float grain = tile(q*vec2(89.173,87.0),vec2(4096.0,2088.0));
+    float mat = tile(q*vec2(6.781,7.0),vec2(512.0,168.0));
+    float dry = smoothstep(0.021,0.143,p.y);
+    float lobe = smoothstep(0.216,0.813,0.479*fine+0.621*grain);
+    float clump = sat(0.229+0.53*fine+0.471*mat);
+    vec3 peat = mix(vec3(0.013,0.009,0.009),vec3(0.084,0.057,0.027),clump);
+    vec3 heather = mix(vec3(0.113,0.071,0.026),vec3(0.381,0.123,0.025),lobe);
+    vec3 leaf = mix(vec3(0.113,0.013,0.009),vec3(0.631,0.039,0.013),lobe);
+    vec3 moss = mix(vec3(0.131,0.141,0.09),vec3(0.621,0.657,0.518),lobe);
+    vec3 gravel = mix(vec3(0.019,0.019,0.027),vec3(0.199,0.201,0.217),lobe);
+    vec3 color = mix(peat,heather,foliage*mat);
+    color = mix(color,leaf,field.z*foliage*clump);
+    color = mix(color,moss,sat(field.y*lichen*clump*1.297));
+    float seed = tile(q*vec2(21.017,23.0),vec2(1024.0,552.0));
+    float shale = 1.0-smoothstep(0.091,0.153,abs((fine-grain)*0.231+seed-0.517));
+    gravel *= 0.57+0.553*shale;
+    gravel += vec3(0.141,0.117,0.113)*pow(sat(fine*grain),3.0);
+    color = mix(color,gravel,field.w);
+    color = mix(peat*0.39+gravel*0.31,color,dry);
+    float direct = sat(dot(n,normalize(vec3(-0.47,0.411,0.831))));
+    float grazing = pow(1.0-sat(-dot(n,ray)),3.0);
+    vec3 light = vec3(0.279,0.329,0.329)*(0.33+0.667*n.y)+vec3(0.633,0.417,0.219)*direct;
+    color *= light*(0.673+0.791*grain+0.23*fine);
+    color += vec3(0.117,0.079,0.049)*grazing*direct;
+    color += vec3(0.083,0.053,0.017)*smoothstep(3.0,9.31,d)*field.z*direct*grain;
+    float rocky = smoothstep(0.197,0.741,field.w);
+    color += vec3(0.146,0.107,0.093)*rocky*grazing*grain;
+    return color;
+}
+// Traverse the near canopy in world space. Each stand carries
+// forked reindeer lichen, paired bearberry leaves or a bent sedge.
+vec3 tundraPlants(vec3 eye, vec3 ray, vec3 backdrop, float limit) {
+    if (ray.z<0.037 || limit>8.331) { return backdrop; }
+    float inv = 1.0/ray.z;
+    float start = max(0.173,limit*ray.z-0.853);
+    float base = anchor();
+    float first = ceil((start+eye.z)*32.0-0.5)-base;
+    vec3 color = vec3(0.0);
+    float trans = 1.0;
+    float size = 0.711/min(resolution.y,resolution.x*1.211);
+    for (int j = 0; j<29; j++) {
+        float z = first+float(j);
+        float rz = (z+base+0.5)/32.0-eye.z;
+        float t = rz*inv;
+        if (trans<0.037 || t>limit+0.011) { break; }
+        vec2 p = eye.xy+t*ray.xy;
+        int center = int(floor(p.x*32.0))+256;
+        float blur = max(0.0011,t*size);
+        if (z<0.0 || z>=288.0) { continue; }
+        vec2 coverY = texelFetch(canopyTex,ivec2(clamp(center,0,511),int(z)),0).xy;
+        float pad = abs(ray.y*inv)*0.01451+0.00731+blur;
+        if (p.y>coverY.y+pad || p.y<coverY.x-pad) { continue; }
+        for (int k = -3; k<=3; k++) {
+            int i = center+k;
+            if (i<0 || i>=512) { continue; }
+            vec4 plant = texelFetch(stemsTex,ivec2(i,int(z)),0);
+            float y = p.y-plant.x;
+            if (y< -0.034 || y>0.157) { continue; }
+            float seed = plant.z;
+            float jitter = fract(seed*7.73)-0.5;
+            float dz = (fract(seed*193.31)-0.5)*0.029;
+            vec2 reach = ray.xy*(dz*inv);
+            float x = p.x-(float(i)-255.5)/32.0+0.0253*jitter+reach.x;
+            y += (fract(seed*33.93)-0.5)*0.0131+reach.y;
+            float twist = fract(seed*41.71);
+            float lean = 0.711*plant.y;
+            float a = fract(seed*19.71);
+            float h = 0.013+0.023*seed;
+            if (plant.w>2.5) { h = 0.019+0.073*seed*seed; }
+            float u = y/h;
+            if (u>1.0+blur/h || u< -0.37) { continue; }
+            float offset = x-y*lean+(twist-0.5)*0.197*y;
+            float radiusX = 0.027+2.17*blur;
+            if (plant.w<0.5 || plant.w>2.5) { radiusX = 0.004+1.07*blur+max(0.0,y)*0.527; }
+            if (abs(offset)>radiusX) { continue; }
+            float litSide = 0.49+0.51*fract(seed*47.1);
+            float grain = 0.51+0.49*hashCell(vec2(floor(x*337.0+seed*93.71),floor(y*313.0)));
+            float mixLight = sat(0.11+0.71*grain+0.341*a+0.27*litSide);
+            float gap = 1.0;
+            float lit = 0.3;
+            vec3 paint = vec3(0.0);
+            if (plant.w<0.5 || plant.w>2.5) {
+                float spread = (0.29+0.213*a)*y*(1.0-0.41*u);
+                float across = abs(offset-0.313*y*u*(twist-0.51));
+                float blade = min(across,abs(across-spread));
+                float thin = 0.00231-0.00181*sat(u);
+                gap = blade-thin;
+                lit = 0.253+0.691*a+0.31*sat(u);
+                paint = mix(vec3(0.027,0.027,0.011),vec3(0.341,0.173,0.041),seed);
+                if (plant.w<0.5) { paint = vec3(0.077,0.093,0.041); }
+                if (a>0.861 && u>0.79) {
+                    gap = min(gap,across-0.0039);
+                    paint += vec3(0.229,0.167,0.071);
+                }
+            } else if (plant.w<1.5) {
+                float branch = abs(offset)-max(0.0,y-0.231*h)*(0.379+0.263*twist);
+                float twine = abs(branch)-max(0.0,y-0.591*h)*0.511;
+                gap = abs(twine)-0.0013;
+                float relief = 0.0;
+                for (int k2 = 0; k2<4; k2++) {
+                    float l = float(k2);
+                    float skew = fract(seed*931.157+l*0.619);
+                    float tipX = (l-1.5)*(0.00339+0.00331*twist);
+                    float tipY = h*(0.637+0.273*skew)-0.093*abs(tipX);
+                    vec2 local = vec2(offset-tipX,y-tipY);
+                    float radius = 0.00371+0.00273*fract(twist*3.71+l*0.381);
+                    vec2 q = local/radius;
+                    float cap = (length(q)-1.0)*radius;
+                    if (cap<gap) {
+                        gap = cap;
+                        relief = sat(0.361+0.471*q.y-0.373*q.x+0.381*skew);
+                        relief *= 0.49+0.701*grain;
+                    }
+                }
+                lit = (0.26+0.67*sat(u)+0.391*relief)*(0.619+0.433*a);
+                paint = mix(vec3(0.077,0.071,0.049),vec3(0.389,0.449,0.357),sat(0.713*relief+0.529*a));
+            } else {
+                float phase = step(0.0,offset);
+                float tier = u*(1.73+0.57*a)+0.711*a+0.493*phase;
+                float side = abs(offset);
+                float q = fract(tier)-0.5;
+                float width = 0.0051+0.00313*seed;
+                vec2 local = vec2(side-0.00671,q*h*0.427);
+                local = turn(local,-0.073-0.493*twist-0.281*phase);
+                vec2 point = local/vec2(width,0.0033+0.00137*twist);
+                float leaf = length(point);
+                gap = min(side-0.00107,(leaf-1.0)*0.0051);
+                lit = sat(0.63+0.437*u+0.237*point.y-0.379*leaf);
+                paint = mix(vec3(0.083,0.008,0.013),vec3(0.491,0.022,0.024),seed);
+                paint += vec3(0.117,0.059,0.046)*bell(point.y*5.37)*a;
+                paint += vec3(0.349,0.183,0.123)*bell((point.y+0.39)*5.33)*bell((point.x+0.31)*2.67);
             }
-            return hi;
+            gap = max(gap,max(-y,y-h));
+            if (gap>=blur) { continue; }
+            float cover = (1.0-smoothstep(-blur,blur,gap))*smoothstep(0.0,0.159,rz-start);
+            float rim = sat(-lean+0.33)*pow(sat(u),4.0);
+            paint *= (0.31+0.641*lit)*(0.261+0.83*sat(u));
+            paint += vec3(0.127,0.093,0.081)*rim;
+            paint *= 0.193+0.671*twist+0.291*a;
+            color += trans*cover*paint*mixLight;
+            trans *= 1.0-cover;
         }
-        lastT = tm;
-        tm += max(0.045, (p.y - h) * 0.62 + 0.042 * tm);
     }
-    return maxDist;
+    return mix(color+trans*backdrop,backdrop,smoothstep(3.671,8.291,limit));
+}
+vec3 distant(vec3 rd) {
+    return valley(rd);
 }
 
-// Shade crimson bearberry, burnt-copper heather, olive moss, and pale coral reindeer-lichen hummocks
-vec3 shadeTundraGround(vec3 p, vec3 eye, vec3 ray, float zScroll, float t) {
-    float pzLin = p.z + zScroll;
-    float lAmt = sat(lichen);
-    float fAmt = sat(foliage);
-    float aBoost = sat(aurora);
-    float dist = length(p - eye);
-    float distAtten = exp(-dist * 0.045);
-
-    float e = 0.055;
-    float hL = tundraHeight(p.xz - vec2(e, 0.0), zScroll);
-    float hR = tundraHeight(p.xz + vec2(e, 0.0), zScroll);
-    float hD = tundraHeight(p.xz - vec2(0.0, e), zScroll);
-    float hU = tundraHeight(p.xz + vec2(0.0, e), zScroll);
-    vec3 nBase = normalize(vec3(hL - hR, 2.0 * e, hD - hU));
-
-    // Tactile multi-scale botanical cushions, branching coral lichen rosettes, and crisp bearberry foliage tips
-    float zoneA = fbm3Z(vec2(p.x * 0.95, pzLin * 0.75), 18.0);
-    float zoneB = fbm3Z(vec2(p.x * 2.15 + 3.4, pzLin * 2.0), 48.0);
-    float tuftA = noise2Z(vec2(p.x * 9.5, pzLin * 9.0), 216.0);
-    float tuftB = noise2Z(vec2(p.x * 24.0 + tuftA * 1.6, pzLin * 24.0), 576.0);
-    float tuftC = noise2Z(vec2(p.x * 52.0 - tuftB * 1.8, pzLin * 52.0), 1248.0);
-    float micro = mix(0.5, tuftA * 0.45 + tuftB * 0.35 + tuftC * 0.20, distAtten);
-
-    // Identifiable pale silver-mint reindeer lichen rosettes & bright crimson-scarlet bearberry leaf tips on 3D mounds
-    float dryHummock = smoothstep(0.05, 0.26, p.y);
-    float rosetteShape = smoothstep(0.42, 0.78, tuftB * 0.62 + tuftC * 0.38);
-    float lichenPatch = smoothstep(0.42 - 0.16 * lAmt, 0.68 - 0.12 * lAmt, zoneB * 0.62 + tuftA * 0.38) * dryHummock * lAmt;
-    float crimsonPatch = smoothstep(0.40 - 0.14 * fAmt, 0.66 - 0.10 * fAmt, (1.0 - zoneA) * 0.58 + zoneB * 0.42) * dryHummock * fAmt;
-    float heatherPatch = smoothstep(0.30, 0.64, zoneA * 0.55 + tuftA * 0.45) * fAmt;
-    float gravelShore = (1.0 - smoothstep(0.0, 0.08, p.y)) * smoothstep(-0.02, 0.02, p.y);
-    float wetBank = 1.0 - smoothstep(0.0, 0.14, p.y);
-
-    vec3 darkPeat = vec3(0.018, 0.015, 0.013);
-    vec3 oliveMoss = vec3(0.048, 0.078, 0.024);
-    vec3 rustHeather = vec3(0.32, 0.095, 0.024);
-    vec3 crimsonBerry = mix(vec3(0.38, 0.028, 0.028), vec3(0.68, 0.085, 0.055), smoothstep(0.45, 0.85, tuftC));
-    vec3 paleLichen = mix(vec3(0.38, 0.45, 0.36), vec3(0.76, 0.82, 0.68), rosetteShape);
-    vec3 wetGravel = mix(vec3(0.075, 0.082, 0.088), vec3(0.18, 0.175, 0.165), tuftC);
-
-    vec3 albedo = mix(darkPeat, oliveMoss, sat(micro * 0.78 + 0.22));
-    albedo = mix(albedo, rustHeather, heatherPatch * (0.45 + 0.55 * micro) * 0.88);
-    albedo = mix(albedo, crimsonBerry, crimsonPatch * (0.42 + 0.58 * rosetteShape) * 0.95);
-    albedo = mix(albedo, paleLichen, lichenPatch * (0.35 + 0.65 * rosetteShape) * 0.94);
-    albedo = mix(albedo, wetGravel, gravelShore * 0.72);
-    albedo *= mix(1.0, 0.52, wetBank * (1.0 - gravelShore * 0.65));
-
-    // Crisp multi-scale botanical micro-normal relief catching grazing sunset & aurora dew glints
-    vec3 n = normalize(nBase + vec3((tuftB - 0.5) * 0.58 + (tuftC - 0.5) * 0.32, 0.0, (tuftA - 0.5) * 0.54 + (tuftC - 0.5) * 0.30) * distAtten);
-    vec3 warmSkyDir = normalize(vec3(-0.36, 0.24, 0.90));
-    vec3 aurDir = normalize(vec3(0.22, 0.68, 0.70));
-
-    float warmNdl = sat(dot(n, warmSkyDir));
-    float aurNdl = sat(dot(n, aurDir));
-    vec3 hVec = normalize(warmSkyDir - ray);
-    float dewCatch = pow(max(1e-4, sat(dot(n, hVec))), 36.0) * (0.35 + 0.65 * tuftC) * distAtten;
-    float rim = pow(max(1e-4, 1.0 - sat(dot(n, -ray))), 2.8) * dryHummock;
-
-    vec3 skyAmb = mix(vec3(0.08, 0.11, 0.18), vec3(0.22, 0.24, 0.32), sat(n.y * 0.5 + 0.5));
-    vec3 warmFill = vec3(0.92, 0.54, 0.34) * warmNdl * 0.84;
-    vec3 aurFill = vec3(0.14, 0.56, 0.36) * aurNdl * aBoost * 0.48;
-    vec3 col = albedo * (skyAmb + warmFill + aurFill) + vec3(0.86, 0.62, 0.44) * (rim * 0.18 + dewCatch * 0.38);
-    return col;
-}
-
-// Glassy Arctic meltwater stream mirroring warm twilight sky, jagged peaks, and emerald aurora
-vec3 shadeMeltwater(vec3 p, vec3 ray, float zScroll, float t) {
-    float pzLin = p.z + zScroll;
-    float ripAmp = 0.008 + 0.036 * sat(ripples);
-
-    float w1 = sin(pzLin * (TAU / 4.0) - t * 2.0 + p.x * 2.2) * 0.5;
-    float w2 = noise2Z(vec2(p.x * 3.5 + 0.18 * sin(t), pzLin * 5.0), 120.0) - 0.5;
-    float w3 = noise2Z(vec2(p.x * 9.0 - 0.22 * cos(t), pzLin * 11.0), 264.0) - 0.5;
-    vec3 wn = normalize(vec3((w2 * 0.55 + w3 * 0.45) * ripAmp * 0.8, 1.0, (w1 * 0.45 + w2 * 0.55 + w3 * 0.45) * ripAmp * 1.4));
-
-    vec3 reflRay = reflect(ray, wn);
-    reflRay.y = max(0.005, reflRay.y);
-    reflRay = normalize(reflRay);
-
-    vec3 skyRefl = evalTundraSky(reflRay, t, true);
-
-    // Subtle dark shoreline bank reflection near stream margins
-    float bankDist = min(abs(p.x - streamCenterA(pzLin)), abs(p.x - streamCenterB(pzLin)));
-    float bankShade = smoothstep(0.18, 0.72, bankDist);
-    vec3 reflCol = mix(vec3(0.025, 0.022, 0.020), skyRefl, 0.42 + 0.58 * bankShade);
-
-    vec3 waterDeep = vec3(0.012, 0.018, 0.024);
-    float fres = mix(0.24, 0.92, pow(max(1e-4, 1.0 - sat(dot(wn, -ray))), 2.8));
-    return mix(waterDeep, reflCol, fres);
-}
-
-void main() {
-    vec2 res = max(resolution, vec2(1.0));
-    vec2 uv = (v_texCoord - vec2(0.5)) * res / min(res.y, res.x * 1.24);
-    float t = time * TAU;
-    float zScroll = fract(travel) * PERIOD_Z;
-
-    float swayX = (sat(drift) - 0.5) * 1.65 + 0.14 * sin(t);
-    float baseH = max(0.15, tundraHeight(vec2(0.35 + swayX, 0.0), zScroll));
-    vec3 eye = vec3(0.35 + swayX, baseH + 0.95 + (sat(altitude) - 0.5) * 0.75 + 0.025 * cos(2.0 * t), 0.0);
-    vec3 lookAt = vec3(0.15 + swayX * 0.28, baseH + 1.05 + (sat(altitude) - 0.5) * 0.25, 14.0);
-    vec3 fwd = normalize(lookAt - eye);
-    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
-    vec3 up = cross(fwd, right);
-    vec3 ray = normalize(fwd * 0.82 + right * uv.x + up * uv.y);
-
-    float maxDist = 155.0;
-    vec3 col = vec3(0.0);
-    float bestT = maxDist;
-
-    float gT = traceTundra(eye, ray, maxDist, zScroll);
-    float waterT = maxDist;
-    if (ray.y < -0.001 && eye.y > 0.0) {
-        waterT = -eye.y / ray.y;
-    }
-
-    if (waterT < gT && waterT < maxDist) {
-        bestT = waterT;
-        col = shadeMeltwater(eye + ray * waterT, ray, zScroll, t);
-    } else if (gT < maxDist) {
-        bestT = gT;
-        col = shadeTundraGround(eye + ray * gT, eye, ray, zScroll, t);
+vec3 stream(vec3 point, vec3 ray, float d, float bank) {
+    vec3 n = waterNormal(point.xz);
+    vec3 bounce = reflect(ray,n);
+    vec3 color = vec3(0.0);
+    if (bank<99.0) {
+        color = tundra(point+bank*bounce,bounce,d+bank);
+        if (d+bank<8.331) {
+            vec3 mirror = point-d*bounce;
+            color = tundraPlants(mirror,bounce,color,d+bank);
+        }
+        color *= vec3(0.691,0.763,0.864);
+        float fade = smoothstep(0.71,1.0,bank/max(0.001,min(14.0,(23.749-point.z+camera().z)/max(0.017,bounce.z))));
+        if (fade>0.0) { color = mix(color,distant(bounce),fade); }
     } else {
-        col = evalTundraSky(ray, t, true);
+        color = distant(bounce);
     }
-
-    // Crisp cold valley mist smoothly dissolving distant tundra into exact horizon twilight sky
-    if (bestT < maxDist - 0.5) {
-        float az = atan(ray.x, max(ray.z, 0.001));
-        float glowAz = exp(-sq((az + 0.32) * 1.8));
-        float fog = 1.0 - exp(-max(0.0, bestT - 10.0) * 0.018);
-        float farDissolve = smoothstep(68.0, 148.0, bestT);
-        vec3 mistCol = mix(vec3(0.10, 0.13, 0.19), vec3(0.42, 0.30, 0.24), glowAz * 0.58);
-        vec3 targetCol = mistCol;
-        if (farDissolve > 0.005) {
-            vec3 skyCol = evalTundraSky(ray, t, true);
-            targetCol = mix(mistCol, skyCol, sat(0.28 + 0.72 * farDissolve));
-        }
-        col = mix(col, targetCol, sat(max(fog * 0.65, farDissolve)));
-    }
-
-    fragColor = vec4(max(col, vec3(0.0)), 1.0);
+    float depth = max(0.0,-fieldAt(point.xz).x);
+    float wavelet = tile(point.xz*vec2(41.17,45.0),vec2(2048.0,1080.0));
+    float fresnel = 0.187+0.799*pow(1.0-sat(-dot(n,ray)),3.831);
+    vec3 silt = mix(vec3(0.083,0.063,0.059)*(0.41+wavelet),vec3(0.011,0.021,0.027),smoothstep(0.0,0.153,depth));
+    return mix(silt,color,sat(fresnel*1.131+0.109));
 }
+vec4 draw(vec2 uv) {
+    vec3 eye = camera();
+    vec3 ray = viewRay(uv);
+    vec4 hit = texelFetch(depthTex,ivec2(uv*vec2(textureSize(depthTex,0))),0);
+    float d = hit.x;
+    vec3 col = vec3(0.0);
+    if (d<95.0) {
+        vec3 p = eye+ray*d;
+        if (hit.z>0.5) { col = stream(p,ray,d,hit.y); }
+        else { col = tundra(p,ray,d); }
+        float mist = sat((d-6.0)*0.0071);
+        col = mix(col,vec3(0.211,0.149,0.141),mist);
+    }
+    if (d*ray.z>13.71) {
+        col = mix(col,distant(ray),smoothstep(13.71,23.27,d*ray.z));
+    }
+    col = tundraPlants(eye,ray,col,d);
+    return vec4(col,d);
+}
+
+void main() { fragColor = draw(v_texCoord); }

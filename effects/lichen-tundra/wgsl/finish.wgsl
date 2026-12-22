@@ -12,33 +12,105 @@ struct Uniforms {
     foliage: f32,
     ripples: f32,
     stars: f32,
-    _pad0: f32,
-};
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var worldTex: texture_2d<f32>;
+@group(0) @binding(2) var glowTex: texture_2d<f32>;
 
-@group(0) @binding(0) var<uniform> uniforms : Uniforms;
-@group(0) @binding(1) var worldSampler : sampler;
-@group(0) @binding(2) var worldTex : texture_2d<f32>;
-@group(0) @binding(3) var glowSampler : sampler;
-@group(0) @binding(4) var glowTex : texture_2d<f32>;
+fn hashCell(p: vec2f) -> f32 {
+    var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
+}
 
-fn acesTone(x : vec3f) -> vec3f {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+fn noise2(p: vec2f) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f = f*f*(vec2f(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+}
+
+fn fbm(q: vec2f) -> f32 {
+    var p: vec2f = q;
+    var a: f32 = 0.51;
+    var v: f32 = 0.0;
+    for (var i: i32 = 0; i < 6; i++) {
+        v += a*noise2(p);
+        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
+        a *= 0.5;
+    }
+    return v;
+}
+
+fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
+fn sq(a: f32) -> f32 { return a*a; }
+fn turn(p: vec2f, a: f32) -> vec2f {
+    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+}
+
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn cp(q: f32) -> f32 { return 6.28318530718*fract(q/24.0); }
+fn tile(p: vec2f, count: vec2f) -> f32 {
+    var l: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f *= f*(vec2f(3.0)-2.0*f);
+    var a: vec2f = l-count*floor(l/count);
+    var b: vec2f = a+vec2f(1.0);
+    b -= count*floor(b/count);
+    return mix(mix(hashCell(a),hashCell(vec2f(b.x,a.y)),f.x),
+               mix(hashCell(vec2f(a.x,b.y)),hashCell(b),f.x),f.y);
+}
+
+fn expose(c: vec3f) -> vec3f {
+    var light: vec3f = max(c,vec3f(0.0));
+    var peak: f32 = max(light.r,max(light.g,light.b));
+    var y: f32 = dot(light,vec3f(0.24,0.68,0.08));
+    var hot: f32 = smoothstep(1.2,6.0,y);
+    var x: vec3f = mix(light,vec3f(y),0.26*hot);
+    var film: vec3f = x*(x+vec3f(0.046))/(x*(x+vec3f(0.25))+vec3f(0.32));
+    var colorGain: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
+    return sqrt(mix(film,colorGain,0.22-0.17*hot));
+}
+
+fn kernel(f: f32) -> vec4f {
+    var g: f32 = 1.0-f;
+    return vec4f(-0.5*f*g*g, g*(1.0+f*(1.0-1.5*f)), f*(1.0+g*(1.0-1.5*g)), -0.5*g*f*f);
+}
+fn reconstruct(uv: vec2f) -> vec4f {
+    var size: vec2i = vec2i(textureDimensions(worldTex,0));
+    var p: vec2f = uv*vec2f(size)-vec2f(0.5);
+    var base: vec2i = vec2i(floor(p));
+    var wx: vec4f = kernel(fract(p.x));
+    var wy: vec4f = kernel(fract(p.y));
+    var v: vec3f = vec3f(0.0);
+    var hi: vec3f = vec3f(0.0);
+    var lo: vec3f = vec3f(100.0);
+    for (var j: i32 = 0; j < 4; j++) {
+        for (var i: i32 = 0; i < 4; i++) {
+            var pos: vec2i = clamp(base+vec2i(i-1,j-1),vec2i(0),size-vec2i(1));
+            var c: vec3f = textureLoad(worldTex,pos,0).rgb;
+            if (i > 0 && i < 3 && j > 0 && j < 3) {
+                lo = min(lo,c);
+                hi = max(hi,c);
+            }
+            v += c*wx[i]*wy[j];
+        }
+    }
+    var z: f32 = textureLoad(worldTex,clamp(vec2i(p+vec2f(0.5)),vec2i(0),size-vec2i(1)),0).a;
+    return vec4f(clamp(v,lo,hi),z);
+}
+
+fn draw(uv: vec2f) -> vec4f {
+    var scene: vec4f = reconstruct(uv);
+    var glow: vec3f = textureLoad(glowTex,vec2i(uv*vec2f(textureDimensions(glowTex,0))),0).rgb;
+    var light: vec3f = (scene.rgb+0.139*glow)*vec3f(1.017,1.0,1.039);
+    var grit: f32 = hashCell(floor(uv*uniforms.resolution))-0.5;
+    return vec4f(clamp(expose(light*0.994)+vec3f(0.011*grit),vec3f(0.0),vec3f(1.0)),1.0);
 }
 
 @fragment
-fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
-    let uv = vec2f(uvIn.x, 1.0 - uvIn.y);
-    let px = vec2f(1.0) / max(uniforms.resolution, vec2f(1.0));
-    var col = textureSample(worldTex, worldSampler, uv).rgb;
-    let g0 = textureSample(glowTex, glowSampler, uv).rgb;
-    let g1 = textureSample(glowTex, glowSampler, clamp(uv + vec2f(px.x * 6.0, px.y * 4.0), vec2f(0.001), vec2f(0.999))).rgb;
-    let g2 = textureSample(glowTex, glowSampler, clamp(uv - vec2f(px.x * 6.0, px.y * 4.0), vec2f(0.001), vec2f(0.999))).rgb;
-    let g3 = textureSample(glowTex, glowSampler, clamp(uv + vec2f(-px.x * 6.0, px.y * 4.0), vec2f(0.001), vec2f(0.999))).rgb;
-    let g4 = textureSample(glowTex, glowSampler, clamp(uv + vec2f(px.x * 6.0, -px.y * 4.0), vec2f(0.001), vec2f(0.999))).rgb;
-    let glow = (g0 * 0.40 + (g1 + g2 + g3 + g4) * 0.15);
-
-    col += glow * 0.24;
-    col = acesTone(col * 1.06);
-    col = pow(max(col, vec3f(0.0)), vec3f(1.0 / 2.2));
-    return vec4f(col, 1.0);
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }
