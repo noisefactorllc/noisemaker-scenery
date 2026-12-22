@@ -77,47 +77,328 @@
   },
   "defaultProgram": "search user, filter, render\n\nlet fieldGlide = osc(type: oscKind.saw, min: 0.0, max: 1.0, speed: 1, offset: 0.0)\nlet ridgeSway = osc(type: oscKind.sine, min: 0.36, max: 0.64, speed: 1, offset: 0.16)\nlet summerBreeze = osc(type: oscKind.sine, min: 0.42, max: 0.68, speed: 2, offset: 0.31)\nlet sunsetGold = osc(type: oscKind.sine, min: 0.58, max: 0.78, speed: 1, offset: 0.54)\n\nlavenderHills(\n  travel: fieldGlide,\n  drift: ridgeSway,\n  altitude: 0.48,\n  lavender: 0.72,\n  sunlight: sunsetGold,\n  breeze: summerBreeze,\n  haze: 0.52,\n  warmth: 0.60\n)\n  .subchain(name: \"optics\", id: \"lvhl\") {\n    .fxaa(strength: 0.52, sharpness: 1.04)\n    .bloom(threshold: 0.78, softKnee: 0.16, radius: 16, intensity: 0.11, taps: 13)\n    .grade(vibrance: 0.09, vignetteAmount: 0.16, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
-    "resolution": { "slot": 0, "components": "xy" },
-    "time": { "slot": 0, "components": "z" },
-    "travel": { "slot": 0, "components": "w" },
-    "drift": { "slot": 1, "components": "x" },
-    "altitude": { "slot": 1, "components": "y" },
-    "lavender": { "slot": 1, "components": "z" },
-    "sunlight": { "slot": 1, "components": "w" },
-    "breeze": { "slot": 2, "components": "x" },
-    "haze": { "slot": 2, "components": "y" },
-    "warmth": { "slot": 2, "components": "z" }
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "travel": {
+      "slot": 0,
+      "components": "w"
+    },
+    "drift": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "lavender": {
+      "slot": 1,
+      "components": "z"
+    },
+    "sunlight": {
+      "slot": 1,
+      "components": "w"
+    },
+    "breeze": {
+      "slot": 2,
+      "components": "x"
+    },
+    "haze": {
+      "slot": 2,
+      "components": "y"
+    },
+    "warmth": {
+      "slot": 2,
+      "components": "z"
+    }
   },
   "textures": {
     "_world": {
-      "width": { "scale": 0.85 },
-      "height": { "scale": 0.85 },
+      "width": {
+        "scale": 0.919
+      },
+      "height": {
+        "scale": 0.919
+      },
       "format": "rgba16f"
     },
     "_glow": {
-      "width": { "scale": 0.375 },
-      "height": { "scale": 0.375 },
+      "width": {
+        "scale": 0.375
+      },
+      "height": {
+        "scale": 0.375
+      },
+      "format": "rgba16f"
+    },
+    "_mist": {
+      "width": 512,
+      "height": 512,
+      "format": "rgba16f"
+    },
+    "_curls": {
+      "width": 512,
+      "height": 512,
+      "format": "rgba16f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_air": {
+      "width": {
+        "scale": 0.483
+      },
+      "height": {
+        "scale": 0.483
+      },
+      "format": "rgba16f"
+    },
+    "_frustum": {
+      "width": 1,
+      "height": 1,
+      "format": "rgba32f"
+    },
+    "_land": {
+      "width": 1152,
+      "height": 768,
+      "format": "rgba16f"
+    },
+    "_stems": {
+      "width": 768,
+      "height": 192,
+      "format": "rgba16f"
+    },
+    "_window": {
+      "width": 768,
+      "height": 192,
+      "format": "rgba16f"
+    },
+    "_bounds": {
+      "width": 192,
+      "height": 128,
+      "format": "rgba16f"
+    },
+    "_surround": {
+      "width": 192,
+      "height": 128,
+      "format": "rgba16f"
+    },
+    "_crest": {
+      "width": 192,
+      "height": 128,
+      "format": "rgba16f"
+    },
+    "_patch": {
+      "width": 1152,
+      "height": 768,
+      "format": "rgba16f"
+    },
+    "_depth": {
+      "width": {
+        "scale": 0.919
+      },
+      "height": {
+        "scale": 0.919
+      },
+      "format": "rgba32f"
+    },
+    "_bushes": {
+      "width": {
+        "scale": 0.919
+      },
+      "height": {
+        "scale": 0.381
+      },
       "format": "rgba16f"
     }
   },
   "passes": [
     {
+      "name": "mist",
+      "program": "mist",
+      "inputs": {},
+      "outputs": {
+        "color": "_mist"
+      }
+    },
+    {
+      "name": "curls",
+      "program": "curls",
+      "inputs": {},
+      "outputs": {
+        "color": "_curls"
+      }
+    },
+    {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {
+        "curlsTex": "_curls"
+      },
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "air",
+      "program": "air",
+      "inputs": {
+        "vaporTex": "_vapor",
+        "mistTex": "_mist"
+      },
+      "outputs": {
+        "color": "_air"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "frustum",
+      "program": "frustum",
+      "inputs": {},
+      "outputs": {
+        "color": "_frustum"
+      }
+    },
+    {
+      "name": "land",
+      "program": "land",
+      "inputs": {
+        "frustumTex": "_frustum"
+      },
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
+      "name": "stems",
+      "program": "stems",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_stems"
+      }
+    },
+    {
+      "name": "window",
+      "program": "window",
+      "inputs": {
+        "stemsTex": "_stems"
+      },
+      "outputs": {
+        "color": "_window"
+      }
+    },
+    {
+      "name": "bounds",
+      "program": "bounds",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_bounds"
+      }
+    },
+    {
+      "name": "surround",
+      "program": "surround",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_surround"
+      }
+    },
+    {
+      "name": "crest",
+      "program": "crest",
+      "inputs": {
+        "surroundTex": "_surround"
+      },
+      "outputs": {
+        "color": "_crest"
+      }
+    },
+    {
+      "name": "patch",
+      "program": "patch",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_patch"
+      }
+    },
+    {
+      "name": "depth",
+      "program": "depth",
+      "inputs": {
+        "crestTex": "_crest",
+        "patchTex": "_patch"
+      },
+      "outputs": {
+        "color": "_depth"
+      }
+    },
+    {
+      "name": "bushes",
+      "program": "bushes",
+      "inputs": {
+        "windowTex": "_window",
+        "stemsTex": "_stems",
+        "depthTex": "_depth"
+      },
+      "outputs": {
+        "color": "_bushes"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
-      "outputs": { "color": "_world" }
+      "inputs": {
+        "bushesTex": "_bushes",
+        "depthTex": "_depth",
+        "landTex": "_land",
+        "airTex": "_air",
+        "mistTex": "_mist"
+      },
+      "outputs": {
+        "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
     },
     {
       "name": "glow",
       "program": "glow",
-      "inputs": { "worldTex": "_world" },
-      "outputs": { "color": "_glow" }
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
     },
     {
       "name": "finish",
       "program": "finish",
-      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
-      "outputs": { "color": "outputTex" }
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
     }
   ]
 }

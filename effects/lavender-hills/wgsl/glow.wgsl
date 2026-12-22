@@ -2,41 +2,37 @@
 // SPDX-License-Identifier: MIT
 
 struct Uniforms {
-    resolution : vec2f,
-    time : f32,
-    travel : f32,
-    drift : f32,
-    altitude : f32,
-    lavender : f32,
-    sunlight : f32,
-    breeze : f32,
-    haze : f32,
-    warmth : f32,
-    _pad : f32,
-};
+    resolution: vec2f,
+    time: f32,
+    travel: f32,
+    drift: f32,
+    altitude: f32,
+    lavender: f32,
+    sunlight: f32,
+    breeze: f32,
+    haze: f32,
+    warmth: f32,
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var worldTex: texture_2d<f32>;
 
-@group(0) @binding(0) var<uniform> uniforms : Uniforms;
-@group(0) @binding(1) var worldSampler : sampler;
-@group(0) @binding(2) var worldTex : texture_2d<f32>;
-
-fn softKey(c : vec3f, th : f32) -> vec3f {
-    let l = max(c.r, max(c.g, c.b));
+fn softKey(c: vec3f, th: f32) -> vec3f {
+    var l: f32 = max(c.r, max(c.g, c.b));
     return max(c - vec3f(th * 0.78), vec3f(0.0)) * smoothstep(th, th + 0.55, l);
+}
+fn draw(uv: vec2f) -> vec4f {
+    var size: vec2i = vec2i(textureDimensions(worldTex,0));
+    var pos: vec2i = vec2i(uv*vec2f(size));
+    var threshold: f32 = 0.913-0.171*uniforms.sunlight;
+    var light: vec3f = vec3f(0.0);
+    for (var i: i32 = 0; i<9; i++) {
+        var p: vec2i = pos+vec2i(i%3-1,i/3-1)*3;
+        light += softKey(textureLoad(worldTex,clamp(p,vec2i(0),size-vec2i(1)),0).rgb,threshold);
+    }
+    return vec4f(light/9.0,1.0);
 }
 
 @fragment
-fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
-    let uv = vec2f(uvIn.x, 1.0 - uvIn.y);
-    let px = 1.0 / max(uniforms.resolution, vec2f(1.0));
-    let th = mix(0.95, 0.78, clamp(uniforms.sunlight, 0.0, 1.0));
-    var acc = softKey(textureSample(worldTex, worldSampler, uv).rgb, th) * 0.28;
-    acc += softKey(textureSample(worldTex, worldSampler, clamp(uv + vec2f(px.x * 2.5, 0.0), vec2f(0.001), vec2f(0.999))).rgb, th) * 0.13;
-    acc += softKey(textureSample(worldTex, worldSampler, clamp(uv - vec2f(px.x * 2.5, 0.0), vec2f(0.001), vec2f(0.999))).rgb, th) * 0.13;
-    acc += softKey(textureSample(worldTex, worldSampler, clamp(uv + vec2f(0.0, px.y * 2.5), vec2f(0.001), vec2f(0.999))).rgb, th) * 0.13;
-    acc += softKey(textureSample(worldTex, worldSampler, clamp(uv - vec2f(0.0, px.y * 2.5), vec2f(0.001), vec2f(0.999))).rgb, th) * 0.13;
-    acc += softKey(textureSample(worldTex, worldSampler, clamp(uv + vec2f(px.x * 4.5, px.y * 4.5), vec2f(0.001), vec2f(0.999))).rgb, th) * 0.05;
-    acc += softKey(textureSample(worldTex, worldSampler, clamp(uv + vec2f(-px.x * 4.5, px.y * 4.5), vec2f(0.001), vec2f(0.999))).rgb, th) * 0.05;
-    acc += softKey(textureSample(worldTex, worldSampler, clamp(uv + vec2f(px.x * 4.5, -px.y * 4.5), vec2f(0.001), vec2f(0.999))).rgb, th) * 0.05;
-    acc += softKey(textureSample(worldTex, worldSampler, clamp(uv + vec2f(-px.x * 4.5, -px.y * 4.5), vec2f(0.001), vec2f(0.999))).rgb, th) * 0.05;
-    return vec4f(acc, 1.0);
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }
