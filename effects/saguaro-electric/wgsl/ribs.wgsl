@@ -26,34 +26,8 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
 fn silt(p: vec2f) -> vec4f {
-    var g: vec2f = vec2f(319.5+p.x/(0.01572+0.0042*p.y),log(0.5*(p.y+3.5))/0.005936-0.5);
+    var g: vec2f = vec2f(319.5+p.x/(0.01572+0.0042*p.y),log2(max(0.001,0.5*(p.y+3.5)))*(0.69314718056/0.005936)-0.5);
     g = clamp(g,vec2f(0.0),vec2f(638.99,638.99));
     var a: vec2i = vec2i(floor(g));
     var f: vec2f = fract(g);

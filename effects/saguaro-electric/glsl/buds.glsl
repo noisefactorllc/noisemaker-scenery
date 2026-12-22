@@ -27,61 +27,12 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
 float tau() { return 6.28318530718*fract(time); }
-float bell(float x) { return exp(-x*x); }
-float flash() {
-    float t = tau();
-    float a = pow(sat(0.5+0.5*cos(t)),41.0);
-    float b = pow(sat(0.5+0.5*cos(t-2.74)),74.0);
-    float c = pow(sat(0.5+0.5*cos(t-4.22)),35.0);
-    return (a+0.83*b+0.51*c)*lightning;
-}
-vec3 camera() {
-    float t = tau();
-    float x = 1.61*(travel-0.5)+0.067*sin(2.0*t);
-    float z = 1.88*(approach-0.5)+0.118*cos(3.0*t);
-    return vec3(x,0.653+1.52*altitude+0.027*sin(3.0*t),z);
-}
-vec3 viewRay(vec2 uv) {
-    float t = tau();
-    float up = 1.0-smoothstep(0.56,1.43,resolution.x/resolution.y);
-    vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.23);
-    p = turn(p,0.019*sin(2.0*t)-0.016*sin(t));
-    vec2 yz = turn(vec2(p.y,0.971-0.289*up),0.032+0.088*altitude-0.014*cos(3.0*t));
-    vec2 xz = turn(vec2(p.x,yz.y),0.19*(travel-0.5)-0.026*sin(t)-0.102*up);
-    return normalize(vec3(xz.x,yz.x,xz.y));
-}
-vec3 sun() { return normalize(vec3(-0.263,0.052+0.061*sunset,1.0)); }
-float forkX() { return 0.335+0.077*sin(tau())+0.116*(cos(tau())-1.0); }
 
 vec4 silt(vec2 p) {
-    vec2 g = vec2(319.5+p.x/(0.01572+0.0042*p.y),log(0.5*(p.y+3.5))/0.005936-0.5);
+    vec2 g = vec2(319.5+p.x/(0.01572+0.0042*p.y),log2(max(0.001,0.5*(p.y+3.5)))*(0.69314718056/0.005936)-0.5);
     g = clamp(g,vec2(0.0),vec2(638.99,638.99));
     ivec2 a = ivec2(floor(g));
     vec2 f = fract(g);
@@ -99,7 +50,8 @@ vec4 draw(vec2 pixel) {
     float s = 1.0-4.0*fract(0.5*i);
     float z = 1.483+5.73*sq(a);
     float x = s*(0.497+0.635*z*b);
-    float r = 0.03+0.107*sq(c);
+    float r = 0.037+0.101*sq(c);
+    if (s > 0.0 && i < 108.0) { r *= 0.68; }
     float h = 0.27+0.258*b;
     if (i >= 138.0) {
         float j = i-138.0;
@@ -125,11 +77,16 @@ vec4 draw(vec2 pixel) {
     }
     bool purple = i >= 108.0;
     if (purple) { r *= 0.513; h += 0.217; }
-    if (i == 0.0) { x = -0.486; z = 1.013; r = 0.237; h = 0.319; }
-    if (i == 1.0) { x = -0.929; z = 1.442; r = 0.19; h = 0.441; }
-    if (i == 2.0) { x = 1.315; z = 2.33; r = 0.091; h = 0.349; }
+    if (i == 0.0) { x = -0.581; z = 1.091; r = 0.196; h = 0.381; }
+    if (i == 1.0) { x = -1.071; z = 1.394; r = 0.184; h = 0.48; }
+    if (i == 2.0) { x = -1.47; z = 3.211; r = 0.204; h = 0.711; }
     if (i == 108.0) { x = -0.859; z = 1.812; r = 0.101; h = 0.927; }
     if (i == 109.0) { x = -0.141; z = 2.321; r = 0.11; h = 0.617; }
+    if (i>2.5 && i<107.5 && s>0.0 && x < 1.09+0.239*z) { x = -x; }
+    if (i == 110.0) { x = -0.581; z = 3.43; r = 0.119; h = 0.993; }
+    if (i == 111.0) { x = -1.57; z = 4.611; r = 0.147; h = 1.114; }
+    if (i == 3.0) { x = -1.131; z = 3.715; r = 0.151; h = 0.671; }
+    if (i == 4.0) { x = -1.827; z = 4.106; r = 0.171; h = 0.694; }
     vec3 root = vec3(x,silt(vec2(x,z)).x-0.034,z);
     float gust = wind*(0.143*sin(t*2.0+0.78*x+1.65*z)+0.048*cos(t*3.0+5.49*c));
     vec3 axis = normalize(vec3(0.31*(b-0.45)+gust,0.811,-0.383+0.304*a));

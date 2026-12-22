@@ -17,11 +17,11 @@ uniform float wind;
 uniform float blossoms;
 uniform float petals;
 uniform float focus;
-uniform highp sampler2D forksTex;
+uniform highp sampler2D basinTex;
 uniform highp sampler2D bedTex;
-uniform highp sampler2D ribsTex;
 uniform highp sampler2D tilesTex;
 uniform highp sampler2D budsTex;
+uniform highp sampler2D ribsTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -83,82 +83,9 @@ vec3 viewRay(vec2 uv) {
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 vec3 sun() { return normalize(vec3(-0.263,0.052+0.061*sunset,1.0)); }
-float forkX() { return 0.335+0.077*sin(tau())+0.116*(cos(tau())-1.0); }
-
-vec3 discharge(vec2 p) {
-    if (p.y < 0.0 || p.y > 0.606 || abs(p.x-forkX()) > 0.56) { return vec3(0.0); }
-    float flashA = flash();
-    if (flashA < 0.0001) { return vec3(0.0); }
-    float v = p.y*1248.0;
-    int row = int(floor(v));
-    float px = 0.41/min(resolution.y,resolution.x*1.23);
-    float bolt = 0.0;
-    for (int i = 0; i < 18; i++) {
-        vec4 a = texelFetch(forksTex,ivec2(i,row),0);
-        vec4 b = texelFetch(forksTex,ivec2(i,row+1),0);
-        vec4 k = mix(a,b,fract(v));
-        float gap = abs(p.x-k.x);
-        float w = sqrt(1.0+sq((a.x-b.x)*1248.0));
-        float d = gap/max(1.0,min(2.32,w));
-        if (i == 0) {
-            bolt += 4.01*bell(d/(0.000684+0.701*px))+0.778*bell(gap/0.0057)+0.226*bell(gap/0.026);
-        } else {
-            bolt += k.y*(0.513*bell(d/(0.00019+px*1.32))+0.067*bell(gap/0.0022));
-            bolt += k.w*0.77*bell((p.x-k.z)/(0.00041+px*1.191));
-        }
-    }
-    float fade = smoothstep(0.003,0.068,p.y)*(1.0-smoothstep(0.344,0.523,p.y));
-    return vec3(2.511,1.296,2.18)*flashA*fade*bolt;
-}
-
-vec3 thunder(vec3 ray, vec2 p, float t) {
-    vec2 shift = vec2(cos(t),sin(t));
-    vec2 v = p*vec2(2.57,4.09)+vec2(0.126,-0.54);
-    vec2 w = vec2(fbm(v+0.41*shift),fbm(v+vec2(43.26,2.63)+0.24*shift));
-    vec2 flow = v+0.66*w+0.092*shift;
-    float billow = fbm(flow*2.18);
-    float fold = fbm(flow*2.18+vec2(0.059,-0.097));
-    float filaments = fbm(flow*7.46+vec2(1.2*billow));
-    float edge = sat(0.36+3.84*(billow-fold)+0.424*(filaments-0.5));
-    float h = p.y-0.153-0.081*sq(p.x+0.12)-0.154*(w.x-0.5)-0.177*(billow-0.51);
-    float shelf = smoothstep(-0.034,0.062,h+0.057*(filaments-0.414));
-    vec2 sol = p-sun().xy/sun().z;
-    float ember = bell(3.11*sol.x)*bell(15.7*sol.y);
-    float glow = bell(5.61*sol.x)*bell(72.39*sol.y);
-    vec3 sunsetCol = vec3(0.841,0.153,0.061)*(0.13+2.83*ember);
-    sunsetCol += vec3(4.33,1.29,0.074)*glow;
-    sunsetCol += vec3(6.017,4.318,1.056)*bell(length(sol)*94.2);
-    float bright = 1.0-abs(fbm(v*7.12+vec2(1.431*w.x)+0.378*shift)*2.0-1.0);
-    vec2 farClouds = vec2(17.13*p.x,98.62*p.y)+0.86*w+0.39*shift;
-    float bar = fbm(farClouds);
-    float slot = smoothstep(0.299,0.546,bar+0.03*filaments);
-    sunsetCol *= vec3(0.311,0.093,0.072)+vec3(0.71,0.77,0.84)*slot;
-    sunsetCol += vec3(1.16,0.211,0.063)*ember*bell(21.0*(bar-0.50));
-    float stormEdge = sat(0.21+edge*0.51+0.53*filaments-0.58*billow);
-    vec3 cover = mix(vec3(0.012,0.005,0.019),vec3(0.194,0.052,0.134),stormEdge);
-    cover *= 0.56+0.641*bright;
-    cover += vec3(0.539,0.044,0.006)*edge*ember;
-    vec2 leader = p-vec2(forkX(),0.391);
-    float bolts = flash();
-    float stormlight = bell(2.516*leader.x)*bell(4.15*leader.y);
-    float halo = exp(-9.72*length(leader));
-    float tear = bell((billow-0.589)*9.8)*sq(edge);
-    cover += vec3(1.533,0.364,0.882)*bolts*(halo*(0.319+2.26*stormEdge)+0.328*stormlight*tear);
-    cover += vec3(0.115,0.061,0.214)*sq(edge)*bell(0.84+p.x);
-    vec3 col = mix(sunsetCol,cover,shelf);
-    float slip = p.x-0.193*p.y+0.023*billow;
-    float veil = fbm(vec2(38.6*slip+0.62*shift.x,3.74*p.y+0.214*shift.y));
-    float line = noise2(vec2(267.5*slip+1.24*shift.x,10.21*p.y+shift.y));
-    float curtains = (1.0-smoothstep(0.159,0.351,p.y-0.066*w.y))*smoothstep(-0.041,0.193,p.x+0.117*veil);
-    vec3 spray = vec3(0.218,0.081,0.186)*(0.39+0.953*veil+0.17*line);
-    spray += vec3(0.832,0.292,0.596)*bolts*bell(4.54*leader.x)*(0.123+sq(veil));
-    col = mix(col,spray,sat(curtains*(0.36+0.836*rain)));
-    col += vec3(1.694,0.459,0.976)*bolts*bell(9.31*(p.x-forkX()-0.086*p.y))*(0.122+0.38*veil);
-    return col+discharge(p);
-}
 
 vec4 silt(vec2 p) {
-    vec2 g = vec2(319.5+p.x/(0.01572+0.0042*p.y),log(0.5*(p.y+3.5))/0.005936-0.5);
+    vec2 g = vec2(319.5+p.x/(0.01572+0.0042*p.y),log2(max(0.001,0.5*(p.y+3.5)))*(0.69314718056/0.005936)-0.5);
     g = clamp(g,vec2(0.0),vec2(638.99,638.99));
     ivec2 a = ivec2(floor(g));
     vec2 f = fract(g);
@@ -172,93 +99,14 @@ vec3 desertHaze(vec3 color, float d) {
     return mix(color,vec3(0.167,0.064,0.133)*(0.84+0.33*flash()),air);
 }
 
-vec3 horizon(vec3 eye, vec3 ray, float t) {
-    vec2 p = ray.xy/ray.z;
-    vec3 result = vec3(0.0);
-    float trans = 1.0;
-    for (int i = 0; i < 7; i++) {
-        float j = float(i);
-        float f = j/6.0;
-        if (p.y > 0.142) { break; }
-        float z = 91.0+24.0*j+8.4*j*j;
-        vec2 q = p+(eye.xy-p*eye.z)/z;
-        float x = q.x+9.59*j;
-        float line = -0.079+0.116*f+0.033*sq(sin(3.131*q.x+2.191*j));
-        line -= 0.039*bell(3.4*(q.x+0.53-0.123*f));
-        if (q.y > line+0.076) { continue; }
-        float high = fbm(vec2(x*13.77,j*9.711));
-        line += 0.055*(high-0.537)+0.009*(noise2(vec2(x*61.7,j))-0.587)+0.0041*(noise2(vec2(x*203.4,j))-0.51);
-        float dh = line-q.y;
-        if (dh < -0.003) { continue; }
-        float mist = fbm(vec2(3.771*x+0.16*sin(t),57.1*q.y+0.186*cos(t)));
-        float bend = fbm(vec2(x+dh*1.526,q.y)*76.45);
-        float veil = smoothstep(0.0,0.081,dh+0.056*(mist-0.54));
-        float detail = smoothstep(0.53,0.931,bend-0.834*dh);
-        vec3 ridge = mix(vec3(0.018,0.009,0.024),vec3(0.106,0.046,0.107),f);
-        ridge += vec3(0.382,0.084,0.023)*detail*bell(q.x*2.13)*high;
-        ridge += veil*vec3(0.547,0.277,0.328)*sq(mist);
-        ridge += vec3(0.761,0.182,0.059)*f*f*bell((q.x+0.23)*4.791);
-        ridge += vec3(0.689,0.196,0.405)*flash()*bell((q.x-forkX())*4.2)*(f*f+0.3*veil)*mist;
-        float cover = smoothstep(-0.0013,0.0013,dh);
-        result += trans*cover*ridge;
-        trans *= 1.0-cover;
-        if (trans == 0.0) { return result; }
-    }
-    return result+trans*thunder(ray,p,t);
-}
+// Inside a grid cell the ray cuts each bilinear patch in a quadratic.
+// Use the nearer positive root, including a tangent within the interval.
 
-float basinHit(vec3 eye, vec3 ray) {
-    if (ray.y > 0.201) { return 161.0; }
-    float d = 0.139;
-    float last = d;
-    for (int i = 0; i < 94; i++) {
-        vec3 p = eye+ray*d;
-        if (p.z >= 72.0) { break; }
-        float h = silt(p.xz).x;
-        if (p.y < h) {
-            for (int j = 0; j < 6; j++) {
-                float k = 0.5*(last+d);
-                vec3 q = eye+ray*k;
-                if (q.y > silt(q.xz).x) { last = k; } else { d = k; }
-            }
-            return 0.5*(last+d);
-        }
-        last = d;
-        d += max(0.016+0.027*d,0.494*(p.y-h));
-    }
-    return 161.0;
-}
-vec3 boulders(vec3 p, vec3 rd, float d, float t) {
-    vec4 g = silt(p.xz);
-    vec2 coord = p.xz+vec2(p.y*0.61);
-    float rough = fbm(coord*8.57);
-    float grain = noise2(coord*87.32);
-    float nick = noise2(coord*249.6);
-    float distanceFade = smoothstep(0.002,0.019,d/resolution.y);
-    nick = mix(nick,rough,distanceFade*0.87);
-    grain = mix(grain,g.w,distanceFade*0.674);
-    vec2 e = vec2(0.013+d*0.002,0.0);
-    float dx = silt(p.xz-e).x-silt(p.xz+e).x;
-    float dz = silt(p.xz-e.yx).x-silt(p.xz+e.yx).x;
-    vec3 n = normalize(vec3(dx,e.x*2.0,dz)+e.x*vec3(grain-0.48,0.0,nick-0.488));
-    vec3 ray = reflect(rd,n);
-    float key = sat(dot(n,sun())+0.039);
-    float grainLight = sq(0.001+rough+0.023*g.w)*(0.38+0.92*grain+0.491*nick);
-    vec3 stone = mix(vec3(0.041,0.008,0.009),vec3(0.257,0.091,0.058),rough);
-    stone *= (0.44+0.61*key+0.673*g.z)*grainLight;
-    stone += vec3(0.179,0.036,0.009)*key*key*grainLight;
-    float glint = pow(sat(dot(ray,sun())),19.0);
-    float wet = pow(sat(dot(ray,normalize(vec3(forkX(),0.31,1.0)))),22.0);
-    stone += vec3(0.271,0.101,0.204)*flash()*grainLight*(0.31+sq(n.y)*0.691);
-    stone += vec3(0.413,0.31,0.321)*(glint+wet*flash())*rain*(0.086+sq(nick));
-    float wild = smoothstep(0.321,0.693,noise2(p.xz*0.63))*smoothstep(2.19,6.07,p.z);
-    float flowers = smoothstep(0.578,0.89,grain*0.59+nick*0.54);
-    flowers = mix(flowers,smoothstep(0.42,0.76,g.z)*0.38,distanceFade*0.913);
-    stone += vec3(1.83,0.422,0.009)*flowers*wild*blossoms;
-    float ripple = noise2(p.xz*vec2(3.71,42.961)+vec2(0.37*sin(t),0.77*cos(t)));
-    vec3 pool = vec3(0.304,0.089,0.189)*(0.184+sq(ripple));
-    pool += vec3(0.918,0.414,0.667)*flash()*sq(ripple)+vec3(0.231,0.058,0.007)*glint;
-    return desertHaze(mix(stone,pool,g.y*rain),d);
+// Perspective-spaced columns and exponential rows are monotone along
+// the view ray. Use their actual boundary times for empty-space skips.
+
+float wash(float z) {
+    return 0.73+0.159*z+(0.21+0.043*z)*sin(1.23*z-0.11)+0.291*sin(0.614*z+0.71)+0.084*sin(3.23*z+0.27);
 }
 
 vec4 giants(vec3 eye, vec3 ray, vec4 bg) {
@@ -331,7 +179,8 @@ vec4 giants(vec3 eye, vec3 ray, vec4 bg) {
     vec3 n = normalize(local);
     vec3 basis = normalize(cross(vegeAxis,vec3(-0.227,0.38,1.0)));
     vec3 side = cross(basis,vegeAxis);
-    float a = atan(dot(n,side),dot(n,basis)+0.00001);
+    float a = 1.570796327*(2.0*step(0.0,dot(n,side))-1.0);
+    if (abs(dot(n,basis)) > 0.0000001) { a = atan(dot(n,side),dot(n,basis)); }
     float flute = 17.0*a+0.291*sin(coord*7.383);
     float rib = 0.5+0.5*cos(flute);
     vec3 tangent = cross(n,vegeAxis);
@@ -341,12 +190,12 @@ vec4 giants(vec3 eye, vec3 ray, vec4 bg) {
     float bud = pow(rib,11.0)*sq(sq(dotline));
     float warm = sat(dot(normal,sun())+0.41);
     float edge = pow(1.0-sat(-dot(ray,n)),2.07);
-    vec3 jade = vec3(0.042,0.021,0.009)*(0.18+0.71*pleat+0.716*warm);
+    vec3 jade = vec3(0.057,0.047,0.027)*(0.18+0.71*pleat+0.716*warm);
     jade += vec3(0.056,0.131,0.023)*sq(rib)*warm;
     jade *= 0.115+0.867*sq(rib);
-    jade += vec3(0.264,0.103,0.027)*bud*spines*(0.227+0.835*warm);
-    jade += vec3(2.534,0.948,0.138)*(edge+0.613*fuzz)*sq(warm)*(0.441+1.36*pleat);
-    jade += vec3(0.413,0.137,0.293)*flash()*edge*(0.061+0.17*pleat);
+    jade += vec3(0.461,0.237,0.051)*bud*spines*(0.227+0.835*warm);
+    jade += vec3(1.713,0.848,0.211)*(edge+0.491*fuzz)*sq(warm)*(0.441+1.36*pleat);
+    jade += vec3(0.417,0.163,0.366)*flash()*(0.019+edge)*(0.101+0.23*pleat);
     return vec4(desertHaze(jade,depth),depth);
 }
 // Solve the ray against a cupped corolla in its own moving frame.
@@ -390,22 +239,31 @@ vec4 poppy(vec3 eye, vec3 ray, vec4 tip, vec4 pose, vec4 back, float t) {
             if (r > lip) { continue; }
             float crease = fbm(p.xy*5.9+radial*4.2);
             vec2 silkUV = radial+vec2(0.064*crease,0.036*flute);
-            float tissue = fbm(silkUV*29.0+p.xy*2.71);
-            float wrinkle = noise2(silkUV*84.1+vec2(4.21*crease));
-            float strand = noise2(silkUV*131.1+vec2(3.81*tissue+r*7.0));
+            vec2 petal = 0.76*p.xy+0.24*silkUV;
+            float tissue = fbm(petal*6.31+p.xy*2.71);
+            float wrinkle = noise2(petal*61.3+vec2(2.73*crease));
+            float strand = noise2(petal*82.1+vec2(2.81*tissue+r*2.0));
             float groove = 1.0-smoothstep(0.003,0.036,lobe);
             vec3 tangent = right*radial.y-up*radial.x;
-            vec3 normal = normalize(axis-2.0*cup*(right*p.x+up*p.y)+tangent*(0.91*(flute-0.5)+1.87*(crease-0.5)+0.61*(tissue-0.5)));
+            vec3 normal = normalize(axis-2.0*cup*(right*p.x+up*p.y)+tangent*(0.51*(flute-0.5)+1.71*(crease-0.5)+0.417*(tissue-0.5)));
             float trans = sat(-dot(normal,sun()));
             float fold = (0.14+0.91*sq(trans)+0.43*sat(normal.y))*(0.41+1.27*crease);
             fold *= 0.54+0.64*lobe;
             float speck = sq(sat(1.0-abs(dot(ray,normal))));
             float edge = exp(-61.0*(lip-r));
             vec3 silk = mix(vec3(0.331,0.019,0.001),vec3(4.23,0.427,0.008),sq(r)*0.83+0.28*tissue);
-            silk *= (0.06+1.69*sq(tissue)+0.81*sq(strand)+0.34*wrinkle)*fold*(1.0-0.63*groove);
+            silk *= (0.502+1.17*sq(tissue)+0.21*sq(strand)+0.161*wrinkle)*fold*(1.0-0.63*groove);
             silk += vec3(1.27,0.13,0.037)*(0.26*speck+edge*0.91+0.13*pow(wrinkle,4.0))*trans;
             silk *= 0.22+0.78*smoothstep(0.11,0.31,r+0.057*flute);
-            float dew = pow(sat(wrinkle+0.071*strand),17.0);
+            vec2 bead = petal*8.19+vec2(3.3*pose.w);
+            vec2 center = fract(bead)-vec2(0.5);
+            float seedD = hashCell(floor(bead));
+            center += 0.41*vec2(seedD-0.5,hashCell(floor(bead)+vec2(71.0))-0.5);
+            float radiusD = 0.041+0.137*seedD;
+            vec2 lens = center/radiusD;
+            float drop = smoothstep(0.71,0.83,seedD)*(1.0-smoothstep(0.73,1.17,dot(lens,lens)));
+            float dew = drop*(0.073+1.17*bell(3.1*length(lens-vec2(-0.41,0.21))));
+            silk *= 1.0+0.51*drop*lens.y;
             silk *= vec3(1.0,0.491+1.137*pose.w,0.81);
             silk += vec3(2.861,1.617,1.092)*dew*rain;
             silk += vec3(0.621,0.118,0.078)*flash()*sat(normal.y)*sq(crease);
@@ -457,9 +315,17 @@ vec4 stalk(vec3 eye, vec3 ray, vec3 a, vec3 b, vec4 behind, float width, float h
     return vec4(mix(behind.rgb,hue,cover),mix(behind.a,dist,step(0.5,cover)));
 }
 
-
 vec4 lupine(vec3 eye, vec3 ray, vec4 tip, vec4 joint, vec4 behind) {
     vec4 result = behind;
+    // Project the whole flowering spike before intersecting individual
+    // florets. Include the lateral offset and the longest petal axis.
+    vec3 top = tip.xyz-eye;
+    vec3 span = joint.xyz-tip.xyz;
+    vec3 lateral = span-ray*dot(span,ray);
+    float u = sat(-dot(lateral,top)/max(0.000000001,dot(lateral,lateral)));
+    vec3 offset = top+span*u;
+    vec3 miss = offset-ray*dot(offset,ray);
+    if (dot(miss,miss)>sq(1.47*tip.w+0.0002)) { return result; }
     vec3 dir = normalize(tip.xyz-joint.xyz);
     vec3 a = normalize(cross(dir,vec3(0.0,0.0,1.0)));
     vec3 b = cross(dir,a);
@@ -498,7 +364,6 @@ vec4 lupine(vec3 eye, vec3 ray, vec4 tip, vec4 joint, vec4 behind) {
     }
     return result;
 }
-
 
 // Side-lit prickly pear pads with a waxy bloom and fruit on new growth.
 vec4 pear(vec3 rel, vec3 ray, vec4 bg, float radius, vec4 pose, float id) {
@@ -628,18 +493,18 @@ vec4 scrub(vec3 eye, vec3 ray, vec4 back, float t) {
         if (p.y > 1.312+0.17*abs(p.x)+0.019*z) { continue; }
         vec4 soil = silt(vec2(p.x,z));
         float h = p.y-soil.x;
-        if (h < -0.06 || h > 0.651 || soil.y > 0.2) { continue; }
+        if (h < -0.06 || h > 0.526 || soil.y > 0.2) { continue; }
         float w = sin(p.x*1.73+z*2.81+2.0*t)*wind;
         float wet = noise2(vec2(1.43*p.x+0.087*z,1.162*z));
         float bush = sat((wet-0.25)*1.94-0.073*p.x);
         float cluster = sin(11.82*p.x+j*3.67);
-        float hedge = 0.083+0.217*bush+0.021*cluster;
-        float path = abs(p.x-0.314+0.47*sin(1.41*z+0.343));
+        float hedge = 0.093+0.219*bush+0.031*cluster;
+        float path = abs(p.x-wash(z));
         if (path < 0.118 && j < 12.0) { continue; }
         float y = h/max(0.035,hedge);
         if (y > 1.53) { continue; }
         float x = p.x+h*(h*(0.55*w+0.23*cluster)+0.137*sin(j*3.57));
-        float u = x*55.0+2.23*j;
+        float u = x*47.0+2.23*j;
         vec2 cell = vec2(floor(u),j);
         float a = hashCell(cell);
         float b = hashCell(cell+vec2(12.0,41.0));
@@ -651,15 +516,17 @@ vec4 scrub(vec3 eye, vec3 ray, vec4 back, float t) {
         dx += 0.112*(1.0-v)*leaflet;
         float width = (0.087+0.149*b+0.152*sq(leaflet))*sat(1.18-v)+0.047;
         float stem = (1.0-smoothstep(width-foot,width+foot,abs(dx)))*(1.0-smoothstep(0.89,1.12,v));
-        float daisy = smoothstep(0.384,0.537,bush+0.25*(a-0.5))*step(0.563,b);
+        float clusterLight = noise2(vec2(0.69*p.x,0.28*z)+vec2(0.381,0.71));
+        float daisy = smoothstep(0.291,0.561,bush+0.25*(a-0.5))*step(0.36,b);
+        daisy *= smoothstep(0.32,0.56,clusterLight+0.193*(wet-0.51));
         float disk = length(vec2(dx,(v-1.0)*6.41));
-        float flower = daisy*(1.0-smoothstep(0.236-foot,0.327+foot,disk+0.035*sin(v*136.1)));
+        float flower = daisy*(1.0-smoothstep(0.263-foot,0.423+foot,disk+0.035*sin(v*136.1)));
         float side = sat(0.33+0.47*a+0.33*wet+0.129*w-dx);
         float light = (0.11+sq(side))*(0.16+0.92*sat(v))*(0.44+0.98*soil.w);
-        vec3 leaf = mix(vec3(0.037,0.051,0.008),vec3(0.271,0.219,0.046),sq(b))*light;
-        leaf += vec3(0.339,0.176,0.039)*sq(sq(side))*sq(sat(v));
+        vec3 leaf = mix(vec3(0.037,0.051,0.008),vec3(0.291,0.274,0.067),sq(b))*light;
+        leaf += vec3(0.461,0.237,0.057)*sq(sq(side))*sq(sat(v));
         vec3 gold = mix(vec3(2.031,0.156,0.002),vec3(2.09,0.919,0.006),a);
-        if (wet > 0.773) { gold = vec3(0.35,0.023,0.733); }
+        if (wet > 0.69) { gold = vec3(0.35,0.023,0.733); }
         vec3 color = mix(leaf,gold*(0.216+0.882*light*blossoms),sat(flower*1.89));
         float cover = smoothstep(0.063,0.39,wet)*max(stem,flower)*smoothstep(0.381,1.28,dist)*(1.0-smoothstep(12.33,17.1,z));
         cover *= smoothstep(-0.067,0.048,h)*smoothstep(0.112,0.552,path+0.21*wet+0.13*max(0.0,j-7.0));
@@ -672,15 +539,8 @@ vec4 draw(vec2 uv) {
     float t = tau();
     vec3 eye = camera();
     vec3 ray = viewRay(uv);
-    float d = basinHit(eye,ray);
-    vec3 col = vec3(0.0);
-    if (d < 159.0) {
-        col = boulders(eye+ray*d,ray,d,t);
-        if (d > 34.0) { col = mix(col,horizon(eye,ray,t),smoothstep(34.0,68.0,d)); }
-    } else {
-        col = horizon(eye,ray,t);
-    }
-    vec4 hit = giants(eye,ray,vec4(col,d));
+    ivec2 px = ivec2(uv*vec2(textureSize(basinTex,0)));
+    vec4 hit = giants(eye,ray,texelFetch(basinTex,px,0));
     hit = scrub(eye,ray,hit,t);
     hit = wildflowers(eye,ray,hit,t);
     return hit;

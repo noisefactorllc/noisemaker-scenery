@@ -46,24 +46,20 @@ float fbm(vec2 q) {
     return v;
 }
 
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
 float bell(float x) { return exp(-x*x); }
 float wash(float z) {
-    return 1.514+0.139*z+1.43*sin(0.412*z-1.141)+0.775*sin(0.891*z+0.671);
+    return 0.73+0.159*z+(0.21+0.043*z)*sin(1.23*z-0.11)+0.291*sin(0.614*z+0.71)+0.084*sin(3.23*z+0.27);
 }
 float groundLevel(vec2 p) {
     float bank = 1.0-bell((p.x-wash(p.y))/(0.48+0.039*p.y));
     float ridge = smoothstep(0.2,14.21,p.y);
     float farH = 0.487*fbm(0.142*p)+0.561*noise2(0.223*p+vec2(8.187));
-    float h = -0.175*p.y+0.112*sin(0.772*p.y+2.19*p.x);
+    float h = -0.152*p.y+0.112*sin(0.772*p.y+2.19*p.x);
     h += 0.076*noise2(p*3.53)+0.158*noise2(p*1.41);
-    h += (0.211+0.551*ridge)*bank-0.327;
-    h += 0.119*abs(p.x)*(0.781+farH*0.36);
+    h += (0.191+0.431*ridge)*bank-0.327;
+    h += 0.144*abs(p.x)*(0.781+farH*0.36);
     h += ridge*(0.987+0.069*p.y)*(farH-0.47);
     return h;
 }
@@ -74,10 +70,22 @@ vec4 draw(vec2 pixel) {
     vec2 p = vec2(x,z);
     float h = groundLevel(p);
     float grit = noise2(p*31.6);
-    float wet = abs(x-wash(z))/(0.171+z*0.022+0.148*grit);
-    float seep = smoothstep(2.7,6.81,z)*(1.0-smoothstep(0.86,1.07,wet));
+    float across = abs(x-wash(z));
+    float width = max(0.081,0.053+z*0.011+0.091*grit+0.079*sin(z*3.1)+0.051*noise2(p*2.7));
+    float wet = across/width;
+    float seep = smoothstep(1.49,3.77,z)*(1.0-smoothstep(0.81,1.073,wet));
     float stone = noise2(p*7.589);
-    h += (1.0-seep)*(0.042*grit+0.12*sq(stone));
+    float strata = fbm(vec2(x-0.61*z,z+0.31*x)*3.18);
+    float outcrop = smoothstep(0.46,0.77,strata)*smoothstep(0.61,1.39,wet);
+    h += (1.0-seep)*(0.046*grit+0.079*sq(stone)+0.16*outcrop);
+    float stream = -0.104*z-0.095+0.041*sin(z*1.641);
+    float edge = smoothstep(0.77,1.83,wet);
+    float bank = stream+edge*(0.083*stone+0.037*grit+0.021);
+    float path = 1.0-smoothstep(1.17,3.77,wet);
+    h = mix(h,mix(bank,max(h,bank),edge),path*smoothstep(0.73,2.41,z));
+    float cobble = smoothstep(0.501,0.761,noise2(vec2(4.71*x,4.11*z))+0.111*grit)*path*smoothstep(1.0,2.37,z);
+    h += 0.113*cobble;
+    seep *= 1.0-smoothstep(0.071,0.37,cobble);
     return vec4(h,seep,stone,grit);
 }
 

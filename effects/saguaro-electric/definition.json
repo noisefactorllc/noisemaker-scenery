@@ -186,6 +186,44 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_squall": {
+      "width": {
+        "scale": 0.553
+      },
+      "height": {
+        "scale": 0.553
+      },
+      "format": "rgba16f"
+    },
+    "_ledge": {
+      "width": 160,
+      "height": 160,
+      "format": "rgba32f"
+    },
+    "_peak": {
+      "width": 40,
+      "height": 40,
+      "format": "rgba32f"
+    },
+    "_density": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_basin": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -237,14 +275,79 @@
       }
     },
     {
+      "name": "density",
+      "program": "density",
+      "inputs": {},
+      "outputs": {
+        "color": "_density"
+      }
+    },
+    {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {
+        "densityTex": "_density"
+      },
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "squall",
+      "program": "squall",
+      "inputs": {
+        "vaporTex": "_vapor"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      },
+      "outputs": {
+        "color": "_squall"
+      }
+    },
+    {
+      "name": "ledge",
+      "program": "ledge",
+      "inputs": {
+        "bedTex": "_bed"
+      },
+      "outputs": {
+        "color": "_ledge"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "ledgeTex": "_ledge"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
+      "name": "basin",
+      "program": "basin",
+      "inputs": {
+        "bedTex": "_bed",
+        "peakTex": "_peak",
+        "ledgeTex": "_ledge",
+        "squallTex": "_squall",
+        "forksTex": "_forks"
+      },
+      "outputs": {
+        "color": "_basin"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
-        "forksTex": "_forks",
+        "basinTex": "_basin",
         "bedTex": "_bed",
-        "ribsTex": "_ribs",
         "tilesTex": "_tiles",
-        "budsTex": "_buds"
+        "budsTex": "_buds",
+        "ribsTex": "_ribs"
       },
       "outputs": {
         "color": "_world"
