@@ -345,30 +345,34 @@ float clearance(vec3 p) {
     return min(y-k.z,max(y-k.y,k.x-y));
 }
 
-// A wet sand reflection covers more than one joint. Interpolate a
-// bounded occlusion value on the triangular lattice in the footprint.
-float contactAt(vec2 c, float height, float width) {
+// Foam and wet sand span multiple joints. Blend visibility at the three
+// surrounding column centres so their cell boundaries cannot print on the water.
+float contactAt(vec2 c, float height, vec2 interval) {
     vec4 k = stone(c);
-    return smoothstep(-width,width,min(height-k.z,max(height-k.y,k.x-height)));
+    return smoothstep(interval.x,interval.y,min(height-k.z,max(height-k.y,k.x-height)));
+}
+
+float contactVisibility(vec3 q, vec2 interval) {
+    vec2 xAxis = vec2(0.577350269,0.0);
+    vec2 zAxis = vec2(0.288675135,0.5);
+    vec2 xz = q.xz+tilt()*q.y;
+    vec2 f = fract(vec2(xz.x*1.732050808-xz.y,xz.y*2.0));
+    float side = 1.0;
+    if (f.x+f.y>1.0) { f = vec2(1.0)-f; side = -1.0; }
+    vec2 c = xz-side*(xAxis*f.x+zAxis*f.y);
+    float a = contactAt(c,q.y,interval);
+    float b = contactAt(c+xAxis*side,q.y,interval);
+    float h = contactAt(c+zAxis*side,q.y,interval);
+    return a+(b-a)*f.x+(h-a)*f.y;
 }
 
 float reflectionAperture(vec3 p, vec3 l) {
     float visibility = 1.0;
-    vec2 xAxis = vec2(0.577350269,0.0);
-    vec2 zAxis = vec2(0.288675135,0.5);
     for (int i = 0; i<8; i++) {
         float d = 0.39+float(i)*(0.21+0.161*float(i));
         vec3 q = p+d*l;
-        vec2 xz = q.xz+tilt()*q.y;
-        vec2 f = fract(vec2(xz.x*1.732050808-xz.y,xz.y*2.0));
-        float side = 1.0;
-        if (f.x+f.y>1.0) { f = vec2(1.0)-f; side = -1.0; }
-        vec2 c = xz-side*(xAxis*f.x+zAxis*f.y);
         float w = 0.39+0.19*d;
-        float a = contactAt(c,q.y,w);
-        float b = contactAt(c+xAxis*side,q.y,w);
-        float h = contactAt(c+zAxis*side,q.y,w);
-        float light = a+(b-a)*f.x+(h-a)*f.y;
+        float light = contactVisibility(q,vec2(-w,w));
         visibility = min(visibility,light);
     }
     return 0.053+0.947*smoothstep(0.04,0.97,visibility);
@@ -740,7 +744,7 @@ vec4 shadeSurf(vec3 p, vec3 ray, float zScroll, float t, vec3 breakDir) {
     white *= 1.0-0.18*(1.0-smoothstep(0.012,0.087,wDepth))*(1.0-pores);
     vec3 waterPoint = p+vec3(0.0,0.14,zScroll);
     float vis = opening(waterPoint,normalize(reflDir+vec3(0.0,0.26,0.0)));
-    float wetStone = smoothstep(0.0,0.73,clearance(waterPoint+vec3(0.37,0.0,0.29)));
+    float wetStone = contactVisibility(waterPoint+vec3(0.37,0.0,0.29),vec2(0.0,0.73));
     col *= mix(vec3(0.419,0.52,0.59),vec3(1.0),vis);
     col = mix(col*(0.84+0.297*aerated.y),foamCol*(0.73+0.27*spume.a),white*(0.66+0.49*fAmt));
     col *= 0.49+0.51*wetStone;

@@ -343,30 +343,34 @@ fn clearance(p: vec3f) -> f32 {
     return min(y-k.z,max(y-k.y,k.x-y));
 }
 
-// A wet sand reflection covers more than one joint. Interpolate a
-// bounded occlusion value on the triangular lattice in the footprint.
-fn contactAt(c: vec2f, height: f32, width: f32) -> f32 {
+// Foam and wet sand span multiple joints. Blend visibility at the three
+// surrounding column centres so their cell boundaries cannot print on the water.
+fn contactAt(c: vec2f, height: f32, interval: vec2f) -> f32 {
     var k: vec4f = stone(c);
-    return smoothstep(-width,width,min(height-k.z,max(height-k.y,k.x-height)));
+    return smoothstep(interval.x,interval.y,min(height-k.z,max(height-k.y,k.x-height)));
+}
+
+fn contactVisibility(q: vec3f, interval: vec2f) -> f32 {
+    var xAxis: vec2f = vec2f(0.577350269,0.0);
+    var zAxis: vec2f = vec2f(0.288675135,0.5);
+    var xz: vec2f = q.xz+tilt()*q.y;
+    var f: vec2f = fract(vec2f(xz.x*1.732050808-xz.y,xz.y*2.0));
+    var side: f32 = 1.0;
+    if (f.x+f.y>1.0) { f = vec2f(1.0)-f; side = -1.0; }
+    var c: vec2f = xz-side*(xAxis*f.x+zAxis*f.y);
+    var a: f32 = contactAt(c,q.y,interval);
+    var b: f32 = contactAt(c+xAxis*side,q.y,interval);
+    var h: f32 = contactAt(c+zAxis*side,q.y,interval);
+    return a+(b-a)*f.x+(h-a)*f.y;
 }
 
 fn reflectionAperture(p: vec3f, l: vec3f) -> f32 {
     var visibility: f32 = 1.0;
-    var xAxis: vec2f = vec2f(0.577350269,0.0);
-    var zAxis: vec2f = vec2f(0.288675135,0.5);
     for (var i: i32 = 0; i<8; i++) {
         var d: f32 = 0.39+f32(i)*(0.21+0.161*f32(i));
         var q: vec3f = p+d*l;
-        var xz: vec2f = q.xz+tilt()*q.y;
-        var f: vec2f = fract(vec2f(xz.x*1.732050808-xz.y,xz.y*2.0));
-        var side: f32 = 1.0;
-        if (f.x+f.y>1.0) { f = vec2f(1.0)-f; side = -1.0; }
-        var c: vec2f = xz-side*(xAxis*f.x+zAxis*f.y);
         var w: f32 = 0.39+0.19*d;
-        var a: f32 = contactAt(c,q.y,w);
-        var b: f32 = contactAt(c+xAxis*side,q.y,w);
-        var h: f32 = contactAt(c+zAxis*side,q.y,w);
-        var light: f32 = a+(b-a)*f.x+(h-a)*f.y;
+        var light: f32 = contactVisibility(q,vec2f(-w,w));
         visibility = min(visibility,light);
     }
     return 0.053+0.947*smoothstep(0.04,0.97,visibility);
@@ -738,7 +742,7 @@ fn shadeSurf(p: vec3f, ray: vec3f, zScroll: f32, t: f32, breakDir: vec3f) -> vec
     white *= 1.0-0.18*(1.0-smoothstep(0.012,0.087,wDepth))*(1.0-pores);
     var waterPoint: vec3f = p+vec3f(0.0,0.14,zScroll);
     var vis: f32 = opening(waterPoint,normalize(reflDir+vec3f(0.0,0.26,0.0)));
-    var wetStone: f32 = smoothstep(0.0,0.73,clearance(waterPoint+vec3f(0.37,0.0,0.29)));
+    var wetStone: f32 = contactVisibility(waterPoint+vec3f(0.37,0.0,0.29),vec2f(0.0,0.73));
     col *= mix(vec3f(0.419,0.52,0.59),vec3f(1.0),vis);
     col = mix(col*(0.84+0.297*aerated.y),foamCol*(0.73+0.27*spume.a),white*(0.66+0.49*fAmt));
     col *= 0.49+0.51*wetStone;
