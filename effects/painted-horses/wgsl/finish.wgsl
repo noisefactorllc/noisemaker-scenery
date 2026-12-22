@@ -24,8 +24,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
@@ -33,16 +31,17 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 }
 
 fn cycle() -> f32 { return 6.28318530718*fract(uniforms.time); }
+
 fn camera() -> vec3f {
     var t: f32 = cycle();
-    return vec3f(-0.197+0.891*(uniforms.approach-0.5)+0.181*sin(t*2.0),1.017+0.57*uniforms.altitude+0.031*cos(t*5.0),12.0*fract(uniforms.travel));
+    return vec3f(-0.323+0.619*(uniforms.approach-0.5)+0.181*sin(t*2.0),0.989+0.431*uniforms.altitude+0.031*cos(t*5.0),12.0*fract(uniforms.travel));
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var portrait: f32 = 1.0-smoothstep(0.63,1.317,uniforms.resolution.x/uniforms.resolution.y);
     var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.23);
     p = turn(p,0.019*cos(cycle()));
-    var yz: vec2f = turn(vec2f(p.y,0.967-0.31*portrait),-0.081-0.063*sin(cycle()*2.0));
-    var xz: vec2f = turn(vec2f(p.x,yz.y),-0.683-0.059*cos(cycle())-0.157*portrait);
+    var yz: vec2f = turn(vec2f(p.y,0.953-0.31*portrait),-0.089-0.037*sin(cycle()*2.0));
+    var xz: vec2f = turn(vec2f(p.x,yz.y),-0.637-0.031*cos(cycle())-0.157*portrait);
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
@@ -68,6 +67,7 @@ fn cinders(ray: vec3f, zMax: f32) -> vec3f {
         var d: f32 = (12.0*fract((z-eye.z)/12.0))/ray.z;
         if (d<0.19 || d>min(zMax,9.731)) { continue; }
         var p: vec2f = eye.xy+ray.xy*d;
+        if (p.x<0.217) { continue; }
         var band: f32 = f32(j);
         var m: vec2f = (p-vec2f(0.23*sin(3.0*t+band),0.19*cos(t+band)))/0.391;
         var i: vec2f = floor(m)+vec2f(0.0,band*37.0);
@@ -78,53 +78,17 @@ fn cinders(ray: vec3f, zMax: f32) -> vec3f {
         var r: f32 = dot(q,q)/sq(radius);
         var light: f32 = sq(sq(sat(0.47+0.53*sin(seed*87.0+t*4.0))));
         var fade: f32 = smoothstep(0.19,1.17,d)*(1.0-smoothstep(5.37,9.61,d))*smoothstep(0.0,0.17,zMax-d);
-        var c: vec3f = mix(vec3f(1.37,0.471,0.091),vec3f(0.117,0.33,0.671),smoothstep(2.3,5.37,d));
-        total += c*fade*light*(exp(-r)+0.035*exp(-0.137*r));
+        var c: vec3f = mix(vec3f(1.37,0.471,0.091),vec3f(0.839,0.361,0.131),smoothstep(2.3,5.37,d));
+        total += c*fade*smoothstep(0.217,1.237,p.x)*light*(exp(-r)+0.035*exp(-0.137*r));
     }
     return total*uniforms.embers;
 }
 
-fn kernel(f: f32) -> vec4f {
-    var g: f32 = 1.0-f;
-    return vec4f(-0.5*f*g*g, g*(1.0+f*(1.0-1.5*f)), f*(1.0+g*(1.0-1.5*g)), -0.5*g*f*f);
-}
-fn reconstruct(uv: vec2f) -> vec4f {
-    var size: vec2i = vec2i(textureDimensions(worldTex,0));
-    var p: vec2f = uv*vec2f(size)-vec2f(0.5);
-    var base: vec2i = vec2i(floor(p));
-    var wx: vec4f = kernel(fract(p.x));
-    var wy: vec4f = kernel(fract(p.y));
-    var v: vec3f = vec3f(0.0);
-    var hi: vec3f = vec3f(0.0);
-    var lo: vec3f = vec3f(100.0);
-    var wet: vec4f = vec4f(0.0);
-    for (var j: i32 = 0; j < 4; j++) {
-        for (var i: i32 = 0; i < 4; i++) {
-            var pos: vec2i = clamp(base+vec2i(i-1,j-1),vec2i(0),size-vec2i(1));
-            var tap: vec4f = textureLoad(worldTex,pos,0);
-            var c: vec3f = tap.rgb;
-            if (tap.a<0.0) {
-                var delta: vec2f = vec2f(pos)-p;
-                var w: f32 = 1.0/(1.0+dot(delta,delta)*1.31);
-                wet += vec4f(c,1.0)*w;
-            }
-            if (i > 0 && i < 3 && j > 0 && j < 3) {
-                lo = min(lo,c);
-                hi = max(hi,c);
-            }
-            v += c*wx[i]*wy[j];
-        }
-    }
-    var z: f32 = textureLoad(worldTex,clamp(vec2i(p+vec2f(0.5)),vec2i(0),size-vec2i(1)),0).a;
-    var radiance: vec3f = clamp(v,lo,hi);
-    if (z<0.0) { radiance = mix(radiance,wet.rgb/max(wet.a,0.001),0.71); }
-    return vec4f(radiance,abs(z));
-}
-
 fn draw(uv: vec2f) -> vec4f {
-    var scene: vec4f = reconstruct(uv);
+    var pos: vec2i = vec2i(uv*vec2f(textureDimensions(worldTex,0)));
+    var scene: vec4f = textureLoad(worldTex,pos,0);
     var grit: f32 = hashCell(floor(uv*uniforms.resolution))-0.5;
-    return vec4f(clamp(expose(scene.rgb+cinders(viewRay(uv),scene.a))+vec3f(0.013*grit),vec3f(0.0),vec3f(1.0)),1.0);
+    return vec4f(clamp(expose(scene.rgb+cinders(viewRay(uv),abs(scene.a)))+vec3f(0.013*grit),vec3f(0.0),vec3f(1.0)),1.0);
 }
 
 @fragment

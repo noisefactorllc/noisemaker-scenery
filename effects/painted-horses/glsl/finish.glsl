@@ -26,8 +26,6 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-
-
 float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
@@ -35,16 +33,17 @@ vec2 turn(vec2 p, float a) {
 }
 
 float cycle() { return 6.28318530718*fract(time); }
+
 vec3 camera() {
     float t = cycle();
-    return vec3(-0.197+0.891*(approach-0.5)+0.181*sin(t*2.0),1.017+0.57*altitude+0.031*cos(t*5.0),12.0*fract(travel));
+    return vec3(-0.323+0.619*(approach-0.5)+0.181*sin(t*2.0),0.989+0.431*altitude+0.031*cos(t*5.0),12.0*fract(travel));
 }
 vec3 viewRay(vec2 uv) {
     float portrait = 1.0-smoothstep(0.63,1.317,resolution.x/resolution.y);
     vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.23);
     p = turn(p,0.019*cos(cycle()));
-    vec2 yz = turn(vec2(p.y,0.967-0.31*portrait),-0.081-0.063*sin(cycle()*2.0));
-    vec2 xz = turn(vec2(p.x,yz.y),-0.683-0.059*cos(cycle())-0.157*portrait);
+    vec2 yz = turn(vec2(p.y,0.953-0.31*portrait),-0.089-0.037*sin(cycle()*2.0));
+    vec2 xz = turn(vec2(p.x,yz.y),-0.637-0.031*cos(cycle())-0.157*portrait);
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 
@@ -70,6 +69,7 @@ vec3 cinders(vec3 ray, float zMax) {
         float d = (12.0*fract((z-eye.z)/12.0))/ray.z;
         if (d<0.19 || d>min(zMax,9.731)) { continue; }
         vec2 p = eye.xy+ray.xy*d;
+        if (p.x<0.217) { continue; }
         float band = float(j);
         vec2 m = (p-vec2(0.23*sin(3.0*t+band),0.19*cos(t+band)))/0.391;
         vec2 i = floor(m)+vec2(0.0,band*37.0);
@@ -80,53 +80,17 @@ vec3 cinders(vec3 ray, float zMax) {
         float r = dot(q,q)/sq(radius);
         float light = sq(sq(sat(0.47+0.53*sin(seed*87.0+t*4.0))));
         float fade = smoothstep(0.19,1.17,d)*(1.0-smoothstep(5.37,9.61,d))*smoothstep(0.0,0.17,zMax-d);
-        vec3 c = mix(vec3(1.37,0.471,0.091),vec3(0.117,0.33,0.671),smoothstep(2.3,5.37,d));
-        total += c*fade*light*(exp(-r)+0.035*exp(-0.137*r));
+        vec3 c = mix(vec3(1.37,0.471,0.091),vec3(0.839,0.361,0.131),smoothstep(2.3,5.37,d));
+        total += c*fade*smoothstep(0.217,1.237,p.x)*light*(exp(-r)+0.035*exp(-0.137*r));
     }
     return total*embers;
 }
 
-vec4 kernel(float f) {
-    float g = 1.0-f;
-    return vec4(-0.5*f*g*g, g*(1.0+f*(1.0-1.5*f)), f*(1.0+g*(1.0-1.5*g)), -0.5*g*f*f);
-}
-vec4 reconstruct(vec2 uv) {
-    ivec2 size = ivec2(textureSize(worldTex,0));
-    vec2 p = uv*vec2(size)-vec2(0.5);
-    ivec2 base = ivec2(floor(p));
-    vec4 wx = kernel(fract(p.x));
-    vec4 wy = kernel(fract(p.y));
-    vec3 v = vec3(0.0);
-    vec3 hi = vec3(0.0);
-    vec3 lo = vec3(100.0);
-    vec4 wet = vec4(0.0);
-    for (int j = 0; j < 4; j++) {
-        for (int i = 0; i < 4; i++) {
-            ivec2 pos = clamp(base+ivec2(i-1,j-1),ivec2(0),size-ivec2(1));
-            vec4 tap = texelFetch(worldTex,pos,0);
-            vec3 c = tap.rgb;
-            if (tap.a<0.0) {
-                vec2 delta = vec2(pos)-p;
-                float w = 1.0/(1.0+dot(delta,delta)*1.31);
-                wet += vec4(c,1.0)*w;
-            }
-            if (i > 0 && i < 3 && j > 0 && j < 3) {
-                lo = min(lo,c);
-                hi = max(hi,c);
-            }
-            v += c*wx[i]*wy[j];
-        }
-    }
-    float z = texelFetch(worldTex,clamp(ivec2(p+vec2(0.5)),ivec2(0),size-ivec2(1)),0).a;
-    vec3 radiance = clamp(v,lo,hi);
-    if (z<0.0) { radiance = mix(radiance,wet.rgb/max(wet.a,0.001),0.71); }
-    return vec4(radiance,abs(z));
-}
-
 vec4 draw(vec2 uv) {
-    vec4 scene = reconstruct(uv);
+    ivec2 pos = ivec2(uv*vec2(textureSize(worldTex,0)));
+    vec4 scene = texelFetch(worldTex,pos,0);
     float grit = hashCell(floor(uv*resolution))-0.5;
-    return vec4(clamp(expose(scene.rgb+cinders(viewRay(uv),scene.a))+vec3(0.013*grit),vec3(0.0),vec3(1.0)),1.0);
+    return vec4(clamp(expose(scene.rgb+cinders(viewRay(uv),abs(scene.a)))+vec3(0.013*grit),vec3(0.0),vec3(1.0)),1.0);
 }
 
 void main() { fragColor = draw(v_texCoord); }

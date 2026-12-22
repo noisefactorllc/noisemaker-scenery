@@ -17,6 +17,8 @@ uniform float embers;
 uniform float pools;
 uniform highp sampler2D paintTex;
 uniform highp sampler2D rockTex;
+uniform highp sampler2D contactTex;
+uniform highp sampler2D vaporTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
@@ -25,26 +27,6 @@ float hashCell(vec2 p) {
     h = (h ^ (h >> 16u))*2246822519u;
     h = (h ^ (h >> 13u))*3266489917u;
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
-}
-
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
 }
 
 float sat(float a) { return clamp(a,0.0,1.0); }
@@ -56,19 +38,6 @@ vec2 turn(vec2 p, float a) {
 float cycle() { return 6.28318530718*fract(time); }
 float bell(float x) { return exp(-x*x); }
 float cellAt(float x, float d) { return (fract(x/d+0.5)-0.5)*d; }
-vec3 camera() {
-    float t = cycle();
-    return vec3(-0.197+0.891*(approach-0.5)+0.181*sin(t*2.0),1.017+0.57*altitude+0.031*cos(t*5.0),12.0*fract(travel));
-}
-vec3 viewRay(vec2 uv) {
-    float portrait = 1.0-smoothstep(0.63,1.317,resolution.x/resolution.y);
-    vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.23);
-    p = turn(p,0.019*cos(cycle()));
-    vec2 yz = turn(vec2(p.y,0.967-0.31*portrait),-0.081-0.063*sin(cycle()*2.0));
-    vec2 xz = turn(vec2(p.x,yz.y),-0.683-0.059*cos(cycle())-0.157*portrait);
-    return normalize(vec3(xz.x,yz.x,xz.y));
-}
-
 float tile(vec2 p, float size) {
     vec2 l = floor(p);
     vec2 f = fract(p);
@@ -84,59 +53,100 @@ float mineral(vec2 p, float size) {
     return 0.53*tile(v,size)+0.27*tile(v*2.0,size*2.0)+0.139*tile(v*4.0,size*4.0)+0.061*tile(v*8.0,size*8.0);
 }
 
-vec4 stoneAt(vec2 p) {
-    vec2 q = vec2(clamp(p.x*84.0-0.5,0.0,586.99),fract(p.y/12.0)*768.0-0.5);
-    vec2 w = fract(q);
-    int i = int(floor(q.x));
-    int j = i+1;
-    int a = int(floor(q.y));
-    if (a<0) { a = 767; }
-    int b = a+1;
-    if (b>767) { b = 0; }
-    vec4 lo = mix(texelFetch(rockTex,ivec2(i,a),0),texelFetch(rockTex,ivec2(j,a),0),w.x);
-    vec4 hi = mix(texelFetch(rockTex,ivec2(i,b),0),texelFetch(rockTex,ivec2(j,b),0),w.x);
-    return mix(lo,hi,w.y);
+vec3 camera() {
+    float t = cycle();
+    return vec3(-0.323+0.619*(approach-0.5)+0.181*sin(t*2.0),0.989+0.431*altitude+0.031*cos(t*5.0),12.0*fract(travel));
 }
-vec2 clearance(vec3 p) {
-    float wall = 1.891-p.x;
-    float floorD = p.y-0.921;
-    float ceilD = 2.119-p.y;
-    if (wall<0.97) { wall = stoneAt(p.yz).x-p.x; }
-    if (min(floorD,ceilD)<0.291) {
-        vec4 v = stoneAt(vec2(p.x+2.7,p.z));
-        floorD = p.y-v.y;
-        ceilD = v.z-p.y;
-    }
-    float tunnel = min(floorD,ceilD);
-    float side = 2.771+p.x-0.57*sin(1.57079633*p.z+0.71*p.y);
-    if (wall<min(tunnel,side)) { return vec2(wall,1.0); }
-    if (side<tunnel) { return vec2(side,3.0); }
-    return vec2(tunnel,2.0);
+vec3 viewRay(vec2 uv) {
+    float portrait = 1.0-smoothstep(0.63,1.317,resolution.x/resolution.y);
+    vec2 p = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.23);
+    p = turn(p,0.019*cos(cycle()));
+    vec2 yz = turn(vec2(p.y,0.953-0.31*portrait),-0.089-0.037*sin(cycle()*2.0));
+    vec2 xz = turn(vec2(p.x,yz.y),-0.637-0.031*cos(cycle())-0.157*portrait);
+    return normalize(vec3(xz.x,yz.x,xz.y));
 }
-vec2 trace(vec3 eye, vec3 ray) {
-    float t = 0.069;
-    float low = t;
-    float waterD = 39.91;
-    if (ray.y < -0.001) { waterD = (0.163-eye.y)/ray.y; }
-    for (int j = 0; j<91; j++) {
-        vec3 p = eye+ray*t;
-        vec2 info = clearance(p);
-        if (info.x<0.0 || t>=waterD) {
-            float high = min(t,waterD);
-            float id = 0.0;
-            if (t<waterD) { id = info.y; }
-            for (int k = 0; k<6; k++) {
-                float m = 0.5*(low+high);
-                vec2 test = clearance(eye+ray*m);
-                if (test.x<0.0) { high=m; id=test.y; } else { low=m; }
-            }
-            return vec2(high,id);
-        }
-        if (t > 23.0) { break; }
-        low = t;
-        t += clamp(info.x*0.473,0.017+0.00187*t,0.831);
-    }
-    return vec2(51.0,4.0);
+
+// The blue light and the ceiling share the same broken limestone opening.
+vec2 rift(float z) {
+    float t = z*0.5235987756;
+    float fault = tile(vec2(1.0,z*2.0),24.0)-0.5;
+    float lip = tile(vec2(13.0,z*7.0),84.0)-0.5;
+    float mid = 0.497+0.137*sin(2.0*t+0.4)+0.11*cos(3.0*t)+0.127*fault;
+    float span = 0.391+0.177*sin(t*4.0)+0.101*cos(t*7.0)+0.113*lip;
+    return vec2(mid,max(0.063,span));
+}
+float fissure(vec2 p) {
+    vec2 split = rift(p.y);
+    return split.y-abs(p.x-split.x);
+}
+// Inside a grid cell the ray cuts each bilinear patch in a quadratic.
+// Use the nearer positive root, including a tangent within the interval.
+
+vec4 corners(ivec2 cell, int index) {
+    int j = (cell.y%768+768)%768;
+    int k = (j+1)%768;
+    int i = cell.x;
+    return vec4(texelFetch(rockTex,ivec2(i,j),0)[index],texelFetch(rockTex,ivec2(i+1,j),0)[index],
+                texelFetch(rockTex,ivec2(i,k),0)[index],texelFetch(rockTex,ivec2(i+1,k),0)[index]);
+}
+
+// Intersect the enclosing gallery in its two wall charts and floor chart.
+// Rising reflected rays can still graze the bank before reaching the roof.
+
+vec2 chart(vec3 p, int id) {
+    if (id==0 || id==3) { return p.yz; }
+    return p.xz+vec2(3.75,0.0);
+}
+float stone(vec2 uv, int id) {
+    vec2 g = uv*64.0;
+    g.x = clamp(g.x,0.0,511.999);
+    vec4 h = corners(ivec2(floor(g)),id);
+    vec2 f = fract(g);
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+vec3 normalAt(vec3 p, int id, float dist) {
+    vec2 uv = chart(p,id);
+    float eps = min(0.029,0.0083+0.00111*dist);
+    vec2 dx = vec2(eps,0.0);
+    float x = stone(uv-dx,id)-stone(uv+dx,id);
+    float z = stone(uv-dx.yx,id)-stone(uv+dx.yx,id);
+    if (id==0) { return normalize(vec3(-2.0*eps,x,z)); }
+    if (id==3) { return normalize(vec3(2.0*eps,x,z)); }
+    if (id==1) { return normalize(vec3(x,2.0*eps,z)); }
+    return normalize(vec3(x,-2.0*eps,z));
+}
+// Never blend separate sides of a silhouette or across the waterline.
+float related(vec3 s, vec3 anchor) {
+    if (s.y!=anchor.y || s.z*anchor.z<0.0) { return 0.0; }
+    return 1.0-smoothstep(0.063,0.237,abs(s.x-anchor.x)/max(0.571,anchor.x));
+}
+vec4 gatherHit(vec2 uv) {
+    ivec2 dim = ivec2(textureSize(contactTex,0));
+    vec2 pos = clamp(uv*vec2(dim)-vec2(0.5),vec2(0.0),vec2(dim)-vec2(1.001));
+    ivec2 i = ivec2(pos);
+    vec2 f = fract(pos);
+    vec3 a = texelFetch(contactTex,i,0).xyz;
+    vec3 b = texelFetch(contactTex,i+ivec2(1,0),0).xyz;
+    vec3 c = texelFetch(contactTex,i+ivec2(0,1),0).xyz;
+    vec3 d = texelFetch(contactTex,i+ivec2(1),0).xyz;
+    vec3 anchor = texelFetch(contactTex,ivec2(pos+vec2(0.5)),0).xyz;
+    vec4 area = vec4(1.0-f.x,f.x,1.0-f.x,f.x)*vec4(1.0-f.y,1.0-f.y,f.y,f.y);
+    vec4 weights = area*vec4(related(a,anchor),related(b,anchor),related(c,anchor),related(d,anchor));
+    float depth = dot(weights,vec4(a.x,b.x,c.x,d.x))/max(0.01,dot(weights,vec4(1.0)));
+    float sky = dot(area,step(vec4(5.5),vec4(a.y,b.y,c.y,d.y)));
+    return vec4(depth,anchor.y,anchor.z,sky);
+}
+vec2 volumeAt(vec3 p) {
+    vec3 q = min(fract(p)*64.0,vec3(63.99991));
+    float z = floor(q.z);
+    vec2 tile = vec2(z-8.0*floor(z/8.0),floor(z/8.0));
+    vec2 coord = q.xy+tile*65.0;
+    ivec2 i = ivec2(coord);
+    vec2 u = fract(coord);
+    vec4 a = mix(texelFetch(vaporTex,i,0),texelFetch(vaporTex,i+ivec2(1,0),0),u.x);
+    vec4 b = mix(texelFetch(vaporTex,i+ivec2(0,1),0),texelFetch(vaporTex,i+ivec2(1,1),0),u.x);
+    vec4 f = mix(a,b,u.y);
+    return mix(f.xz,f.yw,fract(q.z));
 }
 vec4 readPaint(vec2 uv) {
     vec2 p = clamp(uv*vec2(896.0,448.0)-vec2(0.5),vec2(0.0),vec2(894.99,446.99));
@@ -149,9 +159,10 @@ vec4 mural(vec2 pos) {
     float z = 12.0*fract((pos.x-0.47)/12.0);
     float bay = floor(z/4.0);
     float phase = 4.0*fract(z/4.0);
-    float altitudeY = 1.891+0.151*sin(2.517*bay);
-    float u = 1.0-(phase-0.093)/3.814;
-    float v = 0.5-(pos.y-altitudeY)/1.647;
+    float altitudeY = 1.917+0.073*sin(2.517*bay);
+    float u = 1.0-(phase-0.017)/3.966;
+    float v = 0.5-(pos.y-altitudeY)/1.811;
+    v += (u-0.51)*0.039-0.193*sq(u-0.61);
     if (bay>0.5) {
         float h = max(0.0,0.39-v);
         v += (u-0.51)*(0.29-0.19*bay);
@@ -185,169 +196,274 @@ float stencil(vec2 p) {
     float mist = bell(length(q-vec2(0.0,0.071))*3.1);
     return smoothstep(-0.011,0.017,d)*smoothstep(0.117,0.611,mist);
 }
-vec3 pigment(vec3 base, vec3 p, float grain, float wet) {
-    vec4 ink = mural(p.zy);
-    vec2 upper = vec2(4.0*fract((p.z-2.91)/4.0)/2.57,(3.591-p.y)/1.169);
-    if (min(upper.x,upper.y)>=0.0 && max(upper.x,upper.y)<1.0) {
-        vec4 older = readPaint(upper);
-        float age = 0.611*smoothstep(0.19,0.77,grain)*smoothstep(2.43,2.69,p.y);
-        ink += older*age*(1.0-sat(ink.b));
+
+float daub(vec2 p, float seed) {
+    if (dot(p,p)>0.061) { return 0.0; }
+    float mark = 1.0-smoothstep(0.031,0.049,length(p));
+    for (int i = 0; i<6; i++) {
+        float b = hashCell(vec2(float(i),seed));
+        vec2 offset = turn(vec2(0.091+0.073*b,0.0),float(i)*1.04719755+0.229*b+seed);
+        float dist = length((p-offset)*vec2(0.941,1.111));
+        mark += (1.0-smoothstep(0.021+0.013*b,0.041+0.013*b,dist))*(0.411+0.559*b);
     }
-    float salt = mineral(p.yz+vec2(p.x*0.11,0.0),279.0);
-    float erosion = smoothstep(0.237,0.591,0.41*salt+0.39*grain+0.317*wet);
-    float mask = 0.311+0.689*erosion;
-    vec3 c = mix(base,vec3(0.191,0.047,0.023),sat(ink.r*1.391*mask));
-    c = mix(c,vec3(0.009,0.011,0.017),sat(1.41*ink.g*mask));
-    float printZ = cellAt(p.z-1.411,4.0);
-    vec2 q = vec2(-printZ,p.y-1.017)*1.13;
-    float hand = stencil(q+vec2(grain-0.5,salt-0.5)*0.031);
-    vec2 spot = vec2(cellAt(p.z-0.671,4.0),p.y-2.69);
-    float id = hashCell(floor(spot*11.0));
-    vec2 d = (fract(spot*11.0)-vec2(0.5))*0.091;
-    float dots = (1.0-smoothstep(0.017,0.039,length(d)))*bell(3.0*length(spot))*step(0.37,id);
-    c = mix(c,vec3(0.147,0.029,0.011),sat((hand+dots)*mask*ochre));
-    return c*(0.49+grain);
+    return mark;
+}
+// Oxide settles in the pores and erodes on the exposed ridges.
+vec3 pigmentRefined(vec3 base, vec3 p, float grain, float wet) {
+    vec4 ink = mural(p.zy+vec2(grain-0.5,wet-0.5)*0.021);
+    vec2 upper = vec2(1.0-6.0*fract((p.z-2.701)/6.0)/2.491, (3.179-p.y)/1.11);
+    if (min(upper.x, upper.y) >= 0.0 && max(upper.x, upper.y) < 1.0) {
+        vec4 older = readPaint(upper);
+        float age = 0.797*smoothstep(0.17,0.541,grain)*smoothstep(2.247,2.559,p.y);
+        ink += older * smoothstep(0.0,0.037,min(upper.x,1.0-upper.x))*age * (1.0 - sat(ink.b));
+    }
+
+    float salt = tile(p.yz*31.0+vec2(p.x*4.19,0.0),372.0);
+    float spatter = tile(p.yz * 92.0, 1104.0);
+
+    float erosion = smoothstep(0.391, 0.591, 0.31*salt+0.271*grain+0.139*wet+0.31*spatter);
+    float mask = 0.113 + 0.831 * erosion;
+
+    vec3 rawOchre = mix(vec3(0.239, 0.043, 0.009), vec3(0.117, 0.013, 0.004), spatter);
+    vec3 charcoal = vec3(0.006, 0.005, 0.007);
+    vec3 wash = vec3(0.839,0.511,0.283)*(0.773+0.373*salt);
+    vec3 calcite = mix(base,wash,sat(ink.b*(0.37+0.391*mask)));
+    vec3 c = mix(calcite,rawOchre,sat((ink.r*1.237+ink.b*(0.147+0.14*salt))*mask));
+    c = mix(c, charcoal, sat(1.27 * ink.g * (0.437+0.69*mask)));
+
+    float printZ = cellAt(p.z - 1.791, 4.0);
+    vec2 q = vec2(-printZ, p.y - 0.973) * 1.417;
+    float hand = stencil(q + vec2(grain - 0.5, salt - 0.5) * 0.047)*(0.417+0.831*salt);
+
+    vec2 spotHi = vec2(cellAt(p.z - 2.131, 4.0), p.y - 2.791);
+    vec2 spotLo = vec2(cellAt(p.z-2.817,4.0),p.y-1.057);
+    vec2 spread = vec2(grain-0.5,wet-0.5)*0.053;
+    float dotsHi = daub(spotHi+spread,13.0);
+    float dotsLo = daub(spotLo+spread,29.0);
+    vec3 stencilOchre = vec3(0.143, 0.017, 0.003);
+    c = mix(c, stencilOchre, sat((hand*1.23+dotsHi*1.89+dotsLo*1.93)*(0.359+0.691*mask)*ochre));
+    return c * (0.56 + 0.88 * grain);
+}
+
+// Continuous mineral veins under the iron oxide. Keep all octaves locked
+// to the same length of gallery as the horse and the wall relief.
+vec4 weathering(vec3 p) {
+    float poolBand = 1.0-smoothstep(0.39,1.171,p.y);
+    vec2 bedding = vec2(0.617*p.x+0.931*p.y,p.z+0.373*p.x-0.301*p.y);
+    float flint = mineral(bedding,9.0);
+    vec2 warp = bedding+vec2(0.131*flint,0.071*flint);
+    float chalk = mineral(warp,37.0);
+    vec2 chip = volumeAt(p*(13.0/12.0)+vec3(0.117*chalk));
+    vec2 speck = volumeAt(p*(97.0/12.0)+vec3(0.147*flint));
+    float split = abs(0.493-(0.619*flint+0.381*chalk));
+    float line = 1.0-smoothstep(0.0011,0.013,split+0.011*(chip.x-0.47));
+    float vein = 1.0-smoothstep(0.003,0.031,abs(chalk-0.341+0.183*(flint-0.41)));
+    float micro = tile(warp*273.0,3276.0);
+    float pores = sat(0.437+1.37*(speck.x-0.431)+0.617*(micro-0.471));
+    float grit = 0.517*chip.x+0.317*chalk+0.371*pores;
+    float wet = sat(0.49*poolBand+0.34*chip.x+0.63*flint+0.271*grit);
+    return vec4(grit,flint,wet,0.687*line+0.277*vein);
+}
+vec2 fireVisibility(vec3 p, vec3 dir, int id) {
+    float shadow = 1.0;
+    float ambient = 1.0;
+    for (int j = 0; j<4; j++) {
+        float d = 0.039+0.093*sq(float(j));
+        vec3 u = p+dir*d;
+        float height = -u.x;
+        if (id==1) { height = u.y; }
+        if (id==2) { height = -u.y; }
+        if (id==3) { height = u.x; }
+        float gap = height-stone(chart(u,id),id);
+        shadow = min(shadow,smoothstep(-0.121,0.191,gap/d));
+        ambient = min(ambient,0.19+0.81*smoothstep(-0.537,0.357,gap/d));
+    }
+    return vec2(shadow,ambient);
+}
+
+float shaft(vec3 p) {
+    vec2 portal = p.xz+vec2(0.163,0.273)*(5.617-p.y);
+    if (portal.x< -0.583 || portal.x>1.923) { return 0.0; }
+    float gap = fissure(portal);
+    float stria = tile(portal*vec2(31.0,2.0),24.0);
+    return smoothstep(-0.191,0.123,gap)*(0.447+0.79*stria);
 }
 vec3 shade(vec3 eye, vec3 ray, vec2 hit) {
     vec3 p = eye+ray*hit.x;
-    vec3 blue = vec3(0.113,0.279,0.611)*skylight;
-    if (hit.y>3.5) { return blue*0.71; }
-    if (hit.y<0.5) { return vec3(0.051,0.037,0.031); }
-    float e1 = 0.011+0.0011*hit.x;
-    vec3 e = vec3(e1,0.0,0.0);
-    vec3 n = normalize(vec3(
-        clearance(p+e).x-clearance(p-e).x,
-        clearance(p+e.yxz).x-clearance(p-e.yxz).x,
-        clearance(p+e.yzx).x-clearance(p-e.yzx).x)+vec3(0.000001));
-    vec2 q = p.yz+p.x*vec2(0.911,0.517);
-    float streak = mineral(q+vec2(p.y*0.137,0.0),19.0);
-    float pit = tile(q*67.0,804.0);
-    float grit = tile(q*191.0,2292.0);
-    float flake = mineral(q+0.17*vec2(streak,p.y),79.0);
-    float ridges = abs(streak-0.531);
-    float fissure = 1.0-smoothstep(0.001,0.013,ridges);
-    float vein = 0.57+0.631*flake+0.231*grit;
-    float wet = 0.31*pit+0.39*grit+0.31*flake;
-    vec3 stone = mix(vec3(0.177,0.081,0.041),vec3(0.771,0.57,0.419),smoothstep(0.11,0.719,streak*0.611+0.591*flake));
-    vec3 c = stone;
-    if (hit.y<1.5) { c = pigment(c,p,grit,wet); }
-    else { c *= 0.297; }
-    c *= vein*(1.0-0.511*fissure);
     float t = cycle();
-    vec3 l = camera()+vec3(1.31+0.17*cos(7.0*t),0.191+0.157*sin(3.0*t),1.591+0.33*cos(4.0*t))-p;
-    vec3 dir = normalize(l);
-    float shadow = 1.0;
-    float ambient = sat(clearance(p+0.157*n).x/0.141);
-    for (int k = 0; k<6; k++) {
-        float dist = 0.041+0.033*sq(float(k));
-        float space = clearance(p+dir*dist).x;
-        shadow = min(shadow,smoothstep(-0.041,0.13,space/dist));
+    vec3 sky = vec3(0.221,0.429,0.731)*skylight;
+    // Backscattered light wraps the high edge of the opening.
+    vec3 daylight = vec3(0.0);
+    float scatter = 0.0;
+    if (p.y>4.39 && (hit.y==6.0 || hit.y==2.0)) {
+        float mineralRim = sat(0.481+3.19*fissure(p.xz));
+        float cloud = volumeAt(p/3.0+vec3(0.0,fract(time),0.0)).x;
+        float edge = 0.5*cloud+0.5*tile(p.xz*17.0,204.0);
+        daylight = sky*(1.391+1.911*edge+1.711*mineralRim);
+        if (hit.y==6.0) { return daylight; }
+        float depth = 5.617-p.y;
+        scatter = exp(-depth*(6.91+8.31*edge));
+        scatter += 0.113*bell(depth*2.31)*(0.617+cloud);
+        scatter = sat(scatter);
     }
-    float glow = 0.911+0.071*sin(t*11.0)+0.057*sin(21.0*t+1.41)+0.021*cos(43.0*t);
-    float ndl = sat(dot(n,dir)+0.31*(grit-0.47));
-    float lit = ndl*shadow+0.161*ambient;
-    vec3 fire = vec3(17.17,8.11,2.741)*torch*glow/(0.57+dot(l,l));
-    vec3 r = reflect(ray,n);
-    float sheen = pow(sat(dot(r,dir)),31.17);
-    float fresnel = pow(1.0-sat(dot(-ray,n)),3.0);
-    float rim = pow(sat(dot(r,normalize(vec3(-0.47,0.37,0.831)))),11.91);
-    vec3 gloss = fire*shadow*sheen*0.047+blue*rim*0.371;
-    float edge = smoothstep(5.0,15.0,hit.x);
-    float flank = smoothstep(2.51,4.17,hit.x)*smoothstep(0.33,0.73,n.y);
-    vec3 bounce = vec3(0.093,0.191,0.331)*flank*skylight;
-    float second = bell((hit.x-6.11)*0.61);
-    fire += vec3(0.819,0.417,0.171)*second*torch;
-    vec3 color = c*(bounce+fire*lit+ambient*(vec3(0.037,0.031,0.051)+blue*edge));
-    float base = smoothstep(0.13,1.47,p.y);
-    float rimStone = bell((p.y-0.337)*1.93);
-    float charcoal = 0.281+0.691*base;
-    float formation = smoothstep(2.31,3.27,p.y);
-    float fluting = sq(0.51+0.391*cos(137.11*(p.x+0.31*p.y)+17.0*flake));
-    charcoal *= 1.0+0.47*formation*fluting;
-    charcoal *= 1.0-0.49*smoothstep(2.31,3.711,p.y);
-    float spark = pow(sat(dot(r,normalize(vec3(-0.071,0.63,0.771)))),39.31);
-    float caustic = pow(wet,4.0)*(0.51+2.71*flake);
-    gloss += (blue*1.19*rim+vec3(1.33,0.791,0.297)*spark)*caustic;
-    vec3 edgeLight = vec3(0.191,0.417,0.771)*skylight*rimStone*wet*sq(fresnel);
-    return color*charcoal+gloss*(0.19+sq(wet))*(1.0+1.17*rimStone)+edgeLight+blue*0.031*fresnel+0.063*c*(0.911+ambient);
-}
+    if (hit.y>=4.0) { return sky*(0.071+0.397*bell((p.y-1.071)*1.61)); }
+    int id = int(hit.y);
+    vec3 n = normalAt(p,id,hit.x);
+    vec4 crust = weathering(p);
+    float grain = crust.x;
+    float flint = crust.y;
+    float wet = crust.z;
+    vec2 chip = volumeAt(p*(107.0/12.0));
+    vec3 bump = vec3(grain-0.53,chip.y*0.09,chip.x-0.51);
+    if (id==1) {
+        float sand = tile(vec2(p.x*131.0+37.0*p.y,p.z*147.0+117.0*p.y),1764.0);
+        grain = sat(0.51+1.453*(grain-0.531)+0.271*(sand-0.5));
+        bump = vec3(grain-0.5,chip.y*0.19,chip.x+0.67*sand-0.821)*1.531;
+        wet *= 0.79+0.21*smoothstep(0.23,0.71,grain+0.31*(sand-0.5));
+    }
+    vec3 normal = normalize(n+0.317*bump);
+    vec3 base = mix(vec3(0.199,0.111,0.063),vec3(0.879,0.681,0.537),smoothstep(0.29,0.719,0.611*flint+0.391*grain));
+    // Fade the paint into the overhang using clearance from the opposite
+    // chart. Shadow the crease from either face with the same falloff.
+    float joinAO = 1.0;
+    float marble = smoothstep(1.713,2.951,p.x)*(1.0-smoothstep(2.579,3.731,p.y));
+    if (id==0) {
+        if (p.y>2.019) {
+            float clearance = -stone(chart(p,2),2)-p.y;
+            joinAO = smoothstep(0.0,0.451,clearance);
+        }
+        base = mix(base,pigmentRefined(base,p,grain,wet),0.317+0.683*joinAO);
+    } else if (id==2) {
+        if (p.x>1.471) {
+            float clearance = -stone(chart(p,0),0)-p.x;
+            joinAO = smoothstep(0.0,0.451,clearance);
+        }
+    }
+    base *= (0.317+0.683*marble)*(0.473+0.527*joinAO);
+    base *= (0.287+1.131*grain)*(1.0-0.863*crust.w);
 
-// A glacial skylight between receding flowstone curtains.
-vec3 chamber(vec3 ray, float t) {
-    vec2 a = ray.xy/max(0.21,ray.z);
-    vec2 p = a-vec2(0.091+0.033*sin(t),0.337);
-    float broken = fbm(p*37.31);
-    float cone = abs(p.x-0.29*p.y);
-    float h = bell((p.y+0.041)*6.37);
-    float shaft = bell(cone*11.37)*bell((p.y+0.13)*3.79)*(1.0-smoothstep(-0.07,0.011,p.y));
-    float hole = 1.0-smoothstep(0.049,0.071,length(p*vec2(1.17,1.43))-0.073*(broken-0.51));
-    float flux = noise2(vec2(131.71*(p.x-0.19*p.y),11.71));
-    vec3 ice = vec3(0.117,0.279,0.471);
-    vec3 background = vec3(0.007,0.017,0.037)+ice*(0.097*broken+h*0.17);
-    background += vec3(0.37,0.619,0.91)*(hole*(1.41+3.17*broken)+shaft*(0.091+0.217*flux));
-    for (int i = 0; i < 3; i++) {
-        float band = float(i);
-        float x = a.x+0.013*band*cos(t+band);
-        float c = x*(63.0+11.0*band);
-        float s = hashCell(vec2(floor(c),71.0+band));
-        float n = fbm(vec2(x*11.0,7.0+band));
-        float spike = pow(sat(1.0-2.0*abs(fract(c)-0.5)),2.31);
-        float rim = -0.079+n*0.171-0.039*band+spike*0.071*s;
-        float roof = 0.163+0.191*band+0.13*n+0.169*bell((x-0.091)*9.1)-spike*0.191*s;
-        float depth = min(a.y-rim,roof-a.y);
-        float terraces = noise2(a*vec2(113.71,61.0)+vec2(0.0,band*7.3));
-        float scatter = exp(-13.0*abs(depth))*sq(terraces);
-        float column = 0.13+0.87*sq(sin(c*3.14159));
-        vec3 cRock = vec3(0.017,0.031,0.051)*(0.33+broken)*sq(2.0-band);
-        cRock += ice*(0.37*scatter+0.711*shaft)*column*(1.0+0.611*terraces);
-        cRock += ice*(0.131+0.71*shaft)*bell(depth*137.71)*s;
-        background = mix(background,cRock,1.0-smoothstep(-0.002,0.001,depth));
-    }
-    float mist = bell((a.y-0.017)*23.0)*fbm(a*vec2(21.7,37.9)+vec2(sin(t),cos(t)));
-    return (background+ice*0.717*mist)*skylight;
+    vec3 flame = camera()+vec3(1.571+0.11*cos(5.0*t),-0.119+0.157*sin(3.0*t),1.231+0.317*cos(4.0*t));
+    vec3 l = flame-p;
+    vec3 dir = normalize(l);
+    vec2 vis = fireVisibility(p,dir,id);
+    float glow = 0.937+0.051*sin(t*11.0)+0.037*sin(21.0*t+1.41)+0.021*cos(43.0*t);
+    float diffuse = sat(dot(normal,dir));
+    float lit = diffuse*vis.x+0.193*vis.y;
+    float bias = 0.181+0.819*smoothstep(2.031,3.39,p.x+0.471);
+    vec3 fire = vec3(15.39,8.417,3.31)*torch*glow/(1.131+dot(l,l));
+    vec3 bounced = vec3(0.239,0.119,0.061)*torch*vis.y;
+    float further = bell((hit.x-5.71)*0.53);
+    bounced += vec3(1.11,0.413,0.111)*further*torch;
+    float spill = smoothstep(1.173,2.571,abs(p.y-1.491));
+    float dark = (1.0-0.781*spill)*(0.239+0.761*smoothstep(0.317,1.073,p.y));
+    float light = shaft(p);
+    vec3 key = normalize(vec3(0.163,1.0,0.273));
+    float blue = sat(dot(normal,key)+0.137);
+    vec3 r = reflect(ray,normal);
+    float rim = pow(sat(dot(r,normalize(vec3(-0.271,0.191,0.771)))),7.3);
+    float fres = pow(1.0-sat(dot(-ray,normal)),3.0);
+    float shine = pow(sat(dot(r,dir)),47.0);
+    float poolBand = bell((p.y-0.391)*2.19);
+    float oil = pow(wet,7.0)*(0.081+1.493*poolBand+0.231*spill);
+    if (id==1) { oil *= 0.49+0.791*grain; }
+    float dist = smoothstep(3.31,11.31,hit.x);
+    vec3 cool = sky*(0.013+blue*(1.171*light+0.593*dist)+0.093*dist);
+    vec3 gloss = fire*(0.121*shine*vis.x+0.013*fres);
+    gloss += sky*(0.47*rim+0.391*light*fres+0.039*poolBand*fres);
+    vec3 heat = (fire*lit+bounced)*dark*(0.297+0.703*bias);
+    float rake = smoothstep(0.17,0.661,abs(normal.x));
+    vec3 pendant = mix(sky*0.691,vec3(0.657,0.271,0.051)*torch,smoothstep(-0.21,0.39,normal.x));
+    float overhang = smoothstep(2.239,3.431,p.y)*(0.231+0.769*wet);
+    float collar = (0.117+0.237*fres)*rake*(0.39+grain);
+    float caveFire = smoothstep(1.939,2.487,p.x)*bell((p.y-0.263)*5.317)*torch*bell((p.z-camera().z-0.391)*1.63);
+    float foot = smoothstep(0.17,0.43,p.y)*(1.0-smoothstep(0.61,0.93,p.y));
+    heat *= 1.0-0.617*foot*sat(1.0-normal.y);
+    float back = bell((p.y-1.3)*0.877)*dist;
+    cool += sky*(0.317+0.731*rim)*back;
+    gloss += sky*dist*(0.231*rim+0.197*fres);
+    if (id==1) { heat += torch*vec3(1.831,0.661,0.191)*sat(normal.y); }
+    vec3 lower = vec3(0.663,0.217,0.047)*poolBand*oil*(0.059+0.337*shine)*torch;
+    vec3 color = base*(cool+heat+vec3(0.014))+gloss*oil+lower+vec3(1.813,0.397,0.061)*caveFire*(0.037+0.971*grain)+pendant*overhang*(collar+0.411*rim);
+    return mix(color,daylight,scatter);
 }
+// Integrate lit dust along the eye ray. The same shaft test illuminates
+// the nearest rock. Drift travels a full field period each loop.
 vec3 veil(vec3 eye, vec3 ray, vec2 hit, vec3 color) {
-    float t = cycle();
-    vec3 c = color;
-    if (hit.x>5.61) {
-        vec3 aperture = chamber(ray,t);
-        c = mix(c,aperture,smoothstep(5.61,13.7,hit.x));
-        vec2 q = ray.xy/max(0.271,ray.z);
-        float d = q.x-0.29*q.y-0.033*sin(t);
-        float veilEnd = 1.0-smoothstep(0.19,0.311,q.y);
-        float light = bell((d-0.011)*9.1)*smoothstep(-0.13,0.19,q.y);
-        float streak = (0.311+0.717*noise2(vec2(103.71*d,0.17*cos(t))))*veilEnd;
-        light *= veilEnd*(0.491+0.73*fbm(q*9.1+vec2(sin(t),cos(t))));
-        c += vec3(0.131,0.279,0.471)*skylight*light*(streak+0.17)*smoothstep(6.0,10.0,hit.x);
+    float farZ = min(hit.x,18.9);
+    if (farZ<3.0 || ray.x>0.411) { return color; }
+    float through = 1.0;
+    vec3 sum = vec3(0.0);
+    float span = farZ/14.0;
+    float t = fract(time);
+    vec3 sky = vec3(0.191,0.361,0.577)*skylight;
+    for (int i = 0; i<14; i++) {
+        float d = (float(i)+0.5)*span;
+        vec3 p = eye+d*ray;
+        vec3 q = p*vec3(0.117,0.193,0.08333333333)-vec3(t,0.0,0.0);
+        vec2 vapor = volumeAt(q);
+        float wet = bell((p.y-0.731)*1.513);
+        float fog = smoothstep(0.27,0.711,vapor.x+0.131*wet);
+        float beam = shaft(p)*smoothstep(1.791,5.31,d);
+        float density = (0.071+0.143*wet+0.073*beam)*fog;
+        float a = 1.0-exp(-density*span);
+        float second = smoothstep(5.0,11.71,d);
+        float cloud = smoothstep(0.271,0.733,vapor.x+0.071*vapor.y);
+        vec3 source = sky*(0.073+1.511*beam+0.053*wet);
+        source += vec3(0.437,0.671,0.941)*skylight*second*(0.079+0.913*cloud)*(wet+0.271);
+        sum += source*a*through;
+        through *= 1.0-a;
     }
-    return c;
+    return mix(color,sum+through*color,smoothstep(3.0,6.31,farZ)*(1.0-smoothstep(0.191,0.411,ray.x)));
 }
-vec3 pool(vec3 eye, vec3 ray, float depth) {
+// Mirror the gallery across the pool. Each drop expands into a fading
+// packet of capillaries. Both the drop positions and the wave slope wrap.
+vec4 poolRefined(vec3 eye, vec3 ray, float depth) {
     vec3 p = eye+ray*depth;
     float t = cycle();
     vec2 q = p.xz*vec2(1.0,3.0);
-    float surge = tile(q*4.0+vec2(sin(t),cos(t)),144.0);
-    float choppy = tile(q*7.0+vec2(cos(t*2.0),sin(t*2.0)),252.0);
-    vec3 n = normalize(vec3(0.039*(surge-0.5),1.0,0.057*(choppy-0.5)));
-    vec3 bounce = reflect(ray,n);
-    vec2 h = trace(p,bounce);
-    vec3 c = shade(p,bounce,h);
-    c = veil(p,bounce,h,c);
-    float fresnel = 0.119+0.811*pow(1.0-sat(-dot(ray,n)),3.13);
-    float ripple = 1.0+0.047*sin(6.283185307*fract(q.y/36.0)*1782.0+surge*2.711+9.0*t);
-    float edge = smoothstep(0.0,0.131,0.163-stoneAt(vec2(p.x+2.7,p.z)).y);
-    return vec3(0.007,0.007,0.011)+c*pools*(fresnel+0.391)*ripple*(0.61+0.39*edge);
+    float surge = tile(q*3.5-vec2(0.0,0.331*sin(t)),126.0);
+    float choppy = tile(q*6.5+vec2(0.317*cos(t*2.0),0.491*sin(t)),234.0);
+    vec2 cell = floor(p.xz);
+    float seed = hashCell(vec2(cell.x,cell.y-12.0*floor(cell.y/12.0)));
+    float age = fract(5.0*fract(time)+seed*41.3);
+    vec2 delta = fract(p.xz)-vec2(0.37+0.26*seed,0.51+0.11*cos(73.1*seed));
+    float radius = length(delta);
+    float s = radius-0.359*age;
+    float ring = sin(s*229.7)*bell(s*17.0)*sq(sin(3.14159*age))*smoothstep(0.17,0.67,seed);
+    vec2 ripple = 0.017*ring*delta/max(0.011,radius);
+    vec3 n = normalize(vec3(0.017*(surge-0.5)+ripple.x,1.0,0.027*(choppy-0.5)+ripple.y));
+    float fresnel = 0.147+0.791*pow(1.0-sat(-dot(ray,n)),3.0);
+    float edge = smoothstep(0.0,0.141,0.163-stone(chart(p,1),1));
+    return vec4(reflect(ray,n),pools*(fresnel+0.37)*(0.59+0.41*edge));
 }
 vec4 draw(vec2 uv) {
     vec3 eye = camera();
     vec3 ray = viewRay(uv);
-    vec2 h = trace(eye,ray);
+    vec4 record = gatherHit(uv);
+    vec2 h = record.xy;
     vec3 c = vec3(0.0);
-    if (h.y<0.5) { c = pool(eye,ray,h.x); }
-    else { c = shade(eye,ray,h); }
-    // Reserve the sign of depth for the pool reconstruction footprint.
     float z = h.x;
-    if (h.y < 0.5) { z = -z; }
+    vec3 origin = eye;
+    vec3 dir = ray;
+    float gain = 1.0;
+    if (record.z<0.0) {
+        z = (eye.y-0.163)/min(-0.0001,ray.y);
+        vec4 bounce = poolRefined(eye,ray,-z);
+        origin = eye-ray*z;
+        dir = bounce.xyz;
+        gain = bounce.w;
+    }
+    c = shade(origin,dir,h);
+    if (record.w>0.0 && record.w<1.0) {
+        float upper = smoothstep(4.51,5.551,origin.y+dir.y*h.x);
+        vec3 lip = vec3(0.073,0.163,0.27)*skylight;
+        if (h.y==6.0) { c = mix(lip,c,mix(sq(record.w),1.0,upper)); }
+        else { c = mix(c,lip*4.1,record.w*(1.0-upper)); }
+    }
+    if (z<0.0) {
+        c = vec3(0.013,0.009,0.009)+c*gain/(vec3(1.0)+0.419*c);
+        h = vec2(-z,5.0);
+    }
     return vec4(veil(eye,ray,h,c),z);
 }
 

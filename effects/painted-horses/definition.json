@@ -135,18 +135,42 @@
       "format": "rgba32f"
     },
     "_rock": {
-      "width": 588,
+      "width": 513,
       "height": 768,
       "format": "rgba32f"
     },
     "_world": {
       "width": {
-        "scale": 0.768
+        "scale": 1
       },
       "height": {
-        "scale": 0.768
+        "scale": 1
       },
       "format": "rgba16f"
+    },
+    "_ridge": {
+      "width": 128,
+      "height": 192,
+      "format": "rgba32f"
+    },
+    "_rim": {
+      "width": 32,
+      "height": 48,
+      "format": "rgba32f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_contact": {
+      "width": {
+        "scale": 0.611
+      },
+      "height": {
+        "scale": 0.611
+      },
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -167,14 +191,59 @@
       }
     },
     {
+      "name": "ridge",
+      "program": "ridge",
+      "inputs": {
+        "rockTex": "_rock"
+      },
+      "outputs": {
+        "color": "_ridge"
+      }
+    },
+    {
+      "name": "rim",
+      "program": "rim",
+      "inputs": {
+        "ridgeTex": "_ridge"
+      },
+      "outputs": {
+        "color": "_rim"
+      }
+    },
+    {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "contact",
+      "program": "contact",
+      "inputs": {
+        "rockTex": "_rock",
+        "ridgeTex": "_ridge",
+        "rimTex": "_rim"
+      },
+      "outputs": {
+        "color": "_contact"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "paintTex": "_paint",
-        "rockTex": "_rock"
+        "rockTex": "_rock",
+        "contactTex": "_contact",
+        "vaporTex": "_vapor"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {
