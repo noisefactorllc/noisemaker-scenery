@@ -26,27 +26,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
@@ -64,9 +43,8 @@ fn expose(c: vec3f) -> vec3f {
 }
 
 fn lap() -> f32 { return 6.28318530718*fract(uniforms.time); }
-fn wrap(z: f32) -> f32 { return z-64.0*floor(z/64.0); }
+
 fn runZ() -> f32 { return 64.0*fract(uniforms.travel); }
-fn cycle(n: f32) -> f32 { return n-5.0*floor(n/5.0); }
 
 fn camera() -> vec3f {
     var t: f32 = lap();
@@ -83,21 +61,19 @@ fn viewRay(uv: vec2f) -> vec3f {
     var xz: vec2f = turn(vec2f(p.x,yz.y),0.079*sin(2.0*t)+0.061*(uniforms.approach-0.5));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
-fn daylight() -> vec3f {
-    return normalize(vec3f(0.817+0.134*sin(lap()),0.553+0.023*cos(lap()),1.0));
-}
-fn gauss(d: f32) -> f32 { return exp(-d*d); }
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     var light: vec3f = vec3f(0.0);
     for (var k: i32 = 0; k < 7; k++) {
-        var z: f32 = f32(k)*2.45+1.5;
+        var anchor: f32 = floor(runZ()*0.375)+f32(k)+1.0;
+        var row: f32 = anchor-24.0*floor(anchor/24.0);
+        var z: f32 = anchor*2.66666667-runZ();
         var dist: f32 = (z-eye.z)/max(0.05,ray.z);
         if (dist <= 0.25 || dist >= depth) { continue; }
         var p: vec2f = eye.xy+ray.xy*dist;
-        var span: f32 = 0.56+0.04*z;
-        var flow: vec2f = (p-(vec2f(sin(2.0*t+z),0.34*cos(t+2.03*z))))/span+vec2f(z*17.0);
+        var span: f32 = 0.61+0.103*sin(row);
+        var flow: vec2f = (p-(vec2f(sin(2.0*t+row),0.34*cos(t+2.03*row))))/span+vec2f(row*17.0);
         var cell: vec2f = floor(flow);
         var id: f32 = hashCell(cell);
         var shift: vec2f = vec2f(id,hashCell(cell+vec2f(3.0,27.0)));
@@ -108,7 +84,7 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3f(0.513,0.437,0.298)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += vec3f(0.513,0.437,0.298)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine*(1.0-smoothstep(13.0,16.0,z))/(1.0+blur*82.0);
     }
     return light*uniforms.spindrift;
 }

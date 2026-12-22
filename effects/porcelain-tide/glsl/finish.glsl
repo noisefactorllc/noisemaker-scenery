@@ -28,27 +28,6 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
@@ -66,9 +45,8 @@ vec3 expose(vec3 c) {
 }
 
 float lap() { return 6.28318530718*fract(time); }
-float wrap(float z) { return z-64.0*floor(z/64.0); }
+
 float runZ() { return 64.0*fract(travel); }
-float cycle(float n) { return n-5.0*floor(n/5.0); }
 
 vec3 camera() {
     float t = lap();
@@ -85,21 +63,19 @@ vec3 viewRay(vec2 uv) {
     vec2 xz = turn(vec2(p.x,yz.y),0.079*sin(2.0*t)+0.061*(approach-0.5));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
-vec3 daylight() {
-    return normalize(vec3(0.817+0.134*sin(lap()),0.553+0.023*cos(lap()),1.0));
-}
-float gauss(float d) { return exp(-d*d); }
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
     vec3 light = vec3(0.0);
     for (int k = 0; k < 7; k++) {
-        float z = float(k)*2.45+1.5;
+        float anchor = floor(runZ()*0.375)+float(k)+1.0;
+        float row = anchor-24.0*floor(anchor/24.0);
+        float z = anchor*2.66666667-runZ();
         float dist = (z-eye.z)/max(0.05,ray.z);
         if (dist <= 0.25 || dist >= depth) { continue; }
         vec2 p = eye.xy+ray.xy*dist;
-        float span = 0.56+0.04*z;
-        vec2 flow = (p-(vec2(sin(2.0*t+z),0.34*cos(t+2.03*z))))/span+vec2(z*17.0);
+        float span = 0.61+0.103*sin(row);
+        vec2 flow = (p-(vec2(sin(2.0*t+row),0.34*cos(t+2.03*row))))/span+vec2(row*17.0);
         vec2 cell = floor(flow);
         float id = hashCell(cell);
         vec2 shift = vec2(id,hashCell(cell+vec2(3.0,27.0)));
@@ -110,7 +86,7 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         float r = dot(delta,delta)/sq(rad);
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3(0.513,0.437,0.298)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += vec3(0.513,0.437,0.298)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine*(1.0-smoothstep(13.0,16.0,z))/(1.0+blur*82.0);
     }
     return light*spindrift;
 }

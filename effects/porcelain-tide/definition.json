@@ -176,6 +176,16 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_peak": {
+      "width": 96,
+      "height": 112,
+      "format": "rgba32f"
+    },
+    "_sieve": {
+      "width": 320,
+      "height": 128,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -185,6 +195,16 @@
       "inputs": {},
       "outputs": {
         "color": "_salt"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "saltTex": "_salt"
+      },
+      "outputs": {
+        "color": "_peak"
       }
     },
     {
@@ -206,12 +226,24 @@
       }
     },
     {
+      "name": "sieve",
+      "program": "sieve",
+      "inputs": {
+        "poseTex": "_pose",
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_sieve"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "saltTex": "_salt",
         "poseTex": "_pose",
-        "boundsTex": "_bounds"
+        "peakTex": "_peak",
+        "sieveTex": "_sieve"
       },
       "outputs": {
         "color": "_world"
