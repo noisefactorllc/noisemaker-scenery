@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
 struct Uniforms {
     resolution: vec2f,
     time: f32,
@@ -17,16 +20,15 @@ struct Uniforms {
 @group(0) @binding(2) var worldTex: texture_2d<f32>;
 
 fn softThreshold(c: vec3f, thresh: f32) -> vec3f {
-    let l = max(c.r, max(c.g, c.b));
+    let l = dot(c, vec3f(0.31, 0.57, 0.12));
     let w = smoothstep(thresh, thresh + 0.55, l);
-    return max(c - vec3f(thresh * 0.72), vec3f(0.0)) * w;
+    return max(c - vec3f(thresh * 0.69), vec3f(0.0)) * (w * 0.43);
 }
 
-@fragment
-fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let uv = pos.xy / max(uniforms.resolution * 0.5, vec2f(1.0));
+fn draw(pixel: vec2f) -> vec4f {
+    let uv = pixel / max(uniforms.resolution * 0.5, vec2f(1.0));
     let px = 1.0 / max(uniforms.resolution, vec2f(1.0));
-    let thresh = mix(0.88, 0.74, clamp(uniforms.lanterns, 0.0, 1.0));
+    let thresh = mix(0.79, 0.61, clamp(uniforms.lanterns, 0.0, 1.0));
 
     var acc = vec3f(0.0);
     var wSum = 0.0;
@@ -45,3 +47,6 @@ fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let tint = mix(vec3f(1.04, 0.96, 0.88), vec3f(1.10, 0.94, 0.82), clamp(uniforms.dusk, 0.0, 1.0));
     return vec4f(glow * tint, 1.0);
 }
+
+@fragment
+fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f { return draw(pos.xy); }

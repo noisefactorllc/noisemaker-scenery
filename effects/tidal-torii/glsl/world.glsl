@@ -1,6 +1,9 @@
 #version 300 es
-precision highp float;
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
 
+precision highp float;
+precision highp int;
 uniform vec2 resolution;
 uniform float time;
 uniform float travel;
@@ -11,652 +14,687 @@ uniform float mist;
 uniform float ripple;
 uniform float weathering;
 uniform float drift;
-
+uniform highp sampler2D rockTex;
+in vec2 v_texCoord;
 out vec4 fragColor;
 
-const float PI = 3.14159265359;
-const float TAU = 6.28318530718;
-const float BAY_Z = 5.4;
-const float TORO_Z = 2.7;
-const float PERIOD_Z = 10.8;
-
-float sat(float x) { return clamp(x, 0.0, 1.0); }
-float wrapMod(float x, float m) { return x - m * floor(x / m); }
-
-float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+float hashCell(vec2 p) {
+    uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
 float noise2(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    f = f*f*(vec2(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
 }
 
-float fbm4(vec2 p) {
-    float s = 0.0;
-    float a = 0.5;
-    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-    for (int i = 0; i < 4; i++) {
-        s += a * noise2(p);
-        p = rot * p * 2.03 + vec2(17.3, 11.7);
-        a *= 0.5;
+float sat(float a) { return clamp(a,0.0,1.0); }
+float sq(float a) { return a*a; }
+vec2 turn(vec2 p, float a) {
+    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+}
+
+float season() { return 6.28318530718*fract(time); }
+float bell(float a) { return exp(-a*a); }
+float hills(vec2 q) {
+    float a = noise2(q);
+    vec2 v = vec2(q.x*1.623+q.y*1.217,q.x*1.217-q.y*1.623);
+    float b = noise2(v+vec2(7.1,11.9));
+    float c = noise2(q*4.139+vec2(3.81,2.93));
+    float d = noise2(v*4.133+vec2(17.73,3.71));
+    return 0.521*a+0.271*b+0.139*c+0.069*d;
+}
+
+float channel() { return 18.9*fract(travel); }
+float waterline() { return 0.129*tide-0.071; }
+vec3 eyePoint() {
+    float t = season();
+    return vec3(0.51*(drift-0.5)+0.097*sin(t),1.411+0.061*sin(t)+0.097*tide,0.0);
+}
+vec3 primary(vec2 uv) {
+    float ar = resolution.x/resolution.y;
+    float portrait = 1.0-smoothstep(0.61,1.33,ar);
+    vec2 film = (uv-vec2(0.5))*resolution/max(min(resolution.y,resolution.x*1.032),resolution.x*0.481);
+    vec2 yz = turn(vec2(film.y,0.947-0.129*portrait),-0.063-0.009*cos(season())-0.051*portrait);
+    vec2 xz = turn(vec2(film.x,yz.y),eyePoint().x*0.059);
+    return vec3(xz.x/xz.y,yz.x/xz.y,1.0);
+}
+float handed(float x) { return 2.0*step(0.0,x)-1.0; }
+float wrap(float x,float y) { return x-y*floor(x/y); }
+vec3 keyLight() { return normalize(vec3(0.899,0.167+0.061*dusk,0.137)); }
+vec3 inverseRay(vec3 d) {
+    return (2.0*step(vec3(0.0),d)-vec3(1.0))/max(abs(d),vec3(0.000001));
+}
+// The length of the outward normal carries the surface id. All distances
+// are measured along the axis of the channel, including reflected hits.
+vec4 timber(vec4 hit,vec3 q,vec3 inv,vec3 size,float low,float material) {
+    vec3 middle = -q*inv;
+    vec3 extent = abs(inv)*size;
+    vec3 a = middle-extent;
+    vec3 b = middle+extent;
+    float z = max(max(a.x,a.y),a.z);
+    float endZ = min(min(b.x,b.y),b.z);
+    if (z>=hit.w || z<=low || z>endZ) { return hit; }
+    vec3 n = vec3(0.0,0.0,-1.0);
+    if (z==a.y) { n = vec3(0.0,-handed(inv.y),0.0); }
+    if (z==a.x) { n = vec3(-handed(inv.x),0.0,0.0); }
+    return vec4(n*material,z);
+}
+vec4 post(vec4 hit,vec3 q,vec3 d,vec2 section,vec2 radii,float lean,float low,float material) {
+    float m = (radii.y-radii.x)/(section.y-section.x);
+    float r = radii.x+(q.y-section.x)*m;
+    vec2 p = vec2(q.x-q.y*lean,q.z);
+    vec2 v = vec2(d.x-d.y*lean,1.0);
+    float a = dot(v,v)-sq(m*d.y);
+    float b = dot(v,p)-r*m*d.y;
+    float c = dot(p,p)-r*r;
+    float delta = b*b-a*c;
+    if (delta<0.0) { return hit; }
+    float z = (-b-sqrt(delta))/a;
+    float y = q.y+d.y*z;
+    if (z>low && z<hit.w && y>=section.x && y<=section.y) {
+        vec2 n = p+v*z;
+        return vec4(material*normalize(vec3(n.x,-m*(r+m*d.y*z)-lean*n.x,n.y)),z);
     }
-    return s;
+    return hit;
 }
-
-float sdBox(vec3 p, vec3 b) {
-    vec3 q = abs(p) - b;
-    return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
-}
-
-float sdCylY(vec3 p, float r, float h) {
-    vec2 d = abs(vec2(length(p.xz), p.y)) - vec2(r, h);
-    return min(max(d.x, d.y), 0.0) + length(max(d, vec2(0.0)));
-}
-
-// Fast analytic twilight gradient (zero fbm calls -> used for fog, env specular & horizon merge!)
-vec3 evalHazeCol(vec3 rd) {
-    float dsk = sat(dusk);
-    float h = sat(rd.y);
-    float sunX = sat(0.45 + 0.62 * rd.x);
-    vec3 zenith = mix(vec3(0.055, 0.075, 0.20), vec3(0.085, 0.095, 0.24), dsk);
-    vec3 midLeft = mix(vec3(0.15, 0.14, 0.30), vec3(0.22, 0.16, 0.34), dsk);
-    vec3 midRight = mix(vec3(0.42, 0.28, 0.34), vec3(0.62, 0.36, 0.32), dsk);
-    vec3 horizLeft = mix(vec3(0.28, 0.22, 0.34), vec3(0.42, 0.27, 0.38), dsk);
-    vec3 horizRight = mix(vec3(0.56, 0.36, 0.28), vec3(0.76, 0.45, 0.29), dsk);
-
-    vec3 horiz = mix(horizLeft, horizRight, smoothstep(0.10, 0.90, sunX));
-    vec3 mid = mix(midLeft, midRight, smoothstep(0.15, 0.94, sunX));
-    vec3 col = mix(horiz, mid, smoothstep(0.01, 0.24, h));
-    col = mix(col, zenith, smoothstep(0.18, 0.72, h));
-    return col;
-}
-
-// Full twilight sky with streaked rose-violet dusk clouds & layered Seto Inland Sea mountain headlands
-vec3 evalSky(vec3 rd, float t) {
-    float dsk = sat(dusk);
-    float sunX = sat(0.45 + 0.62 * rd.x);
-    vec3 col = evalHazeCol(rd);
-
-    // Warm apricot sunset afterglow strictly on the RIGHT horizon (matching reference!)
-    vec3 sunDir = normalize(vec3(0.66, 0.08, 0.74));
-    float sDot = sat(dot(rd, sunDir));
-    col += mix(vec3(0.18, 0.10, 0.06), vec3(0.32, 0.16, 0.08), dsk) * pow(sDot, 5.0);
-
-    // Delicate backlit twilight clouds (strictly seamless in t)
-    if (rd.y > 0.005) {
-        vec2 cUV = rd.xz / (rd.y + 0.19);
-        vec2 driftC = vec2(0.08 * sin(t), 0.05 * cos(t));
-        float w1 = fbm4(cUV * vec2(0.44, 1.45) + vec2(2.7, -1.5) + driftC);
-        float w2 = noise2(cUV * vec2(1.15, 2.85) + vec2(w1 * 1.5, -w1 * 0.7));
-        float cloud = smoothstep(0.40, 0.76, w1 * 0.68 + w2 * 0.32);
-        cloud *= smoothstep(0.01, 0.10, rd.y) * (1.0 - smoothstep(0.45, 0.86, rd.y));
-        vec3 cloudLit = mix(vec3(0.32, 0.20, 0.32), vec3(0.84, 0.46, 0.32), smoothstep(0.15, 0.88, sunX));
-        vec3 cloudShade = mix(vec3(0.10, 0.10, 0.21), vec3(0.24, 0.15, 0.24), smoothstep(0.20, 0.90, sunX));
-        vec3 cCol = mix(cloudShade, cloudLit, smoothstep(0.30, 0.76, w2));
-        col = mix(col, cCol, cloud * 0.64);
+// Clip against a gently curved beam. At each end the roof sweeps
+// upward. The curved upper and lower faces share the same quadratic.
+vec4 lintel(vec4 hit,vec3 q,vec3 d,vec3 inv,vec3 size,float bend,float low,float material) {
+    float mid = -q.x*inv.x;
+    float width = size.x*abs(inv.x);
+    float first = max(mid-width,-q.z-size.z);
+    float stop = min(min(mid+width,-q.z+size.z),hit.w);
+    if (stop<=max(first,low)) { return hit; }
+    float entryX = q.x+d.x*first;
+    float y = q.y+d.y*first-bend*entryX*entryX;
+    if (first>low && abs(y)<=size.y) {
+        vec3 normal = vec3(0.0,0.0,-1.0);
+        if (first==mid-width) { normal = vec3(handed(entryX),0.0,0.0); }
+        return vec4(normal*material,first);
     }
-
-    // Layered dark indigo-violet Seto Inland Sea island headlands framing the horizon
-    float az = atan(rd.x, max(rd.z, 0.001));
-    float elev = rd.y;
-    if (elev > -0.004 && elev < 0.14) {
-        float ridgeFar = (0.022 + 0.016 * sin(az * 5.2 + 0.8) + 0.009 * sin(az * 11.4 - 1.2)) * smoothstep(0.02, 0.32, abs(az));
-        float ridgeMid = (0.048 + 0.026 * sin(az * 4.1 - 0.5) + 0.014 * cos(az * 9.5 + 2.0)) * smoothstep(0.14, 0.46, abs(az));
-        float ridgeNear = (0.074 + 0.028 * sin(az * 3.4 + 1.4) + 0.012 * noise2(vec2(az * 18.0, 8.2))) * smoothstep(0.32, 0.62, abs(az));
-
-        float mFar = 1.0 - smoothstep(ridgeFar - 0.003, ridgeFar + 0.003, elev);
-        float mMid = 1.0 - smoothstep(ridgeMid - 0.003, ridgeMid + 0.003, elev);
-        float mNear = 1.0 - smoothstep(ridgeNear - 0.0025, ridgeNear + 0.0025, elev);
-        vec3 farCol = mix(vec3(0.12, 0.12, 0.21), vec3(0.24, 0.17, 0.23), smoothstep(0.15, 0.90, sunX));
-        vec3 midCol = mix(vec3(0.065, 0.08, 0.14), vec3(0.15, 0.12, 0.16), smoothstep(0.15, 0.90, sunX));
-        vec3 nearCol = mix(vec3(0.032, 0.048, 0.075), vec3(0.085, 0.078, 0.10), smoothstep(0.15, 0.90, sunX));
-        float pineTex = 0.80 + 0.34 * noise2(vec2(az * 95.0, elev * 180.0));
-        col = mix(col, farCol, mFar * 0.84);
-        col = mix(col, midCol, mMid * 0.92);
-        col = mix(col, nearCol * pineTex, mNear * 0.98);
-    }
-    return col;
+    float a = bend*d.x*d.x;
+    float b = 2.0*entryX*bend*d.x-d.y;
+    float side = handed(y);
+    float c = side*size.y-y;
+    float disc = b*b-4.0*a*c;
+    if (disc<0.0) { return hit; }
+    float f = -0.5*(b+handed(b)*sqrt(disc));
+    float u = c/(handed(f)*max(0.0000001,abs(f)));
+    float v = f/max(0.0000001,a);
+    if (u<0.0 || (v>0.0 && v<u)) { u = v; }
+    float z = first+u;
+    if (z<=max(first,low) || z>=stop) { return hit; }
+    vec3 normal = normalize(vec3(-2.0*bend*(q.x+d.x*z),1.0,0.0));
+    return vec4(material*side*normal,z);
 }
-
-// ---------- Myojin Torii Gate SDF ----------
-vec2 mapTorii(vec3 q, float bayMod) {
-    float ax = abs(q.x);
-
-    float hFrac = sat(q.y / 4.72);
-    float pilX = mix(1.94, 1.78, hFrac);
-    float pilR = mix(0.255, 0.212, hFrac);
-    float dPil = sdCylY(vec3(ax - pilX, q.y - 2.34, q.z), pilR, 2.40);
-    float dCollar = sdCylY(vec3(ax - 1.78, q.y - 4.56, q.z), 0.258, 0.075);
-    dPil = min(dPil, dCollar);
-
-    float nemBump = 0.018 * (sin(atan(q.z, ax - 1.94) * 7.0 + bayMod * 3.1) * cos(q.y * 19.0));
-    float dNem = sdCylY(vec3(ax - 1.94, q.y - 0.16, q.z), 0.300 + 0.022 * (1.0 - sat(q.y * 2.1)) + nemBump, 0.44);
-
-    float dNuki = sdBox(vec3(ax, q.y - 3.74, q.z), vec3(2.96, 0.145, 0.105));
-    float dWedge = sdBox(vec3(abs(ax - 1.815) - 0.25, q.y - 3.74, q.z), vec3(0.065, 0.185, 0.125));
-
-    float dStrut = sdBox(vec3(ax, q.y - 4.22, q.z), vec3(0.115, 0.42, 0.095));
-    float dPlaqueFrame = sdBox(vec3(ax, q.y - 4.24, q.z), vec3(0.24, 0.32, 0.128));
-    float dPlaqueFace = sdBox(vec3(ax, q.y - 4.24, abs(q.z) - 0.122), vec3(0.17, 0.25, 0.018));
-
-    float curve = 0.044 * pow(max(0.0, ax - 0.65), 2.10);
-    float tipSlopeShim = max(0.0, (q.y - 4.70 - curve) * 0.42);
-    float tipSlopeKas  = max(0.0, (q.y - 4.92 - curve) * 0.55);
-
-    float dShim = sdBox(vec3(ax, q.y - (4.70 + curve), q.z), vec3(3.38 + tipSlopeShim, 0.155, 0.185));
-    float kasHalfW = 3.68 + tipSlopeKas;
-    float dKas = sdBox(vec3(ax, q.y - (4.94 + curve), q.z), vec3(kasHalfW, 0.125, 0.265));
-    float dKasRim = sdBox(vec3(ax, q.y - (5.05 + curve), q.z), vec3(kasHalfW + 0.06, 0.042, 0.295));
-    dKas = min(dKas, dKasRim);
-
-    float dRed = min(min(dPil, dNuki), min(dStrut, dShim));
-    float dBlack = min(min(dKas, dWedge), dPlaqueFrame);
-
-    vec2 res = vec2(dRed, 1.0);
-    if (dBlack < res.x) { res = vec2(dBlack, 2.0); }
-    if (dNem < res.x)   { res = vec2(dNem, 3.0); }
-    if (dPlaqueFace < res.x) { res = vec2(dPlaqueFace, 4.0); }
-    return res;
-}
-
-// ---------- Carved Granite Toro Stone Lantern SDF ----------
-vec2 mapToro(vec3 q) {
-    float dBase0 = sdBox(q - vec3(0.0, 0.09, 0.0), vec3(0.46, 0.09, 0.46)) - 0.015;
-    float dBase1 = sdBox(q - vec3(0.0, 0.24, 0.0), vec3(0.36, 0.08, 0.36)) - 0.012;
-
-    float sy = sat((q.y - 0.30) / 0.82);
-    float sRad = mix(0.24, 0.165, sin(sy * PI)) + 0.03 * (1.0 - sy);
-    float dShaft = sdCylY(q - vec3(0.0, 0.71, 0.0), sRad, 0.43);
-
-    float cy = sat((q.y - 1.10) / 0.24);
-    float cHalf = mix(0.22, 0.36, cy);
-    float dChudai = sdBox(q - vec3(0.0, 1.22, 0.0), vec3(cHalf, 0.115, cHalf)) - 0.018;
-
-    vec3 qf = q - vec3(0.0, 1.54, 0.0);
-    float dCore = sdBox(qf, vec3(0.205, 0.195, 0.205));
-    vec3 qc = vec3(abs(qf.x) - 0.22, qf.y, abs(qf.z) - 0.22);
-    float dPosts = sdBox(qc, vec3(0.042, 0.215, 0.042));
-    float dLatH = sdBox(vec3(qf.x, abs(qf.y) - 0.065, qf.z), vec3(0.222, 0.014, 0.222));
-    float dLatV1 = sdBox(vec3(qf.x, qf.y, qf.z), vec3(0.015, 0.20, 0.222));
-    float dLatV2 = sdBox(vec3(qf.x, qf.y, qf.z), vec3(0.222, 0.20, 0.015));
-    float dLattice = min(dLatH, min(dLatV1, dLatV2));
-
-    vec3 qr = q - vec3(0.0, 1.88, 0.0);
-    float rh = clamp(qr.y, -0.16, 0.20);
-    float rFrac = sat((rh + 0.16) / 0.36);
-    float eaveCurl = 0.075 * pow(max(abs(qr.x), abs(qr.z)), 2.0);
-    float roofHalf = mix(0.56, 0.15, pow(rFrac, 0.78));
-    float dRoof = sdBox(vec3(qr.x, qr.y - eaveCurl, qr.z), vec3(roofHalf, 0.16, roofHalf)) - 0.022;
-    float dEave = sdBox(q - vec3(0.0, 1.75, 0.0), vec3(0.32, 0.04, 0.32));
-
-    float dFinBase = sdCylY(q - vec3(0.0, 2.07, 0.0), 0.125, 0.045);
-    float dHoju = length((q - vec3(0.0, 2.20, 0.0)) * vec3(1.15, 0.78, 1.15)) - 0.11;
-
-    float dStone = min(min(dBase0, dBase1), min(dShaft, dChudai));
-    dStone = min(dStone, min(min(dPosts, dEave), min(dRoof, min(dFinBase, dHoju))));
-
-    vec2 res = vec2(dStone, 1.0);
-    if (dCore < res.x)    { res = vec2(dCore, 2.0); }
-    if (dLattice < res.x) { res = vec2(dLattice, 3.0); }
-    return res;
-}
-
-// ---------- Craggy Angular Volcanic Basalt Boulder Causeway Dikes ----------
-float dikeHeight(vec2 xz) {
-    float ax = abs(xz.x);
-    float ridge = smoothstep(3.45, 4.30, ax) * (1.0 - smoothstep(5.95, 7.15, ax));
-    if (ridge <= 0.001) { return -0.35; }
-    float angZ = xz.y * (TAU / PERIOD_Z);
-    // Sharp angular ridged basalt blocks instead of smooth sine hills!
-    float r1 = 1.0 - abs(sin(angZ * 5.0 + ax * 2.4));
-    float r2 = 1.0 - abs(cos(angZ * 9.0 - ax * 3.8 + r1 * 1.1));
-    float r3 = 1.0 - abs(sin(angZ * 17.0 + ax * 6.2));
-    float crag = 0.22 * r1 * r1 + 0.12 * r2 - 0.06 * r3;
-    float localZ = abs(wrapMod(xz.y, TORO_Z) - 0.5 * TORO_Z);
-    float padMask = 1.0 - smoothstep(0.45, 0.88, length(vec2(ax - 4.78, localZ)));
-    float rawH = -0.18 + ridge * (0.42 + crag);
-    return mix(rawH, 0.45, padMask * 0.88);
-}
-
-vec3 evalLanternLight(vec3 p, vec3 n, float zScroll, float t) {
-    float lBoost = 0.24 + 1.20 * sat(lanterns);
-    float pz = p.z + zScroll;
-    float idx = floor(pz / TORO_Z);
-    vec3 acc = vec3(0.0);
-    for (int di = -1; di <= 1; di++) {
-        float k = idx + float(di);
-        float lz = (k + 0.5) * TORO_Z - zScroll;
-        float kMod = wrapMod(k, 4.0);
-        float side = (p.x >= 0.0) ? 1.0 : -1.0;
-        vec3 lp = vec3(side * 4.78, 1.98, lz);
-        vec3 toL = lp - p;
-        float d2 = dot(toL, toL);
-        float invD = inversesqrt(max(d2, 0.02));
-        float ndl = max(dot(n, toL * invD), 0.14);
-        float flick = 0.93 + 0.07 * sin(2.0 * t + kMod * 1.9 + side * 1.3);
-        float att = 1.0 / (1.0 + 0.24 * d2);
-        acc += vec3(1.65, 0.84, 0.24) * (ndl * att * lBoost * flick);
-    }
-    return acc;
-}
-
-// ---------- Fast Analytic Z-Bay Trace for Myojin Torii Gates ----------
-bool traceToriiBays(vec3 eye, vec3 ray, float tMax, float zScroll, float t, bool isRefl, out float outT, out vec3 outN, out vec3 outCol) {
-    outT = tMax;
-    outN = vec3(0.0, 0.0, -1.0);
-    outCol = vec3(0.0);
-    if (ray.z < 0.02) { return false; }
-
-    float pzStart = max(0.0, eye.z) + zScroll;
-    float b0 = floor((pzStart - 0.5) / BAY_Z);
-    int maxBays = isRefl ? 5 : 8;
-    int maxSteps = isRefl ? 14 : 20;
-    bool hitAny = false;
-    vec3 sunDir = normalize(vec3(0.66, 0.12, 0.74));
-    float wth = sat(weathering);
-    float dsk = sat(dusk);
-
-    for (int bk = 0; bk < 8; bk++) {
-        if (bk >= maxBays) { break; }
-        float bIdx = b0 + float(bk);
-        float bayZ = (bIdx + 0.5) * BAY_Z - zScroll;
-        float tEnter = max(0.15, (bayZ - 0.40 - eye.z) / ray.z);
-        float tExit  = min(outT, (bayZ + 0.40 - eye.z) / ray.z);
-        if (tEnter >= tExit) { continue; }
-
-        vec3 pMid = eye + ray * (0.5 * (tEnter + tExit));
-        if (abs(pMid.x) > 4.25 || pMid.y > 5.85 || pMid.y < -0.55) { continue; }
-
-        float bMod = wrapMod(bIdx, 2.0);
-        float tm = tEnter;
-        for (int s = 0; s < 20; s++) {
-            if (s >= maxSteps || tm >= tExit) { break; }
-            vec3 p = eye + ray * tm;
-            vec3 q = vec3(p.x, p.y, p.z - bayZ);
-            vec2 res = mapTorii(q, bMod);
-            if (res.x < 0.008) {
-                outT = tm;
-                hitAny = true;
-                float e = 0.005;
-                vec3 k1 = vec3(1.0, -1.0, -1.0);
-                vec3 k2 = vec3(-1.0, -1.0, 1.0);
-                vec3 k3 = vec3(-1.0, 1.0, -1.0);
-                vec3 k4 = vec3(1.0, 1.0, 1.0);
-                vec3 n = normalize(
-                    k1 * mapTorii(q + k1 * e, bMod).x + k2 * mapTorii(q + k2 * e, bMod).x +
-                    k3 * mapTorii(q + k3 * e, bMod).x + k4 * mapTorii(q + k4 * e, bMod).x
-                );
-
-                float grain = fbm4(vec2(q.x * 11.5 + bMod * 4.1, q.y * 1.4 + q.z * 3.0));
-                float peel = smoothstep(0.54, 0.84, noise2(vec2(q.x * 9.5 + q.z * 5.2, q.y * 3.2 + bMod * 7.0)));
-                float wetRim = 1.0 - smoothstep(0.08, 0.80, q.y);
-                float jointShade = 1.0 - 0.36 * smoothstep(3.45, 3.80, q.y) * (1.0 - smoothstep(3.80, 4.02, q.y));
-                jointShade *= 1.0 - 0.32 * smoothstep(4.42, 4.74, q.y) * (1.0 - smoothstep(4.74, 4.92, q.y));
-
-                vec3 albedo = vec3(0.46, 0.078, 0.036);
-                float rough = 0.42;
-                if (res.y < 1.5) {
-                    vec3 freshRed = vec3(0.54, 0.088, 0.038);
-                    vec3 agedTimber = vec3(0.18, 0.055, 0.030);
-                    albedo = mix(freshRed * (0.84 + 0.24 * grain), agedTimber, peel * (0.14 + 0.42 * wth));
-                    albedo = mix(albedo, vec3(0.06, 0.025, 0.016), wetRim * 0.70);
-                    albedo *= jointShade;
-                    rough = mix(0.45, 0.18, wetRim);
-                } else if (res.y < 2.5) {
-                    albedo = mix(vec3(0.028, 0.030, 0.038), vec3(0.075, 0.072, 0.082), grain);
-                    rough = 0.30;
-                } else if (res.y < 3.5) {
-                    float barn = fbm4(vec2(atan(q.z, abs(q.x) - 1.94) * 9.0, q.y * 16.0 + bMod * 3.0));
-                    albedo = mix(vec3(0.018, 0.020, 0.024), vec3(0.11, 0.115, 0.078), smoothstep(0.44, 0.76, barn) * (0.45 + 0.55 * wth));
-                    albedo = mix(albedo, vec3(0.025, 0.065, 0.022), smoothstep(0.55, 0.85, grain) * wetRim * 0.75);
-                    rough = 0.22;
-                } else {
-                    float stroke = smoothstep(0.62, 0.86, noise2(vec2(q.x * 26.0, q.y * 12.0)));
-                    float centerMask = (1.0 - smoothstep(0.03, 0.11, abs(q.x))) * (1.0 - smoothstep(0.04, 0.19, abs(q.y - 4.24)));
-                    albedo = mix(vec3(0.022, 0.018, 0.016), vec3(0.58, 0.40, 0.14), stroke * centerMask);
-                    rough = 0.28;
-                }
-
-                float ndl = sat(dot(n, sunDir));
-                vec3 sunCol = mix(vec3(0.72, 0.40, 0.26), vec3(1.06, 0.56, 0.30), dsk);
-                vec3 skyAmb = mix(vec3(0.10, 0.12, 0.24), vec3(0.32, 0.20, 0.26), sat(n.x * 0.5 + 0.5)) * (0.42 + 0.58 * sat(n.y * 0.5 + 0.5));
-                vec3 waterBounce = mix(vec3(0.18, 0.14, 0.18), vec3(0.38, 0.24, 0.18), dsk) * sat(-n.y * 0.65 + 0.35) * (0.38 + 0.62 * exp(-q.y * 0.45));
-                vec3 lanLit = evalLanternLight(p, n, zScroll, t) * 0.40;
-
-                vec3 hVec = normalize(sunDir - ray);
-                float spec = pow(sat(dot(n, hVec)), mix(28.0, 10.0, rough)) * (0.32 - 0.20 * rough);
-                float fres = pow(1.0 - sat(dot(n, -ray)), 4.0) * 0.20;
-                vec3 envSpec = evalHazeCol(reflect(ray, n)) * fres * (1.0 - rough * 0.6);
-
-                outN = n;
-                outCol = albedo * (skyAmb + sunCol * ndl * 0.88 + waterBounce + lanLit) + sunCol * spec + envSpec;
-                break;
+vec4 portals(vec3 eye,vec3 d,float low,vec4 under) {
+    vec3 inv = inverseRay(d);
+    vec4 hit = under;
+    float first = 9.411-channel();
+    first += 9.45*ceil((low-first-0.371)/9.45);
+    for (int i = 0; i<12; i++) {
+        float site = first+9.45*float(i);
+        if (site-0.371>=hit.w) { break; }
+        vec3 q = eye-vec3(0.0,0.0,site);
+        vec2 center = eye.xy+site*d.xy;
+        float x = abs(center.x);
+        if (x>3.773+0.371*abs(d.x)) { break; }
+        if (center.y>5.957+0.371*abs(d.y)) { break; }
+        float side = handed(center.x);
+        if (abs(x-1.991)<0.441+0.371*abs(d.x)) {
+            vec3 root = q-vec3(2.087*side,0.0,0.0);
+            hit = post(hit,root,d,vec2(-0.351,5.187),vec2(0.291,0.211),-0.033*side,low,1.0);
+            if (center.y<1.421) {
+                hit = post(hit,root,d,vec2(-0.35,1.017),vec2(0.319,0.291),-0.033*side,low,3.0);
+                hit = post(hit,root,d,vec2(0.991,1.047),vec2(0.297,0.291),-0.033*side,low,3.0);
             }
-            tm += max(0.016, res.x * 0.90);
-        }
-        if (hitAny) { break; }
-    }
-    return hitAny;
-}
-
-// ---------- Fast Analytic Z-Bay Trace for Carved Stone Toro Lanterns ----------
-bool traceToroBays(vec3 eye, vec3 ray, float tMax, float zScroll, float t, bool isRefl, out float outT, out vec3 outN, out vec3 outCol) {
-    outT = tMax;
-    outN = vec3(0.0, 0.0, -1.0);
-    outCol = vec3(0.0);
-    if (ray.z < 0.02 || (abs(eye.x) < 3.0 && abs(ray.x) < 0.13)) { return false; }
-
-    float pzStart = max(0.0, eye.z) + zScroll;
-    float k0 = floor((pzStart - 0.65) / TORO_Z);
-    int maxBays = isRefl ? 6 : 10;
-    int maxSteps = isRefl ? 12 : 18;
-    bool hitAny = false;
-    vec3 sunDir = normalize(vec3(0.66, 0.12, 0.74));
-    float dsk = sat(dusk);
-    float lBoost = 0.28 + 1.22 * sat(lanterns);
-
-    for (int kk = 0; kk < 10; kk++) {
-        if (kk >= maxBays) { break; }
-        float kIdx = k0 + float(kk);
-        float bayZ = (kIdx + 0.5) * TORO_Z - zScroll;
-        float tEnter = max(0.15, (bayZ - 0.65 - eye.z) / ray.z);
-        float tExit  = min(outT, (bayZ + 0.65 - eye.z) / ray.z);
-        if (tEnter >= tExit) { continue; }
-
-        vec3 pMid = eye + ray * (0.5 * (tEnter + tExit));
-        float side = (pMid.x >= 0.0) ? 1.0 : -1.0;
-        if (abs(abs(pMid.x) - 4.78) > 0.76 || pMid.y < 0.36 || pMid.y > 2.86) { continue; }
-
-        float kMod = wrapMod(kIdx, 4.0);
-        float tm = tEnter;
-        for (int s = 0; s < 18; s++) {
-            if (s >= maxSteps || tm >= tExit) { break; }
-            vec3 p = eye + ray * tm;
-            vec3 q = p - vec3(side * 4.78, 0.44, bayZ);
-            vec2 res = mapToro(q);
-            if (res.x < 0.008) {
-                outT = tm;
-                hitAny = true;
-                if (res.y > 1.5 && res.y < 2.5) {
-                    float flick = 0.93 + 0.07 * sin(2.0 * t + kMod * 1.9 + side * 1.3);
-                    float coreGlow = 1.0 - smoothstep(0.04, 0.24, length(q.xy - vec2(0.0, 1.52)));
-                    outN = normalize(q - vec3(0.0, 1.54, 0.0));
-                    outCol = mix(vec3(1.85, 0.88, 0.20), vec3(3.30, 2.15, 0.82), coreGlow) * lBoost * flick;
-                } else {
-                    float e = 0.005;
-                    vec3 k1 = vec3(1.0, -1.0, -1.0);
-                    vec3 k2 = vec3(-1.0, -1.0, 1.0);
-                    vec3 k3 = vec3(-1.0, 1.0, -1.0);
-                    vec3 k4 = vec3(1.0, 1.0, 1.0);
-                    vec3 n = normalize(
-                        k1 * mapToro(q + k1 * e).x + k2 * mapToro(q + k2 * e).x +
-                        k3 * mapToro(q + k3 * e).x + k4 * mapToro(q + k4 * e).x
-                    );
-                    if (res.y > 2.5) {
-                        outN = n;
-                        outCol = vec3(0.032, 0.020, 0.012) + vec3(0.24, 0.11, 0.025) * lBoost * 0.25;
-                    } else {
-                        float gran = fbm4(vec2(atan(q.z, q.x) * 4.2 + kMod * 3.0, q.y * 8.5));
-                        float pit = noise2(vec2(atan(q.z, q.x) * 16.0, q.y * 24.0));
-                        float moss = smoothstep(0.35, 0.78, n.y) * smoothstep(0.45, 0.75, gran) * (0.35 + 0.65 * sat(weathering));
-                        vec3 stone = mix(vec3(0.09, 0.095, 0.105), vec3(0.24, 0.23, 0.225), gran) * (0.74 + 0.44 * pit);
-                        stone = mix(stone, vec3(0.055, 0.105, 0.042), moss * 0.78);
-
-                        float inBox = 1.0 - smoothstep(0.18, 0.48, length(q - vec3(0.0, 1.54, 0.0)));
-                        float flick = 0.93 + 0.07 * sin(2.0 * t + kMod * 1.9 + side * 1.3);
-                        float ndl = sat(dot(n, sunDir));
-                        vec3 sunCol = mix(vec3(0.68, 0.40, 0.26), vec3(0.98, 0.54, 0.30), dsk);
-                        vec3 skyAmb = mix(vec3(0.11, 0.13, 0.25), vec3(0.30, 0.20, 0.26), sat(n.x * 0.5 + 0.5)) * (0.42 + 0.58 * sat(n.y * 0.5 + 0.5));
-                        vec3 innerWarm = vec3(2.2, 1.12, 0.30) * inBox * lBoost * flick * (0.35 + 0.65 * sat(-n.y + 0.5));
-                        outN = n;
-                        outCol = stone * (skyAmb + sunCol * ndl * 0.72 + innerWarm);
-                    }
-                }
-                break;
+            if (center.y>4.421) {
+                hit = post(hit,root,d,vec2(4.931,5.137),vec2(0.289,0.309),-0.033*side,low,1.0);
             }
-            tm += max(0.014, res.x * 0.90);
         }
-        if (hitAny) { break; }
+        if (center.y>3.49) {
+            hit = timber(hit,q-vec3(0.0,4.251,0.0),inv,vec3(3.239,0.171,0.123),low,2.0);
+            hit = timber(hit,q-vec3(0.0,4.721,0.0),inv,vec3(0.191,0.333,0.097),low,2.0);
+            if (abs(x-1.947)<0.711) {
+                float s = 1.947+0.291*handed(x-1.947);
+                hit = timber(hit,q-vec3(s*side,4.459,0.0),inv,vec3(0.109,0.067,0.171),low,2.0);
+            }
+            hit = lintel(hit,q-vec3(0.0,5.057,0.0),d,inv,vec3(3.317,0.151,0.173),0.013,low,2.0);
+            hit = lintel(hit,q-vec3(0.0,5.289,0.0),d,inv,vec3(3.419,0.097,0.211),0.014,low,2.0);
+            hit = lintel(hit,q-vec3(0.0,5.471,0.0),d,inv,vec3(3.719,0.129,0.311),0.014,low,4.0);
+        }
+        if (hit.w<under.w) { break; }
     }
-    return hitAny;
+    return hit;
 }
-
-// ---------- Fast Craggy Volcanic Basalt Rock Dikes ----------
-bool traceDikes(vec3 eye, vec3 ray, float tMax, float zScroll, float t, bool isRefl, out float outT, out vec3 outN, out vec3 outCol) {
-    outT = tMax;
-    outN = vec3(0.0, 1.0, 0.0);
-    outCol = vec3(0.0);
-    if (ray.z < 0.02 || (abs(eye.x) < 3.0 && abs(ray.x) < 0.11)) { return false; }
-
-    float tA = 0.25;
-    float tB = min(tMax, isRefl ? 18.0 : 32.0);
-    if (abs(ray.y) > 0.0001) {
-        float ty0 = (-0.18 - eye.y) / ray.y;
-        float ty1 = (0.72 - eye.y) / ray.y;
-        tA = max(tA, min(ty0, ty1));
-        tB = min(tB, max(ty0, ty1));
-    } else if (eye.y < -0.18 || eye.y > 0.72) {
-        return false;
-    }
-    if (tA >= tB) { return false; }
-
-    float tm = tA;
-    int maxSteps = isRefl ? 10 : 18;
-    bool hitAny = false;
-    for (int i = 0; i < 18; i++) {
-        if (i >= maxSteps || tm >= tB) { break; }
-        vec3 p = eye + ray * tm;
-        float ax = abs(p.x);
-        if (ax < 3.35 || ax > 7.20) {
-            tm += 0.42;
-            continue;
-        }
-        float h = dikeHeight(vec2(p.x, p.z + zScroll));
-        float d = p.y - h;
-        if (d < 0.020) {
-            tm -= max(0.0, 0.020 - d) * 0.5;
-            p = eye + ray * tm;
-            float e = 0.035;
-            vec2 wp = vec2(p.x, p.z + zScroll);
-            float hx = dikeHeight(wp + vec2(e, 0.0)) - dikeHeight(wp - vec2(e, 0.0));
-            float hz = dikeHeight(wp + vec2(0.0, e)) - dikeHeight(wp - vec2(0.0, e));
-            vec3 n = normalize(vec3(-hx, 2.0 * e, -hz));
-
-            float azD = wp.y * (TAU / PERIOD_Z);
-            vec2 wpPer = vec2(wp.x * 2.4 + 2.6 * cos(azD), 2.6 * sin(azD) + wp.x * 0.7);
-            float crag = fbm4(wpPer);
-            float grit = noise2(wpPer * 4.5);
-            n = normalize(n + vec3((grit - 0.5) * 0.42, 0.0, (crag - 0.5) * 0.42));
-
-            float wet = 1.0 - smoothstep(0.02, 0.28, p.y);
-            float moss = smoothstep(0.48, 0.84, n.y) * smoothstep(0.44, 0.76, crag) * smoothstep(0.10, 0.36, p.y);
-            // Dark wet charcoal volcanic basalt with olive moss caps
-            vec3 rock = mix(vec3(0.016, 0.019, 0.024), vec3(0.068, 0.066, 0.072), crag) * (0.65 + 0.55 * grit);
-            rock = mix(rock, vec3(0.024, 0.062, 0.018), moss * (0.45 + 0.55 * sat(weathering)));
-            rock *= mix(1.0, 0.48, wet);
-
-            vec3 sunDir = normalize(vec3(0.66, 0.12, 0.74));
-            float ndl = sat(dot(n, sunDir));
-            vec3 sunCol = mix(vec3(0.68, 0.40, 0.26), vec3(0.98, 0.54, 0.30), sat(dusk));
-            vec3 skyAmb = vec3(0.11, 0.12, 0.20) * (0.42 + 0.58 * sat(n.y));
-            vec3 lanLit = evalLanternLight(p, n, zScroll, t) * 0.72;
-            vec3 refl = reflect(ray, n);
-            float wetSpec = pow(sat(dot(refl, sunDir)), 20.0) * (0.14 + 0.44 * wet);
-            vec3 envWet = evalHazeCol(refl) * pow(1.0 - sat(dot(n, -ray)), 4.0) * (0.08 + 0.26 * wet);
-
-            outT = tm;
-            outN = n;
-            outCol = rock * (skyAmb + sunCol * ndl * 0.62 + lanLit) + sunCol * wetSpec + envWet;
-            hitAny = true;
-            break;
-        }
-        tm += max(0.075, d * 0.68);
-    }
-    return hitAny;
-}
-
-vec3 traceWorld(vec3 eye, vec3 ray, float zScroll, float t, bool isRefl, out float hitDist) {
-    float bestT = 90.0;
-    vec3 col = evalSky(ray, t);
-    vec3 tmpN;
-    vec3 tmpCol;
-    float tmpT;
-
-    if (traceToriiBays(eye, ray, bestT, zScroll, t, isRefl, tmpT, tmpN, tmpCol)) {
-        bestT = tmpT;
-        col = tmpCol;
-    }
-    if (traceToroBays(eye, ray, bestT, zScroll, t, isRefl, tmpT, tmpN, tmpCol)) {
-        bestT = tmpT;
-        col = tmpCol;
-    }
-    if (traceDikes(eye, ray, bestT, zScroll, t, isRefl, tmpT, tmpN, tmpCol)) {
-        bestT = tmpT;
-        col = tmpCol;
-    }
-
-    hitDist = bestT;
-    if (bestT < 89.0) {
-        vec3 pHit = eye + ray * bestT;
-        vec3 hazeCol = evalHazeCol(normalize(vec3(ray.x, max(ray.y, 0.03), ray.z)));
-        float distFog = 1.0 - exp(-bestT * mix(0.010, 0.022, sat(mist)));
-        col = mix(col, hazeCol, distFog * 0.62);
-
-        if (!isRefl) {
-            float lowY = 1.0 - smoothstep(0.05, 1.25, max(0.0, pHit.y));
-            float dikeBand = smoothstep(2.2, 4.4, abs(pHit.x)) * (1.0 - smoothstep(5.4, 7.6, abs(pHit.x)));
-            float farCorridor = smoothstep(14.0, 34.0, bestT) * (1.0 - smoothstep(1.6, 3.6, abs(pHit.x)));
-            float azM = (pHit.z + zScroll) * (TAU / PERIOD_Z);
-            float mTex = noise2(vec2(pHit.x * 0.55 + 0.65 * cos(azM) + 0.15 * sin(t), 0.65 * sin(azM) + 0.12 * cos(t)));
-            float mistAmt = lowY * max(dikeBand * 0.34, farCorridor * 0.55) * smoothstep(0.28, 0.82, mTex) * sat(mist);
-            vec3 mistCol = mix(vec3(0.28, 0.25, 0.34), vec3(0.56, 0.40, 0.36), sat(0.45 + 0.55 * ray.x));
-            col = mix(col, mistCol, sat(mistAmt));
+// Clip a ray against a course of dressed stone. The slope changes
+// between courses to make the waisted shaft and flared hipped cap.
+vec4 course(vec4 hit,vec3 o,vec3 d,float y,float h,float a,float b,float low,float material) {
+    float dy = handed(d.y)/max(abs(d.y),0.000001);
+    float rise = y*dy-o.y*dy;
+    float fall = rise+h*dy;
+    float start = min(rise,fall);
+    float stop = min(max(rise,fall),hit.w);
+    if (stop<=max(low,start)) { return hit; }
+    float m = (b-a)/h;
+    float radius = a+m*(o.y-y);
+    vec3 normal = vec3(0.0,-handed(d.y),0.0);
+    for (int i = 0; i<3; i++) {
+        vec2 axis = vec2(0.0,1.0);
+        if (i==1) { axis = vec2(0.8660254,0.5); }
+        if (i==2) { axis = vec2(-0.8660254,0.5); }
+        float p = dot(axis,o.xz);
+        float v = dot(axis,d.xz);
+        for (int j = 0; j<2; j++) {
+            float s = 2.0*float(j)-1.0;
+            float rate = s*v-m*d.y;
+            float f = radius-s*p;
+            float t = f*handed(rate)/max(0.000001,abs(rate));
+            if (rate<0.0) {
+                if (t>start) {
+                    start = t;
+                    normal = vec3(s*axis.x,-m,s*axis.y);
+                }
+            } else { stop = min(stop,t); }
         }
     }
-    return col;
+    if (start>low && start<stop) { return vec4(normalize(normal)*material,start); }
+    return hit;
 }
-
-vec3 evalWaterNormal(vec2 wp, float zScroll, float t) {
-    float rAmp = (0.0045 + 0.0125 * sat(ripple)) * (0.78 + 0.44 * sat(tide));
-    float kz1 = TAU / PERIOD_Z;
-    float p1 = wp.x * 1.4 + wp.y * (kz1 * 6.0) - t * 1.0;
-    float p2 = wp.x * -2.2 + wp.y * (kz1 * 11.0) + t * 2.0;
-    float p3 = wp.x * 3.6 + wp.y * (kz1 * 19.0) - t * 2.0;
-    float p4 = wp.x * -5.4 + wp.y * (kz1 * 30.0) + t * 3.0;
-
-    float gx = rAmp * (
-        0.55 * 1.4 * cos(p1) +
-        0.38 * -2.2 * cos(p2) +
-        0.24 * 3.6 * cos(p3) +
-        0.14 * -5.4 * cos(p4)
-    );
-    float gz = rAmp * (
-        0.55 * (kz1 * 6.0) * cos(p1) +
-        0.38 * (kz1 * 11.0) * cos(p2) +
-        0.24 * (kz1 * 19.0) * cos(p3) +
-        0.14 * (kz1 * 30.0) * cos(p4)
-    );
-
-    float localZ = wrapMod(wp.y, BAY_Z) - 0.5 * BAY_Z;
-    vec2 dPil = vec2(abs(wp.x) - 1.94, localZ);
-    float rPil = length(dPil);
-    if (rPil > 0.24 && rPil < 1.80) {
-        float ringEnv = (1.0 - smoothstep(0.28, 1.80, rPil)) * smoothstep(0.24, 0.34, rPil);
-        float ringSlope = cos(rPil * 18.0 - t * 2.0) * ringEnv * (0.012 + 0.016 * sat(tide));
-        vec2 dir = dPil / max(rPil, 0.001);
-        gx += sign(wp.x) * dir.x * ringSlope;
-        gz += dir.y * ringSlope;
-    }
-
-    return normalize(vec3(-gx, 1.0, -gz));
-}
-
-void main() {
-    vec2 res = max(resolution, vec2(1.0));
-    vec2 uv = (gl_FragCoord.xy - 0.5 * res) / min(res.y, res.x * 1.24);
-    float t = time * TAU;
-
-    float zScroll = travel * PERIOD_Z;
-    float waterY = -0.04 + 0.10 * sat(tide);
-
-    // Camera framed cleanly back from the foreground gate so its curved black kasagi cap sits inside the top third!
-    float dr = sat(drift) - 0.5;
-    vec3 eye = vec3(
-        0.24 * dr,
-        1.72 + 0.08 * sin(t) + 0.05 * sat(tide),
-        -4.15
-    );
-    vec3 lookAt = vec3(
-        -0.06 * dr,
-        1.92 + 0.04 * cos(t),
-        14.0
-    );
-    vec3 fwd = normalize(lookAt - eye);
-    // Right-handed camera basis: +right = +X (screen right), +up = +Y (screen up) -> warm sunset sits cleanly on RIGHT!
-    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
-    vec3 up = cross(fwd, right);
-    float fov = 0.96;
-    vec3 ray = normalize(fwd * fov + right * uv.x + up * uv.y);
-
-    float worldT;
-    vec3 worldCol = traceWorld(eye, ray, zScroll, t, false, worldT);
-
-    vec3 finalCol = worldCol;
-    if (ray.y < -0.001) {
-        float tWater = (waterY - eye.y) / ray.y;
-        if (tWater > 0.15 && tWater < worldT) {
-            vec3 pw = eye + ray * tWater;
-            vec2 wp = vec2(pw.x, pw.z + zScroll);
-
-            float distFade = 1.0 / (1.0 + 0.026 * tWater);
-            vec3 wnRaw = evalWaterNormal(wp, zScroll, t);
-            vec3 wn = normalize(mix(vec3(0.0, 1.0, 0.0), wnRaw, 0.35 + 0.65 * distFade));
-
-            vec3 reflRay = reflect(ray, wn);
-            reflRay.y = max(reflRay.y, 0.002);
-            reflRay = normalize(reflRay);
-
-            float reflDist;
-            vec3 reflCol = traceWorld(pw + vec3(0.0, 0.02, 0.0), reflRay, zScroll, t, true, reflDist);
-            vec3 lanGlow = evalLanternLight(pw, wn, zScroll, t) * 0.24;
-
-            float cosTheta = sat(dot(-ray, wn));
-            float fres = 0.06 + 0.90 * pow(1.0 - cosTheta, 3.8);
-            float localZ = wrapMod(wp.y, BAY_Z) - 0.5 * BAY_Z;
-            float nearSolid = max(
-                1.0 - smoothstep(0.28, 1.35, length(vec2(abs(pw.x) - 1.94, localZ))),
-                smoothstep(2.95, 3.85, abs(pw.x))
-            );
-            vec3 waterBody = mix(vec3(0.012, 0.018, 0.032), vec3(0.032, 0.028, 0.026), nearSolid);
-            float azW = wp.y * (TAU / PERIOD_Z);
-            float foam = nearSolid * smoothstep(0.46, 0.80, noise2(vec2(wp.x * 4.2 + 3.2 * cos(azW), 3.2 * sin(azW) - 0.4 * sin(t)))) * 0.12;
-            waterBody += vec3(0.24, 0.22, 0.26) * foam;
-
-            vec3 waterCol = mix(waterBody + lanGlow * 0.45, reflCol * 0.90 + lanGlow * 0.26, sat(fres * 1.15));
-
-            float dikeMist = smoothstep(2.2, 4.4, abs(pw.x)) * (1.0 - smoothstep(5.5, 7.8, abs(pw.x)));
-            float corridorMist = smoothstep(14.0, 36.0, tWater) * (1.0 - smoothstep(1.8, 4.0, abs(pw.x)));
-            float mNoise = noise2(vec2(pw.x * 0.50 + 0.65 * cos(azW) + 0.12 * sin(t), 0.65 * sin(azW) - 0.10 * cos(t)));
-            float mFac = max(dikeMist * 0.34, corridorMist * 0.56) * smoothstep(0.28, 0.82, mNoise) * sat(mist);
-            vec3 mistCol = mix(vec3(0.28, 0.25, 0.34), vec3(0.56, 0.40, 0.36), sat(0.45 + 0.55 * ray.x));
-            waterCol = mix(waterCol, mistCol, sat(mFac));
-
-            float farWater = smoothstep(28.0, 78.0, tWater);
-            vec3 horizCol = evalHazeCol(normalize(vec3(ray.x, 0.008, ray.z)));
-            waterCol = mix(waterCol, horizCol, farWater * 0.82);
-
-            finalCol = waterCol;
+// A bent eave rises on each hip of the lantern. Intersect the
+// upturned wedges in a local frame along each corner of the roof.
+vec4 eaves(vec4 under,vec3 q,vec3 d,float low) {
+    vec4 hit = under;
+    for (int i = 0; i<6; i++) {
+        float signum = 2.0*step(3.0,float(i))-1.0;
+        vec2 u = vec2(1.0,0.0);
+        if (i%3==1) { u = vec2(0.5,0.8660254); }
+        if (i%3==2) { u = vec2(-0.5,0.8660254); }
+        u *= signum;
+        vec2 v = vec2(-u.y,u.x);
+        float f = dot(d.xz,u);
+        float g = dot(d.xz,v);
+        float x = dot(q.xz,u)-0.421;
+        float y = q.y-1.901-0.431*x;
+        vec3 pos = vec3(x,y,dot(q.xz,v));
+        vec3 rate = vec3(f,d.y-0.431*f,g);
+        vec4 face = timber(hit,pos,inverseRay(rate),vec3(0.079,0.023,0.051),low,5.0);
+        if (face.w<hit.w) {
+            vec2 normal = u*(face.x-0.431*face.y)+v*(-5.0*handed(g)*step(0.1,abs(face.z)));
+            hit = vec4(5.0*normalize(vec3(normal.x,face.y,normal.y)),face.w);
         }
     }
-
-    fragColor = vec4(max(finalCol, vec3(0.0)), 1.0);
+    return hit;
 }
+vec4 lantern(vec4 under,vec3 origin,vec3 ray,vec3 inverseDir,float low) {
+    vec3 q = vec3(origin.x,origin.y*0.939,origin.z);
+    vec3 d = vec3(ray.x,ray.y*0.939,ray.z);
+    vec3 inv = vec3(inverseDir.x,inverseDir.y/0.939,inverseDir.z);
+    float y = q.y-q.z*d.y;
+    float stretch = 0.517*abs(d.y);
+    vec4 hit = under;
+    if (y<0.719+stretch) {
+        hit = timber(hit,q-vec3(0.0,0.269,0.0),inv,vec3(0.321,0.201,0.321),low,5.0);
+        hit = course(hit,q,d,0.463,0.147,0.311,0.301,low,5.0);
+        hit = course(hit,q,d,0.603,0.081,0.289,0.217,low,5.0);
+    }
+    if (y>0.619-stretch && y<1.473+stretch) {
+        hit = course(hit,q,d,0.677,0.311,0.211,0.131,low,5.0);
+        hit = course(hit,q,d,0.981,0.291,0.131,0.171,low,5.0);
+        hit = course(hit,q,d,1.261,0.091,0.161,0.289,low,5.0);
+        hit = course(hit,q,d,1.347,0.107,0.291,0.293,low,5.0);
+    }
+    if (y>1.409-stretch && y<1.839+stretch) {
+        hit = timber(hit,q-vec3(0.0,1.601,0.0),inv,vec3(0.189,0.161,0.189),low,6.0);
+    }
+    if (y>1.69-stretch) {
+        if (y<1.991+stretch && y>1.811-stretch) { hit = eaves(hit,q,d,low); }
+        hit = course(hit,q,d,1.757,0.061,0.251,0.311,low,5.0);
+        hit = course(hit,q,d,1.811,0.063,0.361,0.419,low,5.0);
+        hit = course(hit,q,d,1.871,0.089,0.419,0.233,low,5.0);
+        hit = course(hit,q,d,1.957,0.157,0.239,0.091,low,5.0);
+        hit = course(hit,q,d,2.111,0.059,0.069,0.101,low,5.0);
+        hit = course(hit,q,d,2.161,0.071,0.101,0.083,low,5.0);
+        hit = course(hit,q,d,2.227,0.061,0.083,0.009,low,5.0);
+    }
+    if (hit.w<under.w) {
+        hit = vec4(length(hit.xyz)*normalize(hit.xyz*vec3(1.0,0.939,1.0)),hit.w);
+    }
+    return hit;
+}
+vec4 avenue(vec3 eye,vec3 d,float low,vec4 under) {
+    float s = handed(d.x);
+    float v = max(0.000001,abs(d.x));
+    float x = 4.191-s*eye.x;
+    float first = max(low,(x-0.551)/v);
+    float stop = min(under.w,(x+0.551)/v);
+    if (stop<=first) { return under; }
+    float anchor = 5.693-channel();
+    float pitch = 2.3625;
+    float site = anchor+pitch*ceil((first-0.551-anchor)/pitch);
+    vec3 inv = inverseRay(d);
+    for (int i = 0; i<16; i++) {
+        float z = site+float(i)*pitch;
+        if (z>stop+0.551) { break; }
+        float y = eye.y+d.y*z;
+        if (y>2.501+0.551*abs(d.y)) { break; }
+        if (y<0.051-0.551*abs(d.y)) { continue; }
+        vec3 q = eye-vec3(4.191*s,0.0,z);
+        vec4 hit = lantern(under,q,d,inv,low);
+        if (hit.w<under.w) { return hit; }
+    }
+    return under;
+}
+// A shelf of wind-sheared cloud with a lit underside, above the
+// tree line on successively more distant promontories.
+vec3 duskSky(vec3 d) {
+    vec3 ray = normalize(d);
+    float x = ray.x;
+    float y = max(0.0,ray.y);
+    float east = smoothstep(-0.231,0.731,x);
+    float rim = bell((y-0.093)*5.317)*east;
+    vec3 pale = mix(vec3(0.119,0.119,0.181),vec3(0.29,0.217,0.231),east);
+    vec3 base = mix(pale,vec3(0.033,0.047,0.101),smoothstep(0.031,0.589,y));
+    vec3 sky = base+vec3(1.121,0.407,0.053)*rim*(0.49+dusk);
+    vec2 driftUV = vec2(cos(season()),sin(season()));
+    vec2 coord = ray.xz/(0.067+y)+0.133*driftUV;
+    float cloud = hills(coord*vec2(1.11,1.871));
+    float curl = hills(coord*vec2(2.31,4.79)+vec2(0.47*cloud)-0.193*driftUV);
+    float fine = noise2(coord*vec2(11.391,31.713)+vec2(3.191*curl));
+    float v = 0.591*cloud+0.329*curl+0.08*fine;
+    float amount = smoothstep(0.471,0.719,v)*smoothstep(0.031,0.171,y);
+    sky *= 1.0-0.291*amount*(1.0-0.611*smoothstep(0.241,0.491,y));
+    sky += vec3(0.279,0.131,0.071)*bell((y-0.173)*5.771)*(0.29+east)*(0.29+cloud)*(1.0-0.57*amount);
+    sky += vec3(0.067,0.029,0.017)*bell((v-0.439)*17.1)*bell((y-0.17)*7.731)*(east+0.11);
+    if (y>0.211) { return sky; }
+    float angle = atan(d.x,1.0);
+    float aa = 1.0/resolution.y;
+    for (int i = 0; i<4; i++) {
+        float k = float(i);
+        float az = angle+eyePoint().x*(0.00051+k*0.00197);
+        float t = az*9.31+17.31*k;
+        float vPeak = hills(vec2(t,7.31+k));
+        float headland = smoothstep(0.291+0.097*k,0.781,abs(az));
+        float peak = max(0.001,0.021-0.011*k+0.069*(vPeak-0.391));
+        peak += headland*(0.047+0.097*(vPeak-0.5)-0.011*k);
+        peak += 0.014*(noise2(vec2(t*4.49,2.11))-0.5);
+        float leaf = 0.0;
+        if (i==3) {
+            peak = mix(-0.071,0.079,smoothstep(0.437,0.773,-az))+0.071*(vPeak-0.5);
+            peak += 0.011*noise2(vec2(71.1*az,1.7));
+            float crown = 0.011*noise2(vec2(169.0*az,93.0));
+            peak += crown+0.007*noise2(vec2(391.9*az,71.7));
+            vec2 slope = vec2(az*83.0,(y-0.01*az)*109.0);
+            leaf = hills(slope+vec2(0.61,0.77));
+        }
+        float tree = smoothstep(-aa,aa,peak-ray.y);
+        vec3 ridge = mix(vec3(0.133,0.103,0.159),vec3(0.011,0.013,0.021),k*0.333);
+        ridge += vec3(0.137,0.077,0.041)*(east*(1.0-0.237*k));
+        ridge *= 0.81+0.31*vPeak;
+        ridge += vec3(0.097,0.083,0.051)*leaf*leaf*leaf*headland;
+        ridge += vec3(0.171,0.093,0.063)*bell(y*43.1)*(0.27+east)*sat(1.0-0.219*k);
+        sky = mix(sky,ridge,tree);
+    }
+    return sky;
+}
+vec3 saltyAir(vec3 color,vec3 d,float z) {
+    float haze = 1.0-exp(-max(0.0,z-4.7)*(0.006+0.013*mist));
+    vec3 air = mix(vec3(0.071,0.061,0.091),vec3(0.279,0.179,0.147),sat(d.x+0.511));
+    return mix(color,air,haze);
+}
+// Advected swell and short wind ripples. Each wave fits a whole
+// number of cycles into the channel. Attenuate the short wavelengths
+// first with distance and retain concentric waves around the piers.
+vec3 waves(vec3 p) {
+    float x = p.x;
+    float z = p.z+channel();
+    float t = season();
+    float k = (6.28318530718/18.9)*z;
+    float a = (0.0039+0.0091*ripple)*(0.81+0.379*tide);
+    float swell = sin(2.371*x+6.0*k-t)+0.611*cos(-3.731*x+11.0*k+2.0*t);
+    float wind = sin(x*5.19+23.0*k+swell-3.0*t)+0.531*sin(x*7.711-49.0*k+swell+t);
+    float fade = 1.0/(1.0+0.0093*p.z*p.z);
+    float shortWave = sin(x*17.131+117.0*k+2.11*wind-4.0*t)+0.791*sin(x*21.131-177.0*k+wind+5.0*t);
+    float capillary = cos(31.71*x+293.0*k+1.91*shortWave-5.0*t);
+    vec2 slope = vec2(0.49*swell-0.419*wind,0.43*swell+0.729*wind);
+    slope += vec2(shortWave*0.49+0.411*capillary,0.79*shortWave+0.49*capillary)*fade;
+    slope *= a/(1.0+0.0031*p.z*p.z);
+    // Wind on the exposed water breaks the long reflections into fine scales.
+    vec2 gust = vec2(4.71*sin(k)+x*4.11,4.71*cos(k)+0.931*cos(t));
+    float gusts = noise2(gust);
+    float weave = noise2(gust*vec2(2.71,4.71)+vec2(wind,shortWave));
+    float crest = sin(73.17*x+419.0*k+9.1*weave-7.0*t);
+    slope += a*fade*vec2(weave-0.5,crest+0.731*capillary)*(0.23+gusts);
+    vec2 fromPost = vec2(abs(p.x)-2.087,wrap(z-9.411+4.725,9.45)-4.725);
+    float r = length(fromPost);
+    if (r<1.931) {
+        float ring = 0.061*cos(21.19*r-3.0*t+wind*0.17)+0.033*sin(43.73*r-5.0*t);
+        float envelope = (1.0-smoothstep(0.291,1.931,r))*(0.43+tide);
+        slope -= fromPost*vec2(handed(x),1.0)*(envelope*ring*fade/max(0.29,r));
+    }
+    return normalize(vec3(slope.x,1.0,slope.y));
+}
+// Integrate the broad lobe of the lantern reflection separately
+// from the sharp mirror. Vary its width with ripples and distance.
+float lanternGlint(vec3 p,vec3 r) {
+    if (abs(p.x)<1.19 || abs(p.x)>3.09 || p.z>37.0) { return 0.0; }
+    float x = 4.191*handed(p.x)-p.x;
+    float y = 1.701-p.y;
+    float base = 5.693-channel()-p.z;
+    float dz = abs(x)/max(0.001,abs(r.x));
+    float site = base+2.3625*floor((dz-base+1.18125)/2.3625);
+    float glow = 0.0;
+    for (int i = 0; i<3; i++) {
+        float gap = site+2.3625*(float(i)-1.0);
+        float f = 0.141+0.017*gap;
+        if (gap>0.41) {
+            float across = (x-gap*r.x)/f;
+            float up = (y-gap*r.y)/(f+gap*(0.019+0.061*ripple));
+            glow += bell(across)*bell(up)/(1.0+gap*0.079);
+        }
+    }
+    return glow*smoothstep(1.191,1.719,abs(p.x))*(1.0-smoothstep(2.77,3.09,abs(p.x)))*(1.0-smoothstep(27.0,37.0,p.z));
+}
+// Interlocking calcareous rings with recessed apertures around the
+// tide line. Filter each scale against its projected pixel footprint.
+vec3 oysters(vec2 st,float footprint) {
+    vec2 uv = st*vec2(37.71,31.97);
+    vec2 center = floor(uv);
+    float dist = 3.0;
+    float lit = 0.0;
+    float value = 0.0;
+    for (int i = 0; i<9; i++) {
+        vec2 id = center+vec2(float(i%3)-1.0,float(i/3)-1.0);
+        float a = hashCell(id);
+        float b = hashCell(id+vec2(37.0,9.0));
+        vec2 delta = uv-id-vec2(0.159)-vec2(a,b)*0.671;
+        float r = length(delta)/(0.251+0.381*b);
+        if (r<dist) {
+            dist = r;
+            value = a;
+            lit = sat(0.417+dot(delta,vec2(1.37,0.491)));
+        }
+    }
+    float edge = 0.091+26.0*footprint;
+    float shell = (1.0-smoothstep(0.911-edge,0.991+edge,dist))*smoothstep(0.21-edge,0.33+edge,dist);
+    float rim = bell((dist-0.43)/(0.107+edge));
+    vec3 bone = mix(vec3(0.037,0.029,0.017),vec3(0.171,0.179,0.163),value);
+    vec3 outCol = vec3(0.004,0.006,0.003)+bone*(shell*lit+0.291*rim);
+    return mix(outCol,vec3(0.031,0.039,0.033),smoothstep(0.009,0.039,footprint));
+}
+vec3 lacquer(vec3 p,vec3 n,vec3 d,float id,float joint,float axial,float f) {
+    float side = handed(p.x);
+    float angle = atan(abs(p.x)-2.087+0.033*p.y,-joint);
+    float mark = wrap(floor((axial-9.411+4.725)/9.45),2.0);
+    vec2 uv = vec2(p.x,p.y+0.13*joint);
+    if (id==1.0 || id==3.0) { uv = vec2(p.y,angle*0.291); }
+    if (id==1.0 || id==3.0) { uv.x += 1.37*side; }
+    uv.y += 0.271*mark;
+    float sag = hills(uv*vec2(2.31,5.19));
+    uv.y += 0.0091*sag;
+    float grain = hills(uv*vec2(1.91,21.39));
+    float chip = hills(uv*vec2(7.91,39.19));
+    float fiber = noise2(uv*vec2(7.31,117.0)+vec2(1.39*grain));
+    float visibility = 1.0-smoothstep(0.0071,0.031,f);
+    float fissure = (1.0-smoothstep(0.033,0.167,abs(fract(37.19*uv.y+0.29*grain)-0.5)))*smoothstep(0.53,0.631,sag);
+    float ring = min(abs(p.y-4.247),abs(p.y-5.11));
+    float age = weathering*(0.119+0.079*bell(ring*4.13)+0.091*bell((p.y-1.03)*2.0));
+    float wear = smoothstep(0.821,0.929,chip+age+0.061*fiber);
+    float wood = sat(0.091+0.37*sag+0.371*grain+0.24*visibility*(fiber-0.5));
+    vec3 c = mix(vec3(0.069,0.006,0.0029),vec3(0.213,0.029,0.013),wood);
+    c = mix(c,vec3(0.077,0.043,0.027),wear);
+    c *= 1.0-0.417*visibility*fissure;
+    vec3 sun = keyLight();
+    float key = sat(dot(n,sun));
+    float contact = 1.0;
+    if (id==1.0) {
+        float split = fract(uv.y*9.19+0.093*sag+0.037*chip+0.019*fiber)-0.5;
+        float dark = (1.0-smoothstep(0.003,0.021+f*7.71,abs(split)))*smoothstep(0.31,0.673,grain);
+        float pale = bell((split-0.061)*39.1)*smoothstep(0.47,0.69,sag);
+        c = mix(c,vec3(0.131,0.113,0.091),visibility*pale*0.719);
+        c *= 1.0-0.961*visibility*dark;
+        contact = 0.541+0.459*smoothstep(0.0,0.239,ring);
+        contact *= 0.711+0.289*smoothstep(1.031,1.991,p.y);
+    }
+    if (id>=2.5) { c = vec3(0.013,0.013,0.017)*(0.37+grain); }
+    if (id==3.0 && p.y<0.747) {
+        float cover = 1.0-smoothstep(0.179,0.529,p.y-waterline()-0.917*(sag-0.481)+0.171*(fiber-0.5));
+        float patchy = smoothstep(0.221,0.491,grain+0.53*(fiber-0.5));
+        c = mix(c*0.491,oysters(uv,f),cover*patchy);
+    }
+    if (id==4.0) {
+        float edge = abs(p.y-5.471-0.014*p.x*p.x);
+        float weld = bell((fract(1.91*p.x+0.5)-0.5)*47.0);
+        c += vec3(0.063,0.061,0.059)*(0.19+grain)*bell((edge-0.113)*61.0);
+        c *= 0.61+0.79*chip+0.461*visibility*weld;
+    }
+    vec3 light = vec3(0.41,0.473,0.571)+vec3(1.17,0.691,0.351)*key;
+    vec3 gloss = vec3(0.059,0.039,0.027)*pow(sat(dot(reflect(normalize(d),n),sun)),13.17);
+    return (c*light+gloss)*contact*(0.311+0.689*smoothstep(-0.97,0.0,n.y));
+}
+vec3 granite(vec3 p,vec3 n,vec3 d,float z,float rockID) {
+    // Project in the dominant plane to retain the grain down the steep faces.
+    // Centre the wrap on this rock so a seam cannot cross a face.
+    float key = wrap(rockID-7.0,24.0);
+    float site = 5.693+0.7875*key;
+    float along = wrap(p.z+channel()-site+9.45,18.9)-9.45+0.917*rockID;
+    vec2 uv = vec2(p.x+0.37*p.y,along+0.37*p.y);
+    if (abs(n.x)>max(abs(n.z),abs(n.y))) { uv.x = p.y+0.37*p.x; }
+    if (abs(n.z)>max(abs(n.x),abs(n.y))) { uv.y = p.y+0.37*along; }
+    uv *= vec2(4.17,4.91);
+    float clod = hills(uv);
+    float flake = hills(uv*7.71+vec2(clod));
+    float pores = mix(noise2(uv*31.91),0.51,smoothstep(6.1,23.0,z));
+    float soaked = 1.0-smoothstep(0.021,0.111,p.y-waterline()-0.091*flake);
+    vec3 normal = normalize(n+vec3(clod-0.5,pores-0.5,flake-0.5)*0.719);
+    float sun = sat(dot(normal,keyLight()));
+    float sky = sat(0.5+0.5*normal.y);
+    float moss = smoothstep(0.591,0.719,clod+0.37*(flake-0.5)+0.131*normal.y-0.071*soaked);
+    vec3 color = mix(vec3(0.037,0.031,0.029),vec3(0.027,0.031,0.013),moss);
+    color *= (0.23+1.17*flake+0.711*(pores-0.5))*(0.129+0.517*sky+0.513*sun);
+    vec3 reflected = reflect(normalize(d),normal);
+    float glint = pow(sat(dot(keyLight(),reflected)),29.0);
+    float damp = 1.0-0.83*moss;
+    float sheen = bell((reflected.y-0.217)*6.391);
+    color += damp*sheen*vec3(0.043,0.037,0.031)*(0.49+0.81*flake)*(0.141+0.857*soaked);
+    color += soaked*vec3(0.259,0.19,0.147)*(glint+0.271*pow(sat(1.0+dot(n,normalize(d))),3.1));
+    float lampZ = wrap(p.z+channel()-5.693+1.18125,2.3625)-1.18125;
+    float pool = bell(1.51*(abs(p.x)-4.191))*bell(1.39*lampZ);
+    color += vec3(0.019,0.009,0.003)*sat(normal.y)*pool*lanterns*(0.57+flake);
+    return color*(0.57+0.43*smoothstep(0.0,0.17,p.y-waterline()));
+}
+vec3 archColor(vec3 p,vec3 n,float id,vec3 d,float z) {
+    vec3 sun = keyLight();
+    float lit = sat(dot(n,sun));
+    if (id>6.5) { return granite(p,n,d,z,id); }
+    float axial = p.z+channel();
+    float end = wrap(axial-9.411+4.725,9.45)-4.725;
+    float side = handed(p.x);
+    float under = 1.0-smoothstep(0.139,0.317,p.y);
+    float f = max(0.001,z/resolution.y);
+    vec3 c = vec3(0.0);
+    if (id<4.5) {
+        c = lacquer(p,n,d,id,end,axial,f);
+    } else {
+        float localZ = wrap(axial-5.693+1.18125,2.3625)-1.18125;
+        vec3 q = vec3(p.x-4.191*side,p.y*0.939,localZ);
+        vec2 surface = vec2(q.x,q.z);
+        if (abs(n.y)<0.731) { surface = vec2(n.z*q.x-n.x*q.z,q.y); }
+        surface += vec2(3.19,1.71)*side;
+        float fleck = hills(surface*19.71);
+        float stain = hills(surface*3.71+vec2(3.27*side));
+        float pits = mix(noise2(surface*71.7),0.5,smoothstep(0.007,0.043,f));
+        c = vec3(0.057,0.049,0.041)*(0.487+0.611*fleck);
+        c *= vec3(0.711,0.779,0.881)+vec3(1.391,0.931,0.679)*lit;
+        c = mix(c,vec3(0.019,0.023,0.011)*(0.61+lit),smoothstep(0.581,0.819,stain+0.511*(fleck-0.5)+0.127*sat(n.y)));
+        float lip = min(abs(q.y-1.327),abs(q.y-0.671));
+        float crease = (1.0-0.51*bell(lip*31.91))*(0.73+0.27*smoothstep(0.19,0.47,q.y));
+        c *= (0.641+0.671*pits)*crease;
+        c *= 0.361+0.639*smoothstep(-0.931,-0.091,n.y);
+        c += vec3(0.097,0.033,0.009)*(0.341+lanterns)*bell((q.y-1.591)*4.19)*sat(n.y*handed(1.59-q.y));
+        if (id==6.0) {
+            float u = max(abs(n.z*q.x),abs(n.x*q.z));
+            float v = abs(q.y-1.601);
+            float edge = min(0.097-u,0.117-v);
+            float bars = abs(u-0.039);
+            float paper = smoothstep(-f,f,edge)*smoothstep(0.006-f,0.006+f,bars);
+            float glow = bell(8.37*u)*bell(8.97*(q.y-1.579));
+            vec3 amber = mix(vec3(0.379,0.091,0.017),vec3(1.391,0.541,0.171),glow)*(0.21+lanterns);
+            amber *= 0.931+0.151*fleck;
+            c = mix(c*0.31,amber,paper);
+        }
+    }
+    return c*(1.0-0.49*under);
+}
+vec4 stones(vec3 eye,vec3 d,float low,vec4 under) {
+    float s = handed(d.x);
+    float dx = max(0.000001,abs(d.x));
+    float first = max(low,(2.471-s*eye.x)/dx);
+    float stop = min(under.w,(5.261-s*eye.x)/dx);
+    if (stop<=first) { return under; }
+    if (min(eye.y+d.y*first,eye.y+d.y*stop)>0.611) { return under; }
+    vec4 best = under;
+    float pitch = 0.7875;
+    float anchor = 5.693-channel();
+    int base = int(ceil((first-anchor-1.131)/pitch));
+    int bank = 0;
+    if (s>0.0) { bank = 3; }
+    for (int j = 0; j<88; j++) {
+        int row = base+j;
+        float center = anchor+float(row)*pitch;
+        if (center-0.819>=min(stop,best.w)) { break; }
+        int key = (row+48)%24;
+        for (int layer = 0; layer<3; layer++) {
+            vec4 b = texelFetch(rockTex,ivec2(key,layer+bank),0);
+            vec3 root = vec3(b.x*s,-0.073,center+b.y);
+            vec3 scale = vec3(b.z,b.z*b.w,b.z*0.939);
+            vec3 q = (eye-root)/scale;
+            vec3 v = d/scale;
+            float t = -dot(q,v)/dot(v,v);
+            vec3 c = q+v*t;
+            float disc = 1.0-dot(c,c);
+            if (disc<=0.0) { continue; }
+            float reach = sqrt(disc/dot(v,v));
+            float z = t-reach;
+            if (z>=best.w) { continue; }
+            // Intersect the ellipsoid with the bedding plane and its
+            // fractures. Clip both ends, so the cracks open in reflection.
+            float top = 0.51+0.371*fract(b.x*37.19);
+            if (layer==0 && key%3==0) { top = 0.819; }
+            float stopZ = min(best.w,t+reach);
+            vec3 n = c-v*reach;
+            vec2 face = vec2(0.871,0.491);
+            if (key%2==1) { face = vec2(0.619,-0.781); }
+            float shape = fract(b.x*11.31+b.y*13.91);
+            for (int i = 0; i<5; i++) {
+                vec3 plane = vec3(0.73*(shape-0.5),1.0,(b.z-0.511)*1.39);
+                float h = top;
+                if (i!=0) {
+                    shape = fract(shape*3.71+0.117);
+                    plane = vec3(face.x,0.19+0.571*shape,face.y);
+                    h = 0.649+0.263*fract(b.z*97.1+shape);
+                    if (layer==0 && key%3==0) { h += 0.163; }
+                    face = vec2(-face.y,face.x);
+                }
+                float slope = dot(plane,v);
+                float cut = (h-dot(q,plane))*handed(slope)/max(0.000001,abs(slope));
+                if (slope>=0.0) { stopZ = min(stopZ,cut); }
+                if (slope<0.0 && cut>z) {
+                    n = plane;
+                    z = cut;
+                }
+            }
+            if (z<stopZ && z>low) {
+                float rockID = float(7+key+24*layer);
+                best = vec4(rockID*normalize(n/scale),z);
+            }
+        }
+    }
+    return best;
+}
+// Integrate a shallow layer of sea smoke between the rocks, including
+// the warm light where a wisp crosses the lantern path.
+vec3 steam(vec3 color,vec3 origin,vec3 d,float low,float stop) {
+    float reach = min(stop,low+51.0);
+    float depth = reach-low;
+    if (depth<0.01 || min(origin.y+d.y*low,origin.y+d.y*reach)>0.97) { return color; }
+    float t = season();
+    float vapor = 0.0;
+    float warmth = 0.0;
+    float interval = 0.2*depth;
+    for (int i = 0; i<5; i++) {
+        float u = (float(i)+0.61)*0.2;
+        float z = low+depth*u*(2.0-u);
+        vec3 p = origin+z*d;
+        float a = (6.28318530718/18.9)*(p.z+channel());
+        vec2 curl = vec2(1.91*sin(a),2.171*cos(a));
+        vec2 q = curl+vec2(1.181*p.x+0.27*cos(t),3.79*p.y+0.173*sin(t));
+        float n = noise2(q);
+        float nearBank = bell((abs(p.x)-3.19)*1.17);
+        float up = max(0.0,p.y-waterline());
+        float mask = bell((up-0.171*n)*(4.69-1.39*nearBank));
+        float detail = noise2(q*vec2(4.79,2.191)+vec2(0.73*n+0.371*sin(t)));
+        float wisp = mask*smoothstep(0.379,0.819,0.69*n+0.31*detail);
+        float v = 2.0*(1.0-u)*interval*wisp*(0.139+1.321*nearBank)*smoothstep(3.9,7.1,z);
+        vapor += v;
+        warmth += v*nearBank;
+    }
+    vec3 glow = vec3(0.431,0.319,0.319)+vec3(0.161,0.071,0.019)*lanterns*warmth/max(vapor,0.01);
+    return mix(color,glow,1.0-exp(-0.191*mist*vapor));
+}
+vec3 scene(vec3 eye,vec3 d,float low,float top) {
+    vec4 hit = portals(eye,d,low,vec4(0.0,0.0,0.0,top));
+    hit = avenue(eye,d,low,hit);
+    hit = stones(eye,d,low,hit);
+    if (hit.w>=top) { return duskSky(d); }
+    float id = floor(length(hit.xyz)+0.5);
+    vec3 n = normalize(hit.xyz);
+    vec3 p = eye+d*hit.w;
+    vec3 c = archColor(p,n,id,d,hit.w);
+    return steam(saltyAir(c,d,hit.w),eye,d,low,hit.w);
+}
+vec4 draw(vec2 uv) {
+    vec3 eye = eyePoint();
+    vec3 d = primary(uv);
+    float t = min(97.0,(eye.y-waterline())/max(0.0001,-d.y));
+    if (t>=97.0) { return vec4(scene(eye,d,0.001,97.0),1.0); }
+    vec3 p = eye+d*t;
+    vec4 hit = portals(eye,d,0.001,vec4(0.0,0.0,0.0,t));
+    hit = avenue(eye,d,0.001,hit);
+    hit = stones(eye,d,0.001,hit);
+    if (hit.w<t) {
+        vec3 c = archColor(eye+d*hit.w,normalize(hit.xyz),floor(length(hit.xyz)+0.5),d,hit.w);
+        return vec4(steam(saltyAir(c,d,hit.w),eye,d,0.0,hit.w),1.0);
+    }
+    vec3 n = waves(p);
+    vec3 reflection = reflect(d,n);
+    vec3 r = vec3(reflection.x,max(0.001,reflection.y),reflection.z)/reflection.z;
+    // Integrate the reflected edge over a small anisotropic footprint.
+    float width = 0.0021+0.0047*ripple+0.0037*smoothstep(3.0,15.0,t);
+    vec3 image = vec3(0.0);
+    for (int i = 0; i<3; i++) {
+        vec3 ray = r+vec3(0.523*width,1.31*width,0.0)*(float(i)-1.0);
+        ray.y = max(0.001,ray.y);
+        float weight = 0.291;
+        if (i==1) { weight = 0.418; }
+        image += weight*scene(p-t*ray,ray,t+0.0001,97.0);
+    }
+    float fresnel = 0.131+0.861*pow(sat(1.0+dot(normalize(d),n)),3.719);
+    vec3 deep = mix(vec3(0.023,0.023,0.029),vec3(0.039,0.037,0.033),sat(0.49+d.x));
+    float rough = sat(23.7*abs(n.z)+19.1*abs(n.x));
+    deep += vec3(0.027,0.023,0.019)*rough;
+    vec3 water = mix(deep,image,fresnel);
+    float line = lanternGlint(p,r)*(0.57+0.63*rough)*lanterns;
+    water += vec3(0.107,0.043,0.013)*line;
+    float spec = pow(sat(dot(n,normalize(normalize(vec3(0.39,0.167,1.0))-normalize(d)))),291.0);
+    water += vec3(0.131,0.073,0.031)*spec;
+    return vec4(steam(saltyAir(water,d,t),eye,d,0.0,t),1.0);
+}
+
+void main() { fragColor = draw(v_texCoord); }

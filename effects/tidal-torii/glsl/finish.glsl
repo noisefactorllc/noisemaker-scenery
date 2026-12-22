@@ -1,4 +1,7 @@
 #version 300 es
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
 precision highp float;
 
 uniform sampler2D worldTex;
@@ -18,8 +21,8 @@ vec3 acesFilm(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-void main() {
-    vec2 uv = gl_FragCoord.xy / max(resolution, vec2(1.0));
+vec4 draw(vec2 pixel) {
+    vec2 uv = pixel / max(resolution, vec2(1.0));
     vec2 px = 1.0 / max(resolution * 0.5, vec2(1.0));
 
     vec3 col = texture(worldTex, uv).rgb;
@@ -41,5 +44,7 @@ void main() {
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
     vec3 gradeTint = mix(vec3(0.97, 0.98, 1.03), vec3(1.03, 0.99, 0.95), smoothstep(0.22, 0.78, luma));
     col = clamp(col * mix(vec3(1.0), gradeTint, 0.5 + 0.35 * clamp(dusk, 0.0, 1.0)), 0.0, 1.0);
-    fragColor = vec4(col, 1.0);
+    return vec4(col, 1.0);
 }
+
+void main() { fragColor = draw(gl_FragCoord.xy); }
