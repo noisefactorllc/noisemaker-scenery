@@ -133,11 +133,40 @@
       "format": "rgba32f"
     },
     "_land": {
-      "width": 640,
-      "height": 512,
-      "format": "rgba32f"
+      "width": 1024,
+      "height": 640,
+      "format": "rgba16f"
     },
     "_world": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_atlas": {
+      "width": 768,
+      "height": 768,
+      "format": "rgba16f"
+    },
+    "_windows": {
+      "width": 128,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_rice": {
+      "width": 3,
+      "height": 160,
+      "format": "rgba32f"
+    },
+    "_bins": {
+      "width": 128,
+      "height": 384,
+      "format": "rgba32f"
+    },
+    "_harvest": {
       "width": {
         "scale": 1.0
       },
@@ -149,11 +178,32 @@
   },
   "passes": [
     {
-      "name": "pose",
-      "program": "pose",
+      "name": "atlas",
+      "program": "atlas",
       "inputs": {},
       "outputs": {
+        "color": "_atlas"
+      }
+    },
+    {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
+      "name": "pose",
+      "program": "pose",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
         "color": "_pose"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {
@@ -178,11 +228,13 @@
       }
     },
     {
-      "name": "land",
-      "program": "land",
-      "inputs": {},
+      "name": "windows",
+      "program": "windows",
+      "inputs": {
+        "poseTex": "_pose"
+      },
       "outputs": {
-        "color": "_land"
+        "color": "_windows"
       }
     },
     {
@@ -192,17 +244,52 @@
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "atlasTex": "_atlas",
+        "windowsTex": "_windows"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
+      "name": "rice",
+      "program": "rice",
+      "inputs": {},
+      "outputs": {
+        "color": "_rice"
+      }
+    },
+    {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "riceTex": "_rice"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
+      "name": "harvest",
+      "program": "harvest",
+      "inputs": {
+        "worldTex": "_world",
+        "riceTex": "_rice",
+        "binsTex": "_bins"
+      },
+      "outputs": {
+        "color": "_harvest"
       }
     },
     {
       "name": "finish",
       "program": "finish",
       "inputs": {
-        "worldTex": "_world"
+        "worldTex": "_harvest"
       },
       "outputs": {
         "color": "outputTex"

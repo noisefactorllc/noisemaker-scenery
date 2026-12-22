@@ -48,21 +48,27 @@ float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
+float ridge(float d, float w) { return exp(-sq(d/w)); }
+float flank(float x) { return mix(-1.0,1.0,step(0.0,x)); }
+vec3 safeUnit(vec3 p) { return p*inversesqrt(max(1.0e-12,dot(p,p))); }
 
-float heightAt(vec2 p, float t) {
-
-    float curve = p.x+1.32*sin(0.41*p.y)+0.12*fbm(3.61*p);
-    float dyke = abs(fract((abs(curve)+0.12*p.y)*0.29)-0.5);
-    float rim = smoothstep(0.336,0.48,dyke);
-    return -0.14+rim*(0.17+0.26*noise2(p*vec2(17.0,5.0)))*smoothstep(0.8,2.93,abs(curve));
-}
-
+// Hyperbolic map of the hillside. Store the continuous contour index
+// across the bank, its local relief and the wet edge in world coordinates.
 vec4 draw(vec2 pixel) {
-    // Share the elevation field between tracing, shading and contact tests.
-    vec2 p = (pixel-vec2(320.0,86.0))*0.084;
-    float t = fract(time)*6.28318530718;
-    float h = heightAt(p,t);
-    return vec4(h,0.0,0.0,1.0);
+    vec2 uv = pixel/vec2(1024.0,640.0);
+    float z = 4.0*(exp(uv.y*3.2)-1.0);
+    float x = (uv.x-0.5)*2.88*(z+3.0);
+    vec2 p = vec2(x,z);
+    float moss = noise2(p*vec2(3.29,5.75));
+    float seed = fbm(p*1.17);
+    float swale = sin(0.847*x+0.397*z+0.43*sin(1.21*x));
+    float curl = 0.94*sin(0.691*x-0.317*z)+0.79*swale;
+    float wave = 0.543*sin(1.097*x+0.066*z+1.591*swale);
+    float rise = x*1.01+0.031*x*x+z-5.4+0.91*curl+0.44*wave+0.67*sin(0.27*z+0.37*x)+0.213*(seed-0.5);
+    float band = (sqrt(max(0.1,10.24+1.52*rise))-3.2)/0.76;
+    float edge = 0.031+0.013*moss+0.016*seed;
+    float grass = 0.067+0.053*seed+0.016*max(0.0,band);
+    return vec4(band,edge,grass,moss);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

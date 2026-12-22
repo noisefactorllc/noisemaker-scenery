@@ -47,21 +47,27 @@ fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
+fn ridge(d: f32, w: f32) -> f32 { return exp(-sq(d/w)); }
+fn flank(x: f32) -> f32 { return mix(-1.0,1.0,step(0.0,x)); }
+fn safeUnit(p: vec3f) -> vec3f { return p*inverseSqrt(max(1.0e-12,dot(p,p))); }
 
-fn heightAt(p: vec2f, t: f32) -> f32 {
-
-    var curve: f32 = p.x+1.32*sin(0.41*p.y)+0.12*fbm(3.61*p);
-    var dyke: f32 = abs(fract((abs(curve)+0.12*p.y)*0.29)-0.5);
-    var rim: f32 = smoothstep(0.336,0.48,dyke);
-    return -0.14+rim*(0.17+0.26*noise2(p*vec2f(17.0,5.0)))*smoothstep(0.8,2.93,abs(curve));
-}
-
+// Hyperbolic map of the hillside. Store the continuous contour index
+// across the bank, its local relief and the wet edge in world coordinates.
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
-    var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
-    var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    var uv: vec2f = pixel/vec2f(1024.0,640.0);
+    var z: f32 = 4.0*(exp(uv.y*3.2)-1.0);
+    var x: f32 = (uv.x-0.5)*2.88*(z+3.0);
+    var p: vec2f = vec2f(x,z);
+    var moss: f32 = noise2(p*vec2f(3.29,5.75));
+    var seed: f32 = fbm(p*1.17);
+    var swale: f32 = sin(0.847*x+0.397*z+0.43*sin(1.21*x));
+    var curl: f32 = 0.94*sin(0.691*x-0.317*z)+0.79*swale;
+    var wave: f32 = 0.543*sin(1.097*x+0.066*z+1.591*swale);
+    var rise: f32 = x*1.01+0.031*x*x+z-5.4+0.91*curl+0.44*wave+0.67*sin(0.27*z+0.37*x)+0.213*(seed-0.5);
+    var band: f32 = (sqrt(max(0.1,10.24+1.52*rise))-3.2)/0.76;
+    var edge: f32 = 0.031+0.013*moss+0.016*seed;
+    var grass: f32 = 0.067+0.053*seed+0.016*max(0.0,band);
+    return vec4f(band,edge,grass,moss);
 }
 
 @fragment

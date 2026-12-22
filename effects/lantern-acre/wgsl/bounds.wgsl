@@ -27,7 +27,7 @@ fn draw(pixel: vec2f) -> vec4f {
         var u: vec4f = textureLoad(poseTex,vec2i(1,i),0);
         var v: vec4f = textureLoad(poseTex,vec2i(2,i),0);
         var w: vec4f = textureLoad(poseTex,vec2i(3,i),0);
-        var r: vec3f = abs(u.xyz)*u.w+abs(v.xyz)*v.w+abs(w.xyz)*w.w;
+        var r: vec3f = abs(u.xyz)*u.w+1.142*abs(v.xyz)*v.w+abs(w.xyz)*w.w;
         lo = min(lo,p-r);
         hi = max(hi,p+r);
     }

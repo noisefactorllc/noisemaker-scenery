@@ -50,7 +50,23 @@ float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
+float ridge(float d, float w) { return exp(-sq(d/w)); }
+float flank(float x) { return mix(-1.0,1.0,step(0.0,x)); }
+vec3 safeUnit(vec3 p) { return p*inversesqrt(max(1.0e-12,dot(p,p))); }
 
+float clockPhase() { return 6.28318530718*fract(time); }
+vec3 camera() {
+    float t = clockPhase();
+    return vec3(0.774*(travel-0.5),1.282+0.321*(altitude-0.5)+0.066*sin(t),0.882*(approach-0.5));
+}
+vec3 viewRay(vec2 uv) {
+    float t = clockPhase();
+    float portrait = 1.0-smoothstep(0.631,1.466,resolution.x/resolution.y);
+    vec2 p = turn((uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.131),0.013*sin(t*2.0));
+    vec2 yz = turn(vec2(p.y,0.961+0.04*portrait),-0.009+0.018*cos(t+0.1)+0.051*portrait);
+    vec2 xz = turn(vec2(p.x,yz.y),0.082*(travel-0.5)+0.119*portrait);
+    return normalize(vec3(xz.x,yz.x,xz.y));
+}
 vec3 expose(vec3 c) {
     vec3 light = max(c,vec3(0.0));
     float peak = max(light.r,max(light.g,light.b));
@@ -61,23 +77,6 @@ vec3 expose(vec3 c) {
     vec3 colorGain = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
-
-
-vec3 camera() {
-    float phase = 6.28318530718*fract(time);
-    return vec3(1.41*(travel-0.5),0.41+0.73*altitude+1.14*sq(0.5-0.5*cos(phase)),2.34*(approach-0.5));
-
-}
-
-vec3 viewRay(vec2 uv) {
-    vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.24);
-    float phase = 6.28318530718*fract(time);
-    film = turn(film,0.0);
-    vec2 yz = turn(vec2(film.y,0.92),-(0.203-0.196*sq(0.5-0.5*cos(phase))));
-    vec2 xz = turn(vec2(film.x,yz.y),-(0.115*(0.5-travel)));
-    return normalize(vec3(xz.x,yz.x,xz.y));
-}
-
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
@@ -99,9 +98,10 @@ vec3 scatter(vec3 eye, vec3 ray, float depth, float t) {
         float r = dot(delta,delta)/sq(rad);
         float shine = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         float fade = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3(3.0,1.02353,0.12941)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += (1.0-smoothstep(0.072,0.096,length(delta)))*vec3(3.0,1.02353,0.12941)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
-    return light*motes*0.31;
+    float band = 1.0-smoothstep(0.029,0.32,abs(ray.y));
+    return light*motes*0.201*(0.17+0.83*band);
 }
 
 vec4 draw(vec2 uv) {
@@ -116,7 +116,22 @@ vec4 draw(vec2 uv) {
         vec3 spill = texelFetch(worldTex,clamp(pixel+ivec2(round(delta)),ivec2(0),hi),0).rgb;
         halo += max(spill-vec3(0.54),vec3(0.0));
     }
-    radiance += halo*0.067;
+    radiance += halo*0.023;
+    float nearFocus = 1.0-smoothstep(1.1,2.991+focus,sampleColor.a);
+    if (nearFocus>0.001) {
+        vec3 gather = radiance;
+        float count = 1.0;
+        for (int j = 0; j<8; j++) {
+            float f = float(j);
+            vec2 disk = vec2(cos(f*2.39996),sin(f*2.39996))*(0.87+0.22*f)*nearFocus;
+            ivec2 ij = clamp(pixel+ivec2(round(disk*resolution.y/720.0)),ivec2(0),hi);
+            vec4 tap = texelFetch(worldTex,ij,0);
+            float weight = 1.0-smoothstep(0.35,1.0,abs(tap.a-sampleColor.a))*0.871;
+            gather += tap.rgb*weight;
+            count += weight;
+        }
+        radiance = mix(radiance,gather/count,0.8*nearFocus);
+    }
     float grain = (hashCell(vec2(pixel))-0.5)*0.007;
     return vec4(clamp(expose(radiance)+vec3(grain),vec3(0.0),vec3(1.0)),1.0);
 }

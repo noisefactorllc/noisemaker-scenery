@@ -18,11 +18,71 @@ uniform highp sampler2D poseTex;
 uniform highp sampler2D boundsTex;
 out vec4 fragColor;
 
-vec3 sun() { return normalize(vec3(-0.14,0.07,1.0)); }
+float hashCell(vec2 p) {
+    uint h = (uint(int(p.x))*1597334677u) ^ (uint(int(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return float(h ^ (h >> 16u)) * 2.32830643654e-10;
+}
+
+float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f*f*(vec2(3.0)-2.0*f);
+    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
+               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
+}
+
+float fbm(vec2 q) {
+    vec2 p = q;
+    float a = 0.51;
+    float v = 0.0;
+    for (int i = 0; i < 6; i++) {
+        v += a*noise2(p);
+        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
+        a *= 0.5;
+    }
+    return v;
+}
+
+float sat(float a) { return clamp(a,0.0,1.0); }
+float sq(float a) { return a*a; }
+vec2 turn(vec2 p, float a) {
+    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+}
+float ridge(float d, float w) { return exp(-sq(d/w)); }
+float flank(float x) { return mix(-1.0,1.0,step(0.0,x)); }
+vec3 safeUnit(vec3 p) { return p*inversesqrt(max(1.0e-12,dot(p,p))); }
+
+// Open at the base. Join two ellipsoidal shells of different height
+// along their common equator. Both roots matter through the aperture.
+float envelope(vec3 p, vec3 v, float limit) {
+    float nearT = limit;
+    for (int j = 0; j < 2; j++) {
+        float scale = 0.59;
+        if (j==1) { scale = 1.66666667; }
+        vec3 a = vec3(p.x,(p.y-0.4)*scale,p.z);
+        vec3 d = vec3(v.x,v.y*scale,v.z);
+        float k = 1.0/dot(d,d);
+        float m = -dot(a,d)*k;
+        vec3 foot = a+m*d;
+        float h = (1.0-dot(foot,foot))*k;
+        if (h<=0.0) { continue; }
+        float halfT = sqrt(h);
+        float first = m-halfT;
+        float last = m+halfT;
+        float y0 = p.y+v.y*first;
+        float y1 = p.y+v.y*last;
+        if (first>0.0 && y0>=-1.0 && ((j==0 && y0<=0.4) || (j==1 && y0>=0.4))) { nearT = min(first,nearT); }
+        if (last>0.0 && y1>=-1.0 && ((j==0 && y1<=0.4) || (j==1 && y1>=0.4))) { nearT = min(last,nearT); }
+    }
+    return nearT;
+}
 
 vec3 trace(vec3 eye, vec3 ray, float limit) {
     vec3 best = vec3(limit,-1.0,0.0);
-    vec3 inv = vec3(1.0)/(ray+vec3(1e-8));
+    vec3 inv = vec3(flank(ray.x),flank(ray.y),flank(ray.z))/max(abs(ray),vec3(0.0000001));
+    float rayInv = 1.0/dot(ray,ray);
     for (int g = 0; g < 25; g++) {
         vec4 lo = texelFetch(boundsTex,ivec2(0,g),0);
         vec4 hi = texelFetch(boundsTex,ivec2(1,g),0);
@@ -35,29 +95,37 @@ vec3 trace(vec3 eye, vec3 ray, float limit) {
         for (int i = int(lo.w); i < int(hi.w); i++) {
             vec3 rel = eye-texelFetch(poseTex,ivec2(0,i),0).xyz;
             vec4 u = texelFetch(poseTex,ivec2(1,i),0);
+            vec3 foot = rel-dot(ray,rel)*rayInv*ray;
+            if (dot(foot,foot)>sq(u.w*1.411)) { continue; }
             vec4 v = texelFetch(poseTex,ivec2(2,i),0);
             vec4 w = texelFetch(poseTex,ivec2(3,i),0);
-            vec3 o = vec3(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel));
-            vec3 d = vec3(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray));
-            vec3 extent = vec3(u.w,v.w,w.w);
-            vec3 invLocal = vec3(1.0)/(d+vec3(1e-8));
-            vec3 a = o/extent;
-            vec3 b = d/extent;
-            float scale = 1.0/dot(b,b);
-            float mid = -dot(a,b)*scale;
-            vec3 foot = a+b*mid;
-            float r2 = 1.0-dot(foot,foot);
-            if (r2 <= 0.0) { continue; }
-            float halfT = sqrt(r2*scale);
-            float nearT = mid-halfT;
-            float farT = mid+halfT;
-            if (nearT > 0.0 && nearT < min(farT,best.x)) {
-                best = vec3(nearT,float(i),farT-nearT);
+            vec3 size = vec3(u.w,v.w,w.w);
+            vec3 a = vec3(dot(u.xyz,rel),dot(v.xyz,rel),dot(w.xyz,rel))/size;
+            vec3 b = vec3(dot(u.xyz,ray),dot(v.xyz,ray),dot(w.xyz,ray))/size;
+            float hit = envelope(a,b,best.x);
+            if (hit<best.x) { best = vec3(hit,float(i),0.0); }
+            if (abs(b.y)>0.00001) {
+                float span = (-1.0-a.y)/b.y;
+                float r = length(a.xz+span*b.xz);
+                if (span>0.0 && span<best.x && r<0.574 && r>0.528) {
+                    best = vec3(span,float(i),1.0);
+                }
+            }
+            vec3 p = (a+vec3(0.0,0.867,0.0))*vec3(11.91,4.37,11.91);
+            vec3 d = b*vec3(11.91,4.37,11.91);
+            float invD = 1.0/dot(d,d);
+            float z = -dot(p,d)*invD;
+            vec3 q = p+z*d;
+            float h = 1.0-dot(q,q);
+            if (h>0.0) {
+                float flameT = z-sqrt(h*invD);
+                if (flameT>0.0 && flameT<best.x) { best = vec3(flameT,float(i),2.0); }
             }
         }
     }
     return best;
 }
+vec3 sun() { return normalize(vec3(-0.14,0.07,1.0)); }
 
 // Parallel solar rays through an orthographic slice shared by surfaces and mist.
 vec4 draw(vec2 pixel) {

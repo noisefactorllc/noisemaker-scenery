@@ -14,6 +14,7 @@ uniform float motes;
 uniform float focus;
 uniform float draft;
 uniform float flame;
+uniform highp sampler2D landTex;
 out vec4 fragColor;
 
 float hashCell(vec2 p) {
@@ -48,48 +49,84 @@ float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
 }
+float ridge(float d, float w) { return exp(-sq(d/w)); }
+float flank(float x) { return mix(-1.0,1.0,step(0.0,x)); }
+vec3 safeUnit(vec3 p) { return p*inversesqrt(max(1.0e-12,dot(p,p))); }
 
-// Store the local frame and the surface key once per solid.
+vec4 contour(vec2 p) {
+    vec2 uv = vec2(p.x/(2.88*(3.0+p.y))+0.5,log(max(0.0001,1.0+0.25*p.y))/3.2);
+    vec2 q = clamp(uv*vec2(1024.0,640.0)-vec2(0.5),vec2(0.0),vec2(1022.99,638.99));
+    ivec2 i = ivec2(q);
+    vec2 f = fract(q);
+    return mix(mix(texelFetch(landTex,i,0),texelFetch(landTex,i+ivec2(1,0),0),f.x),
+               mix(texelFetch(landTex,i+ivec2(0,1),0),texelFetch(landTex,i+ivec2(1,1),0),f.x),f.y);
+}
+
+// Keep swarms in depth bands. Each launch site has an independent
+// crosswind and each light rolls slightly on its own bamboo hoop.
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/8.0);
-    float j = floor(pixel.y)-g*8.0;
-    float seed = hashCell(vec2(g,17.0));
-    float a = hashCell(vec2(g,j));
-    float b = hashCell(vec2(g,j+23.0));
-    float c = hashCell(vec2(g,j+45.0));
-    float side = 1.0-4.0*fract(g*0.5);
-    float key = a;
-
-    float row = floor(g*0.5);
-    float angle = j*2.39996+seed*6.28;
-    vec3 direction = vec3(0.0,1.0,0.0);
-    float yaw = angle;
-    vec3 extent = vec3(1.0);
-    vec3 center = vec3(0.0);
-
-    float z = 4.6+g*2.44;
-    float x = (seed-0.5)*(8.7+0.56*z);
-    float u = 2.0*t+6.28*a+draft*1.76;
-    float r = 0.081+0.19*b;
-    center = vec3(x+(c-0.5)*8.6+sin(u)*0.56,0.49+(0.42+0.39*sin(u+b))*z*0.44,z+3.6*a);
-    direction = vec3(0.19*cos(u),1.0,0.08);
-    extent = vec3(r,r*1.41,r);
-
-    if (g < 2.0) {
-        center.z += 6.1;
-        if (j == 0.0) {
-            center = vec3(side*2.47+0.38*sin(t+seed),2.1+draft*1.39+0.8*sin(t+3.14*g),5.8+3.1*g);
-            extent = vec3(0.56,0.74,0.56);
+    float i = floor(pixel.y);
+    float g = floor(i/8.0);
+    float u = hashCell(vec2(i,73.0));
+    float b = hashCell(vec2(i,51.0));
+    float c = hashCell(vec2(i,117.0));
+    float key = hashCell(vec2(i,29.0));
+    float phase = 6.28318530718*key;
+    float a = t+phase;
+    float r = 0.071+0.143*hashCell(vec2(i,35.0));
+    float z = 19.0+g*4.82+u*9.78;
+    float x = 1.42*(hashCell(vec2(g,85.0))-0.445);
+    x += (b-0.5)*0.247+0.031*sin(a);
+    float y = (0.191-0.0079*g)*(c+0.23)+0.033*sin(a+3.741*u)-0.031;
+    y += (0.037+0.073*(1.0-g/25.0))*(draft-0.5);
+    vec3 center = vec3(x*z,1.31+z*y,z);
+    vec3 axis = normalize(vec3(0.201*sin(a)+0.067*cos(2.0*t),1.0,0.16*cos(a)));
+    float yaw = phase+0.87*sin(a);
+    if (g<1.0) {
+        r = 0.064+0.054*c;
+        center = vec3(-9.83+21.9*u+0.573*sin(a),1.833+2.87*c+0.66*cos(a)+draft,16.19+4.41*b);
+        if (i==0.0) {
+            r = 0.921;
+            center = vec3(-1.769+0.311*sin(t+0.214),3.146+0.28*(draft-0.41)+0.21*sin(t+0.32),5.157+0.331*cos(t));
+            axis = normalize(vec3(0.164+0.171*sin(t+0.2),1.0,0.062+0.023*cos(2.0*t)));
+            yaw = 0.171+0.863*sin(t+0.05);
+        }
+        if (i==1.0) {
+            r = 0.472;
+            center = vec3(0.887+0.61*sin(t+0.25),2.633+0.33*(draft-0.51)+0.381*sin(t+0.57),9.391+0.613*sin(t));
+            axis = normalize(axis+vec3(0.0,0.0,0.136));
+        }
+        if (i==2.0) {
+            r = 0.359;
+            center = vec3(4.897+0.793*sin(t+0.357),4.62+0.37*cos(2.0*t+1.423),15.873+0.817*cos(t));
         }
     }
-    vec3 axis = normalize(direction);
+    if (g>=19.0) {
+        // Follow the contours of the planted banks. The launch lamps
+        // share the paper, shadow and reflection paths of the flyers.
+        float tier = g-19.0;
+        float place = i-8.0*g;
+        float lateral = (place-5.29)*(1.121+0.583*tier)+0.54*(u-0.5);
+        if (tier<0.5) { lateral = -7.13+1.016*place+0.31*(u-0.5); }
+        if (tier>2.5) { lateral -= 0.813*tier; }
+        float left = 0.0;
+        float rightZ = 56.0;
+        for (int n = 0; n<14; n++) {
+            float m = (left+rightZ)*0.5;
+            if (contour(vec2(lateral,m)).x > tier) { rightZ = m; } else { left = m; }
+        }
+        r = 0.028+0.027*b+0.0049*tier;
+        center = vec3(lateral,0.12-0.37*tier+1.51*r,rightZ);
+        axis = vec3(0.0,1.0,0.0);
+        yaw = phase;
+    }
     vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));
     vec3 front = cross(right,axis);
-    if (pixel.x < 1.0) { return vec4(center,key); }
-    if (pixel.x < 2.0) { return vec4(right,extent.x); }
-    if (pixel.x < 3.0) { return vec4(axis,extent.y); }
-    return vec4(front,extent.z);
+    if (pixel.x<1.0) { return vec4(center,key); }
+    if (pixel.x<2.0) { return vec4(right,r); }
+    if (pixel.x<3.0) { return vec4(axis,1.174*r); }
+    return vec4(front,r);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

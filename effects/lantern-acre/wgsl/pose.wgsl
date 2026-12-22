@@ -14,6 +14,8 @@ struct Uniforms {
     flame: f32,
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var fieldSampler: sampler;
+@group(0) @binding(2) var landTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -47,48 +49,80 @@ fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
+fn ridge(d: f32, w: f32) -> f32 { return exp(-sq(d/w)); }
+fn flank(x: f32) -> f32 { return mix(-1.0,1.0,step(0.0,x)); }
+fn safeUnit(p: vec3f) -> vec3f { return p*inverseSqrt(max(1.0e-12,dot(p,p))); }
 
-// Store the local frame and the surface key once per solid.
+fn contour(p: vec2f) -> vec4f {
+    let uv = vec2f(p.x/(2.88*(3.0+p.y))+0.5,log(max(0.0001,1.0+0.25*p.y))/3.2);
+    return textureSampleLevel(landTex,fieldSampler,uv,0.0);
+}
+
+// Keep swarms in depth bands. Each launch site has an independent
+// crosswind and each light rolls slightly on its own bamboo hoop.
 fn draw(pixel: vec2f) -> vec4f {
     var t: f32 = 6.28318530718*fract(uniforms.time);
-    var g: f32 = floor(pixel.y/8.0);
-    var j: f32 = floor(pixel.y)-g*8.0;
-    var seed: f32 = hashCell(vec2f(g,17.0));
-    var a: f32 = hashCell(vec2f(g,j));
-    var b: f32 = hashCell(vec2f(g,j+23.0));
-    var c: f32 = hashCell(vec2f(g,j+45.0));
-    var side: f32 = 1.0-4.0*fract(g*0.5);
-    var key: f32 = a;
-
-    var row: f32 = floor(g*0.5);
-    var angle: f32 = j*2.39996+seed*6.28;
-    var direction: vec3f = vec3f(0.0,1.0,0.0);
-    var yaw: f32 = angle;
-    var extent: vec3f = vec3f(1.0);
-    var center: vec3f = vec3f(0.0);
-
-    var z: f32 = 4.6+g*2.44;
-    var x: f32 = (seed-0.5)*(8.7+0.56*z);
-    var u: f32 = 2.0*t+6.28*a+uniforms.draft*1.76;
-    var r: f32 = 0.081+0.19*b;
-    center = vec3f(x+(c-0.5)*8.6+sin(u)*0.56,0.49+(0.42+0.39*sin(u+b))*z*0.44,z+3.6*a);
-    direction = vec3f(0.19*cos(u),1.0,0.08);
-    extent = vec3f(r,r*1.41,r);
-
-    if (g < 2.0) {
-        center.z += 6.1;
-        if (j == 0.0) {
-            center = vec3f(side*2.47+0.38*sin(t+seed),2.1+uniforms.draft*1.39+0.8*sin(t+3.14*g),5.8+3.1*g);
-            extent = vec3f(0.56,0.74,0.56);
+    var i: f32 = floor(pixel.y);
+    var g: f32 = floor(i/8.0);
+    var u: f32 = hashCell(vec2f(i,73.0));
+    var b: f32 = hashCell(vec2f(i,51.0));
+    var c: f32 = hashCell(vec2f(i,117.0));
+    var key: f32 = hashCell(vec2f(i,29.0));
+    var phase: f32 = 6.28318530718*key;
+    var a: f32 = t+phase;
+    var r: f32 = 0.071+0.143*hashCell(vec2f(i,35.0));
+    var z: f32 = 19.0+g*4.82+u*9.78;
+    var x: f32 = 1.42*(hashCell(vec2f(g,85.0))-0.445);
+    x += (b-0.5)*0.247+0.031*sin(a);
+    var y: f32 = (0.191-0.0079*g)*(c+0.23)+0.033*sin(a+3.741*u)-0.031;
+    y += (0.037+0.073*(1.0-g/25.0))*(uniforms.draft-0.5);
+    var center: vec3f = vec3f(x*z,1.31+z*y,z);
+    var axis: vec3f = normalize(vec3f(0.201*sin(a)+0.067*cos(2.0*t),1.0,0.16*cos(a)));
+    var yaw: f32 = phase+0.87*sin(a);
+    if (g<1.0) {
+        r = 0.064+0.054*c;
+        center = vec3f(-9.83+21.9*u+0.573*sin(a),1.833+2.87*c+0.66*cos(a)+uniforms.draft,16.19+4.41*b);
+        if (i==0.0) {
+            r = 0.921;
+            center = vec3f(-1.769+0.311*sin(t+0.214),3.146+0.28*(uniforms.draft-0.41)+0.21*sin(t+0.32),5.157+0.331*cos(t));
+            axis = normalize(vec3f(0.164+0.171*sin(t+0.2),1.0,0.062+0.023*cos(2.0*t)));
+            yaw = 0.171+0.863*sin(t+0.05);
+        }
+        if (i==1.0) {
+            r = 0.472;
+            center = vec3f(0.887+0.61*sin(t+0.25),2.633+0.33*(uniforms.draft-0.51)+0.381*sin(t+0.57),9.391+0.613*sin(t));
+            axis = normalize(axis+vec3f(0.0,0.0,0.136));
+        }
+        if (i==2.0) {
+            r = 0.359;
+            center = vec3f(4.897+0.793*sin(t+0.357),4.62+0.37*cos(2.0*t+1.423),15.873+0.817*cos(t));
         }
     }
-    var axis: vec3f = normalize(direction);
+    if (g>=19.0) {
+        // Follow the contours of the planted banks. The launch lamps
+        // share the paper, shadow and reflection paths of the flyers.
+        var tier: f32 = g-19.0;
+        var place: f32 = i-8.0*g;
+        var lateral: f32 = (place-5.29)*(1.121+0.583*tier)+0.54*(u-0.5);
+        if (tier<0.5) { lateral = -7.13+1.016*place+0.31*(u-0.5); }
+        if (tier>2.5) { lateral -= 0.813*tier; }
+        var left: f32 = 0.0;
+        var rightZ: f32 = 56.0;
+        for (var n: i32 = 0; n<14; n++) {
+            var m: f32 = (left+rightZ)*0.5;
+            if (contour(vec2f(lateral,m)).x > tier) { rightZ = m; } else { left = m; }
+        }
+        r = 0.028+0.027*b+0.0049*tier;
+        center = vec3f(lateral,0.12-0.37*tier+1.51*r,rightZ);
+        axis = vec3f(0.0,1.0,0.0);
+        yaw = phase;
+    }
     var right: vec3f = normalize(cross(axis,vec3f(sin(yaw),0.0,cos(yaw))));
     var front: vec3f = cross(right,axis);
-    if (pixel.x < 1.0) { return vec4f(center,key); }
-    if (pixel.x < 2.0) { return vec4f(right,extent.x); }
-    if (pixel.x < 3.0) { return vec4f(axis,extent.y); }
-    return vec4f(front,extent.z);
+    if (pixel.x<1.0) { return vec4f(center,key); }
+    if (pixel.x<2.0) { return vec4f(right,r); }
+    if (pixel.x<3.0) { return vec4f(axis,1.174*r); }
+    return vec4f(front,r);
 }
 
 @fragment

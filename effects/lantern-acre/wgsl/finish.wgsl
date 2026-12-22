@@ -48,7 +48,23 @@ fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
 }
+fn ridge(d: f32, w: f32) -> f32 { return exp(-sq(d/w)); }
+fn flank(x: f32) -> f32 { return mix(-1.0,1.0,step(0.0,x)); }
+fn safeUnit(p: vec3f) -> vec3f { return p*inverseSqrt(max(1.0e-12,dot(p,p))); }
 
+fn clockPhase() -> f32 { return 6.28318530718*fract(uniforms.time); }
+fn camera() -> vec3f {
+    var t: f32 = clockPhase();
+    return vec3f(0.774*(uniforms.travel-0.5),1.282+0.321*(uniforms.altitude-0.5)+0.066*sin(t),0.882*(uniforms.approach-0.5));
+}
+fn viewRay(uv: vec2f) -> vec3f {
+    var t: f32 = clockPhase();
+    var portrait: f32 = 1.0-smoothstep(0.631,1.466,uniforms.resolution.x/uniforms.resolution.y);
+    var p: vec2f = turn((uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.131),0.013*sin(t*2.0));
+    var yz: vec2f = turn(vec2f(p.y,0.961+0.04*portrait),-0.009+0.018*cos(t+0.1)+0.051*portrait);
+    var xz: vec2f = turn(vec2f(p.x,yz.y),0.082*(uniforms.travel-0.5)+0.119*portrait);
+    return normalize(vec3f(xz.x,yz.x,xz.y));
+}
 fn expose(c: vec3f) -> vec3f {
     var light: vec3f = max(c,vec3f(0.0));
     var peak: f32 = max(light.r,max(light.g,light.b));
@@ -59,23 +75,6 @@ fn expose(c: vec3f) -> vec3f {
     var colorGain: vec3f = light*((peak+0.065)/(peak*(peak+0.29)+0.28));
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
-
-
-fn camera() -> vec3f {
-    var phase: f32 = 6.28318530718*fract(uniforms.time);
-    return vec3f(1.41*(uniforms.travel-0.5),0.41+0.73*uniforms.altitude+1.14*sq(0.5-0.5*cos(phase)),2.34*(uniforms.approach-0.5));
-
-}
-
-fn viewRay(uv: vec2f) -> vec3f {
-    var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.24);
-    var phase: f32 = 6.28318530718*fract(uniforms.time);
-    film = turn(film,0.0);
-    var yz: vec2f = turn(vec2f(film.y,0.92),-(0.203-0.196*sq(0.5-0.5*cos(phase))));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),-(0.115*(0.5-uniforms.travel)));
-    return normalize(vec3f(xz.x,yz.x,xz.y));
-}
-
 
 // World-aligned sheets, each with its own wind phase and focus distance.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
@@ -97,9 +96,10 @@ fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
         var r: f32 = dot(delta,delta)/sq(rad);
         var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
         var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3f(3.0,1.02353,0.12941)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        light += (1.0-smoothstep(0.072,0.096,length(delta)))*vec3f(3.0,1.02353,0.12941)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
     }
-    return light*uniforms.motes*0.31;
+    var band: f32 = 1.0-smoothstep(0.029,0.32,abs(ray.y));
+    return light*uniforms.motes*0.201*(0.17+0.83*band);
 }
 
 fn draw(uv: vec2f) -> vec4f {
@@ -114,7 +114,22 @@ fn draw(uv: vec2f) -> vec4f {
         var spill: vec3f = textureLoad(worldTex,clamp(pixel+vec2i(round(delta)),vec2i(0),hi),0).rgb;
         halo += max(spill-vec3f(0.54),vec3f(0.0));
     }
-    radiance += halo*0.067;
+    radiance += halo*0.023;
+    var nearFocus: f32 = 1.0-smoothstep(1.1,2.991+uniforms.focus,sampleColor.a);
+    if (nearFocus>0.001) {
+        var gather: vec3f = radiance;
+        var count: f32 = 1.0;
+        for (var j: i32 = 0; j<8; j++) {
+            var f: f32 = f32(j);
+            var disk: vec2f = vec2f(cos(f*2.39996),sin(f*2.39996))*(0.87+0.22*f)*nearFocus;
+            var ij: vec2i = clamp(pixel+vec2i(round(disk*uniforms.resolution.y/720.0)),vec2i(0),hi);
+            var tap: vec4f = textureLoad(worldTex,ij,0);
+            var weight: f32 = 1.0-smoothstep(0.35,1.0,abs(tap.a-sampleColor.a))*0.871;
+            gather += tap.rgb*weight;
+            count += weight;
+        }
+        radiance = mix(radiance,gather/count,0.8*nearFocus);
+    }
     var grain: f32 = (hashCell(vec2f(pixel))-0.5)*0.007;
     return vec4f(clamp(expose(radiance)+vec3f(grain),vec3f(0.0),vec3f(1.0)),1.0);
 }

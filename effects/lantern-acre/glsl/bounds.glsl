@@ -28,7 +28,7 @@ vec4 draw(vec2 pixel) {
         vec4 u = texelFetch(poseTex,ivec2(1,i),0);
         vec4 v = texelFetch(poseTex,ivec2(2,i),0);
         vec4 w = texelFetch(poseTex,ivec2(3,i),0);
-        vec3 r = abs(u.xyz)*u.w+abs(v.xyz)*v.w+abs(w.xyz)*w.w;
+        vec3 r = abs(u.xyz)*u.w+1.142*abs(v.xyz)*v.w+abs(w.xyz)*w.w;
         lo = min(lo,p-r);
         hi = max(hi,p+r);
     }
