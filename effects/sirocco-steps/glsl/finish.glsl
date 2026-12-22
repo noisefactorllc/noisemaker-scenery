@@ -26,27 +26,6 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
 vec2 turn(vec2 p, float a) {
     return p*cos(a)+vec2(-p.y,p.x)*sin(a);
@@ -65,15 +44,15 @@ vec3 expose(vec3 c) {
 
 vec3 camera() {
     float t = fract(time)*6.28318531;
-    return vec3(4.74+0.69*(travel-0.5)+0.081*cos(t*2.0),0.83+0.77*altitude+0.055*cos(t*3.0),0.32+10.3*approach+0.39*sin(t));
+    return vec3(4.517+0.637*(travel-0.5)+0.081*cos(t*2.0),1.311+0.491*altitude+0.055*cos(t*3.0),3.1+10.3*approach+0.39*sin(t));
 }
 
 vec3 viewRay(vec2 uv) {
     float t = fract(time)*6.28318531;
     vec2 film = (uv-vec2(0.5))*resolution/min(resolution.y,resolution.x*1.33);
     film = turn(film,0.013*sin(t+1.1));
-    vec2 yz = turn(vec2(film.y,1.013),-0.064-0.049*(altitude-0.5));
-    vec2 xz = turn(vec2(film.x,yz.y),0.197-0.084*(travel-0.5));
+    vec2 yz = turn(vec2(film.y,0.967),-0.071-0.049*(altitude-0.5));
+    vec2 xz = turn(vec2(film.x,yz.y),0.232-0.057*(travel-0.5));
     return normalize(vec3(xz.x,yz.x,xz.y));
 }
 

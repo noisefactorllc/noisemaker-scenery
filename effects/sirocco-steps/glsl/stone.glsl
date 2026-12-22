@@ -46,9 +46,6 @@ float fbm(vec2 q) {
 
 float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
 // A continuous periodic patch of sandstone, with pores, fractures and beds.
 vec4 strata(vec2 p) {

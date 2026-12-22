@@ -142,6 +142,11 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_waves": {
+      "width": 512,
+      "height": 512,
+      "format": "rgba16f"
     }
   },
   "passes": [
@@ -154,10 +159,19 @@
       }
     },
     {
+      "name": "waves",
+      "program": "waves",
+      "inputs": {},
+      "outputs": {
+        "color": "_waves"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
-        "stoneTex": "_stone"
+        "stoneTex": "_stone",
+        "wavesTex": "_waves"
       },
       "outputs": {
         "color": "_world"

@@ -45,9 +45,6 @@ fn fbm(q: vec2f) -> f32 {
 
 fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
 
 // A continuous periodic patch of sandstone, with pores, fractures and beds.
 fn strata(p: vec2f) -> vec4f {

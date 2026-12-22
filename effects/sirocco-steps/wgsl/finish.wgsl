@@ -24,27 +24,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
@@ -63,15 +42,15 @@ fn expose(c: vec3f) -> vec3f {
 
 fn camera() -> vec3f {
     var t: f32 = fract(uniforms.time)*6.28318531;
-    return vec3f(4.74+0.69*(uniforms.travel-0.5)+0.081*cos(t*2.0),0.83+0.77*uniforms.altitude+0.055*cos(t*3.0),0.32+10.3*uniforms.approach+0.39*sin(t));
+    return vec3f(4.517+0.637*(uniforms.travel-0.5)+0.081*cos(t*2.0),1.311+0.491*uniforms.altitude+0.055*cos(t*3.0),3.1+10.3*uniforms.approach+0.39*sin(t));
 }
 
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = fract(uniforms.time)*6.28318531;
     var film: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.33);
     film = turn(film,0.013*sin(t+1.1));
-    var yz: vec2f = turn(vec2f(film.y,1.013),-0.064-0.049*(uniforms.altitude-0.5));
-    var xz: vec2f = turn(vec2f(film.x,yz.y),0.197-0.084*(uniforms.travel-0.5));
+    var yz: vec2f = turn(vec2f(film.y,0.967),-0.071-0.049*(uniforms.altitude-0.5));
+    var xz: vec2f = turn(vec2f(film.x,yz.y),0.232-0.057*(uniforms.travel-0.5));
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
