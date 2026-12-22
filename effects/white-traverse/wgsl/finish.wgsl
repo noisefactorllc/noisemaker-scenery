@@ -23,27 +23,6 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
 fn turn(p: vec2f, a: f32) -> vec2f {
     return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
@@ -60,7 +39,6 @@ fn expose(c: vec3f) -> vec3f {
     return sqrt(mix(film,colorGain,0.22-0.17*hot));
 }
 
-
 fn camera() -> vec3f {
     var phase: f32 = 6.28318530718*fract(uniforms.time);
     return vec3f(1.91*(uniforms.travel-0.5),1.41+0.46*uniforms.altitude-0.33*uniforms.approach,4.2*(uniforms.approach-0.5));
@@ -76,28 +54,36 @@ fn viewRay(uv: vec2f) -> vec3f {
     return normalize(vec3f(xz.x,yz.x,xz.y));
 }
 
-
 // World-aligned sheets, each with its own wind phase and focus distance.
 fn scatter(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
     var light: vec3f = vec3f(0.0);
-    for (var k: i32 = 0; k < 7; k++) {
-        var z: f32 = f32(k)*2.45+1.5;
-        var dist: f32 = (z-eye.z)/max(0.05,ray.z);
-        if (dist <= 0.25 || dist >= depth) { continue; }
-        var p: vec2f = eye.xy+ray.xy*dist;
-        var span: f32 = 0.56+0.04*z;
-        var flow: vec2f = (p-(vec2f((0.71+uniforms.drift*3.71)*sin(t+z),0.64*cos(t*3.0+z))))/span+vec2f(z*17.0);
+    for (var k: i32 = 0; k < 9; k++) {
+        var layer: f32 = f32(k);
+        var z: f32 = 1.491+2.637*layer;
+        var d: f32 = (z-eye.z)/max(0.051,ray.z);
+        if (d <= 0.19 || d>=depth) { continue; }
+        var p: vec2f = eye.xy+d*ray.xy;
+        var span: f32 = 0.397+0.011*z;
+        var angle: f32 = 0.423+0.113*sin(1.37*z+2.0*t);
+        var pos: vec2f = turn(p,-0.423)/span;
+        var period: f32 = 9.0+floor(3.411*fract(layer*0.641));
+        var flow: vec2f = pos+vec2f(-period*fract(uniforms.time),37.17*layer-0.437*uniforms.drift*cos(t+z));
         var cell: vec2f = floor(flow);
+        cell.x -= period*floor(cell.x/period);
         var id: f32 = hashCell(cell);
-        var shift: vec2f = vec2f(id,hashCell(cell+vec2f(3.0,27.0)));
-        var delta: vec2f = fract(flow)-vec2f(0.5)-(shift-vec2f(0.5))*0.65;
-        delta += vec2f(sin(t*2.0+id*42.0),cos(t+id*75.0))*0.078;
-        var blur: f32 = 0.0024*abs(dist-6.0*uniforms.focus-1.2);
-        var rad: f32 = (0.0027+0.004*id+blur+dist*0.00074)/span;
-        var r: f32 = dot(delta,delta)/sq(rad);
-        var shine: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
-        var fade: f32 = smoothstep(0.25,1.35,dist)*smoothstep(0.0,0.44,depth-dist);
-        light += vec3f(1.40392,1.81961,2.0)*(exp(-r)+0.058*exp(-0.14*r))*fade*shine/(1.0+blur*82.0);
+        var delta: vec2f = fract(flow)-vec2f(0.5)-(vec2f(id,hashCell(cell+vec2f(7.0,31.0)))-vec2f(0.5))*0.479;
+        delta.y += 0.091*sin(t*3.0+id*21.7);
+        delta = turn(delta,0.423-angle);
+        var blur: f32 = min(0.027,0.00073*abs(d-6.0*uniforms.focus-1.2)/span);
+        var width: f32 = blur+(0.00181+0.00231*id+0.000281*d)/span;
+        var tail: f32 = (0.083+0.147*uniforms.drift)*(0.37+0.63*id);
+        var r: f32 = sq(delta.x/(tail+blur))+sq(delta.y/width);
+        var spot: f32 = sq(sq(0.5+0.5*sin(3.0*t+id*73.0)));
+        var fade: f32 = smoothstep(0.193,1.371,d)*smoothstep(0.0,0.431,depth-d);
+        var lightCone: f32 = exp(-4.911*length(ray-normalize(vec3f(0.771,0.281,1.0))));
+        var tint: vec3f = vec3f(1.311,1.671,1.911)+vec3f(2.731,1.37,0.47)*lightCone;
+        var falloff: f32 = (1.0-smoothstep(0.159,0.237,abs(delta.x)))*(1.0-smoothstep(0.109,0.137,abs(delta.y)));
+        light += tint*exp(-r)*fade*falloff*(0.21+0.791*smoothstep(4.91,13.17,depth))*(0.051+0.631*spot)/(1.0+blur*41.0);
     }
     return light*uniforms.motes;
 }

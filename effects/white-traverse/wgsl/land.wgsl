@@ -42,17 +42,42 @@ fn fbm(q: vec2f) -> f32 {
     return v;
 }
 
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
+
+// Melt hollows overlap like imbricated scales. The long axis follows
+// the curl of the ice. Cache depth, the lip and the exposed flank.
+fn melt(q: vec2f) -> vec3f {
+    var bend: f32 = 0.217*sin(q.x*1.71+q.y*0.811)+0.211*noise2(q*1.131);
+    var uv: vec2f = vec2f(q.x*0.847+bend,(q.y+q.x*0.34)*1.581+0.317*bend);
+    var best: f32 = 2.0;
+    var other: f32 = 2.0;
+    var side: f32 = 0.0;
+    for (var j: i32 = 0; j < 3; j++) {
+        var row: f32 = floor(uv.y)+f32(j)-1.0;
+        var w: f32 = uv.x+row*0.5;
+        for (var i: i32 = 0; i < 3; i++) {
+            var x: f32 = floor(w)-1.0+f32(i);
+            var id: vec2f = vec2f(x,row);
+            var h: f32 = hashCell(id);
+            var k: f32 = hashCell(id+vec2f(37.0,17.0));
+            var c: vec2f = vec2f(w-x,uv.y-row)-vec2f(0.5)-0.417*(vec2f(h,k)-vec2f(0.5));
+            c.y += 0.317*sq(c.x);
+            var d: f32 = dot(c,c);
+            if (d<best) { other=best; best=d; side=c.y; }
+            else { other=min(other,d); }
+        }
+    }
+    var ridge: f32 = sqrt(other)-sqrt(best);
+    var gouge: f32 = smoothstep(0.0,0.419,ridge);
+    var d: f32 = 0.139*(gouge-0.571)+0.077*(noise2(uv*3.171)-0.5);
+    return vec3f(d,exp(-19.0*ridge),side*gouge);
 }
 
 fn heightAt(p: vec2f, t: f32) -> f32 {
 
     var uv: vec2f = p*vec2f(0.56,1.11);
     var plate: f32 = abs(fbm(uv)-0.47);
-    return 0.061+1.41*plate+0.16*noise2(uv*6.0)+0.91*smoothstep(1.4,6.0,abs(p.x));
+    return 0.157+0.317*plate+0.039*noise2(uv*6.0)+0.281*smoothstep(1.4,6.0,abs(p.x));
 }
 
 fn draw(pixel: vec2f) -> vec4f {
@@ -60,7 +85,7 @@ fn draw(pixel: vec2f) -> vec4f {
     var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
     var t: f32 = fract(uniforms.time)*6.28318530718;
     var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    return vec4f(h,melt(pixel/32.0-vec2f(6.0,4.0)));
 }
 
 @fragment

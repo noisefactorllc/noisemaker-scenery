@@ -119,12 +119,12 @@
   "textures": {
     "_pose": {
       "width": 4,
-      "height": 110,
+      "height": 200,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 11,
+      "height": 20,
       "format": "rgba32f"
     },
     "_solar": {
@@ -145,13 +145,36 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_massif": {
+      "width": 896,
+      "height": 320,
+      "format": "rgba32f"
     }
   },
   "passes": [
     {
+      "name": "massif",
+      "program": "massif",
+      "inputs": {},
+      "outputs": {
+        "color": "_massif"
+      }
+    },
+    {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
       "name": "pose",
       "program": "pose",
-      "inputs": {},
+      "inputs": {
+        "landTex": "_land"
+      },
       "outputs": {
         "color": "_pose"
       }
@@ -178,21 +201,13 @@
       }
     },
     {
-      "name": "land",
-      "program": "land",
-      "inputs": {},
-      "outputs": {
-        "color": "_land"
-      }
-    },
-    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "landTex": "_land",
+        "massifTex": "_massif"
       },
       "outputs": {
         "color": "_world"
