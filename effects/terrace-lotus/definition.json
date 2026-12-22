@@ -77,47 +77,227 @@
   },
   "defaultProgram": "search user, filter, render\n\nlet ridgeGlide = osc(type: oscKind.sine, min: 0.22, max: 0.78, speed: 1, offset: 0.0)\nlet overlookLift = osc(type: oscKind.sine, min: 0.36, max: 0.64, speed: 1, offset: 0.25)\nlet dawnWarmth = osc(type: oscKind.sine, min: 0.58, max: 0.80, speed: 1, offset: 0.12)\nlet valleyMist = osc(type: oscKind.sine, min: 0.52, max: 0.76, speed: 1, offset: 0.35)\nlet paddyBreeze = osc(type: oscKind.sine, min: 0.32, max: 0.60, speed: 2, offset: 0.18)\nlet cloudDrift = osc(type: oscKind.sine, min: 0.52, max: 0.74, speed: 1, offset: 0.48)\n\nterraceLotus(\n  glide: ridgeGlide,\n  altitude: overlookLift,\n  sunrise: dawnWarmth,\n  mist: valleyMist,\n  ripples: paddyBreeze,\n  foliage: 0.66,\n  clouds: cloudDrift,\n  shimmer: 0.58\n)\n  .subchain(name: \"optics\", id: \"lotus\") {\n    .fxaa(strength: 0.52, sharpness: 1.04)\n    .bloom(threshold: 0.76, softKnee: 0.18, radius: 16, intensity: 0.18, taps: 15)\n    .grade(vibrance: 0.10, vignetteAmount: 0.18, vigHiProtect: 0.86)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
-    "resolution": { "slot": 0, "components": "xy" },
-    "time":       { "slot": 0, "components": "z" },
-    "glide":      { "slot": 0, "components": "w" },
-    "altitude":   { "slot": 1, "components": "x" },
-    "sunrise":    { "slot": 1, "components": "y" },
-    "mist":       { "slot": 1, "components": "z" },
-    "ripples":    { "slot": 1, "components": "w" },
-    "foliage":    { "slot": 2, "components": "x" },
-    "clouds":     { "slot": 2, "components": "y" },
-    "shimmer":    { "slot": 2, "components": "z" }
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "glide": {
+      "slot": 0,
+      "components": "w"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "x"
+    },
+    "sunrise": {
+      "slot": 1,
+      "components": "y"
+    },
+    "mist": {
+      "slot": 1,
+      "components": "z"
+    },
+    "ripples": {
+      "slot": 1,
+      "components": "w"
+    },
+    "foliage": {
+      "slot": 2,
+      "components": "x"
+    },
+    "clouds": {
+      "slot": 2,
+      "components": "y"
+    },
+    "shimmer": {
+      "slot": 2,
+      "components": "z"
+    }
   },
   "textures": {
     "_world": {
-      "width": { "scale": 1.0 },
-      "height": { "scale": 1.0 },
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
       "format": "rgba16f"
     },
     "_glow": {
-      "width": { "scale": 0.5 },
-      "height": { "scale": 0.5 },
+      "width": {
+        "scale": 0.5
+      },
+      "height": {
+        "scale": 0.5
+      },
+      "format": "rgba16f"
+    },
+    "_land": {
+      "width": 1280,
+      "height": 769,
+      "format": "rgba32f"
+    },
+    "_ridge": {
+      "width": 1280,
+      "height": 96,
+      "format": "rgba32f"
+    },
+    "_range": {
+      "width": 1280,
+      "height": 12,
+      "format": "rgba32f"
+    },
+    "_orchard": {
+      "width": 240,
+      "height": 1,
+      "format": "rgba32f"
+    },
+    "_groves": {
+      "width": 192,
+      "height": 183,
+      "format": "rgba32f"
+    },
+    "_rice": {
+      "width": 512,
+      "height": 192,
+      "format": "rgba32f"
+    },
+    "_sight": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
+    },
+    "_canopy": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
       "format": "rgba16f"
     }
   },
   "passes": [
     {
+      "name": "land",
+      "program": "land",
+      "inputs": {},
+      "outputs": {
+        "color": "_land"
+      }
+    },
+    {
+      "name": "ridge",
+      "program": "ridge",
+      "inputs": {
+        "landTex": "_land"
+      },
+      "outputs": {
+        "color": "_ridge"
+      }
+    },
+    {
+      "name": "range",
+      "program": "range",
+      "inputs": {
+        "ridgeTex": "_ridge"
+      },
+      "outputs": {
+        "color": "_range"
+      }
+    },
+    {
+      "name": "orchard",
+      "program": "orchard",
+      "inputs": {},
+      "outputs": {
+        "color": "_orchard"
+      }
+    },
+    {
+      "name": "groves",
+      "program": "groves",
+      "inputs": {
+        "orchardTex": "_orchard"
+      },
+      "outputs": {
+        "color": "_groves"
+      }
+    },
+    {
+      "name": "rice",
+      "program": "rice",
+      "inputs": {},
+      "outputs": {
+        "color": "_rice"
+      }
+    },
+    {
+      "name": "sight",
+      "program": "sight",
+      "inputs": {
+        "landTex": "_land",
+        "ridgeTex": "_ridge",
+        "rangeTex": "_range"
+      },
+      "outputs": {
+        "color": "_sight"
+      }
+    },
+    {
+      "name": "canopy",
+      "program": "canopy",
+      "inputs": {
+        "sightTex": "_sight",
+        "orchardTex": "_orchard",
+        "grovesTex": "_groves"
+      },
+      "outputs": {
+        "color": "_canopy"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
-      "outputs": { "color": "_world" }
+      "inputs": {
+        "landTex": "_land",
+        "sightTex": "_sight",
+        "canopyTex": "_canopy",
+        "riceTex": "_rice"
+      },
+      "outputs": {
+        "color": "_world"
+      }
     },
     {
       "name": "glow",
       "program": "glow",
-      "inputs": { "worldTex": "_world" },
-      "outputs": { "color": "_glow" }
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
     },
     {
       "name": "finish",
       "program": "finish",
-      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
-      "outputs": { "color": "outputTex" }
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
     }
   ]
 }
