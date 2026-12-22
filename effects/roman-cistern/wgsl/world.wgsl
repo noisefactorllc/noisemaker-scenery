@@ -12,30 +12,27 @@ struct Uniforms {
     mist: f32,
     patina: f32,
     warmth: f32,
-    _pad0: f32,
-};
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
 
-@group(0) @binding(0) var<uniform> uniforms : Uniforms;
+const TAU: f32 = 6.28318530718;
+const PERIOD_Z: f32 = 24.0;
 
-const PI : f32 = 3.14159265359;
-const TAU : f32 = 6.28318530718;
-const BAY : f32 = 4.0;
-const PERIOD_Z : f32 = 24.0;
+fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
+fn sq(x: f32) -> f32 { return x * x; }
+fn wrapMod(x: f32, m: f32) -> f32 { return x - m * floor(x / m); }
 
-fn sat(x : f32) -> f32 { return clamp(x, 0.0, 1.0); }
-fn sq(x : f32) -> f32 { return x * x; }
-fn wrapMod(x : f32, m : f32) -> f32 { return x - m * floor(x / m); }
-
-fn hash21(p : vec2f) -> f32 {
-    var p3 = fract(vec3f(p.x, p.y, p.x) * 0.1031);
-    p3 += vec3f(dot(p3, vec3f(p3.y, p3.z, p3.x) + vec3f(33.33)));
-    return fract((p3.x + p3.y) * p3.z);
+fn hash21(p: vec2f) -> f32 {
+    var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
+    h = (h ^ (h >> 16u))*2246822519u;
+    h = (h ^ (h >> 13u))*3266489917u;
+    return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p : vec2f) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let u = f * f * (vec2f(3.0) - 2.0 * f);
+fn noise2(p: vec2f) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
     return mix(
         mix(hash21(i), hash21(i + vec2f(1.0, 0.0)), u.x),
         mix(hash21(i + vec2f(0.0, 1.0)), hash21(i + vec2f(1.0, 1.0)), u.x),
@@ -43,12 +40,12 @@ fn noise2(p : vec2f) -> f32 {
     );
 }
 
-fn noise2Z(p : vec2f, repY : f32) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let u = f * f * (vec2f(3.0) - 2.0 * f);
-    let y0 = wrapMod(i.y, repY);
-    let y1 = wrapMod(i.y + 1.0, repY);
+fn noise2Z(p: vec2f, repY: f32) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
+    var y0: f32 = wrapMod(i.y, repY);
+    var y1: f32 = wrapMod(i.y + 1.0, repY);
     return mix(
         mix(hash21(vec2f(i.x, y0)), hash21(vec2f(i.x + 1.0, y0)), u.x),
         mix(hash21(vec2f(i.x, y1)), hash21(vec2f(i.x + 1.0, y1)), u.x),
@@ -56,12 +53,12 @@ fn noise2Z(p : vec2f, repY : f32) -> f32 {
     );
 }
 
-fn fbm3Z(pIn : vec2f, repY : f32) -> f32 {
-    var v = 0.0;
-    var a = 0.52;
-    var q = pIn;
-    var r = repY;
-    for (var i : i32 = 0; i < 3; i = i + 1) {
+fn fbm3Z(p: vec2f, repY: f32) -> f32 {
+    var v: f32 = 0.0;
+    var a: f32 = 0.52;
+    var q: vec2f = p;
+    var r: f32 = repY;
+    for (var i: i32 = 0; i < 3; i++) {
         v += a * noise2Z(q, r);
         q = vec2f(q.x * 2.0 + 7.13, q.y * 2.0);
         r *= 2.0;
@@ -70,300 +67,491 @@ fn fbm3Z(pIn : vec2f, repY : f32) -> f32 {
     return v;
 }
 
-fn sdBox(p : vec3f, b : vec3f) -> f32 {
-    let q = abs(p) - b;
-    return length(max(q, vec3f(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
-}
-
-fn mapCistern(p : vec3f, zScroll : f32, isRefl : bool) -> vec2f {
-    let pzLin = p.z + zScroll;
-    let colX = wrapMod(p.x, BAY) - 0.5 * BAY;
-    let colZ = wrapMod(pzLin + 0.5 * BAY, BAY) - 0.5 * BAY;
-    let vX = wrapMod(p.x + 0.5 * BAY, BAY) - 0.5 * BAY;
-    let vZ = wrapMod(pzLin, BAY) - 0.5 * BAY;
-
-    let vY = max(0.0, p.y - 4.24);
-    let dVaultX = 2.00 - length(vec2f(vX, vY));
-    let dVaultZ = 2.00 - length(vec2f(vZ, vY));
-    var dVault = max(dVaultX, dVaultZ);
-    let dRibX = max(1.88 - length(vec2f(vX, vY)), abs(colZ) - 0.16);
-    let dRibZ = max(1.88 - length(vec2f(vZ, vY)), abs(colX) - 0.16);
-    dVault = min(dVault, min(dRibX, dRibZ));
-    let dOuterWall = 13.8 - abs(p.x);
-    let dBrick = min(dVault, dOuterWall);
-
-    let rXZ = length(vec2f(colX, colZ));
-    let shaftH = sat((p.y - 0.32) / 3.25);
-    let shaftR = mix(0.290, 0.246, shaftH);
-    var flutes = 0.0;
-    if (!isRefl && rXZ < 0.45 && p.y > 0.34 && p.y < 3.48) {
-        let ang = atan2(colZ, colX);
-        flutes = 0.022 * (0.5 + 0.5 * cos(ang * 20.0));
+fn fbm4(p: vec2f) -> f32 {
+    var s: f32 = 0.0;
+    var a: f32 = 0.50;
+    var q: vec2f = p;
+    for (var i: i32 = 0; i < 4; i++) {
+        s += a * noise2(q);
+        q = vec2f(0.80 * q.x + 0.60 * q.y, -0.60 * q.x + 0.80 * q.y) * 2.03 + vec2f(13.7, 9.3);
+        a *= 0.50;
     }
-    let dShaft = max(rXZ - (shaftR - flutes), max(0.28 - p.y, p.y - 3.52));
-    let dPlinth = sdBox(vec3f(colX, p.y - 0.08, colZ), vec3f(0.42, 0.16, 0.42)) - 0.015;
-    let dTorus = length(vec2f(rXZ - 0.305, (p.y - 0.27) * 1.45)) - 0.055;
-    let capFrac = sat((p.y - 3.46) / 0.56);
-    let acanthus = select(0.028 * sin(atan2(colZ, colX) * 10.0) * sin(capFrac * PI), 0.0, isRefl);
-    let capR = mix(0.248, 0.412, pow(max(1e-4, capFrac), 0.78)) + acanthus;
-    let dCapBell = max(rXZ - capR, max(3.46 - p.y, p.y - 4.02));
-    let dImpost = sdBox(vec3f(colX, p.y - 4.15, colZ), vec3f(0.47, 0.15, 0.47)) - 0.012;
-    let dCol = min(min(dShaft, min(dPlinth, dTorus)), min(dCapBell, dImpost));
-
-    let dRodX = length(vec2f(colZ, p.y - 4.06)) - 0.024;
-    let dRodZ = length(vec2f(colX, p.y - 4.06)) - 0.024;
-    let dIron = min(dRodX, dRodZ);
-
-    var best = vec2f(dBrick, 2.0);
-    if (dCol < best.x) { best = vec2f(dCol, 1.0); }
-    if (!isRefl && dIron < best.x) { best = vec2f(dIron, 3.0); }
-    return best;
+    return s;
 }
 
-fn shadeCistern(p : vec3f, nIn : vec3f, matId : f32, ray : vec3f, zScroll : f32, isRefl : bool) -> vec3f {
-    let pzLin = p.z + zScroll;
-    let upBoost = 0.38 + 1.05 * sat(uniforms.uplights);
-    let patAmt = sat(uniforms.patina);
+const BAY: f32 = 4.0;
+const SPRING: f32 = 5.12;
 
-    let colX = wrapMod(p.x, BAY) - 0.5 * BAY;
-    let colZ = wrapMod(pzLin + 0.5 * BAY, BAY) - 0.5 * BAY;
-    let vX = wrapMod(p.x + 0.5 * BAY, BAY) - 0.5 * BAY;
-    let vZ = wrapMod(pzLin, BAY) - 0.5 * BAY;
-
-    var n = nIn;
-    var albedo = vec3f(0.25);
-
-    if (matId < 1.5) {
-        let vein = select(fbm3Z(vec2f(p.y * 2.2 + colX * 4.5, pzLin * 1.5), 36.0), 0.5, isRefl);
-        let grit = select(noise2Z(vec2f(p.y * 16.0 + colX * 14.0, pzLin * 10.0), 240.0), 0.5, isRefl);
-        let marbleWarm = vec3f(0.48, 0.44, 0.38);
-        let marbleCool = vec3f(0.24, 0.24, 0.25);
-        albedo = mix(marbleCool, marbleWarm, sat(0.45 + 0.42 * vein + 0.16 * grit - 0.28 * patAmt * (1.0 - vein)));
-        let wetBase = 1.0 - smoothstep(0.02, 0.72, p.y);
-        albedo *= mix(1.0, 0.44, wetBase);
-        if (!isRefl) {
-            n = normalize(nIn + vec3f((grit - 0.5) * 0.20, (vein - 0.5) * 0.14, (grit - 0.5) * 0.20));
-        }
-    } else if (matId < 2.5) {
-        let uBrick = select(p.y * 7.5 + vX * 5.2, p.y * 7.5 + vZ * 5.2, abs(vX) > abs(vZ));
-        let vBrick = select(vZ * 4.0 + p.x * 2.5, vX * 4.0 + pzLin * 2.5, abs(vX) > abs(vZ));
-        let row = floor(uBrick);
-        let shift = 0.5 * wrapMod(row, 2.0);
-        let bx = fract(vBrick + shift);
-        let by = fract(uBrick);
-        let mortar = (1.0 - smoothstep(0.03, 0.10, min(bx, 1.0 - bx))) + (1.0 - smoothstep(0.05, 0.14, min(by, 1.0 - by)));
-        let bHash = hash21(vec2f(row, wrapMod(floor(vBrick + shift), 60.0)));
-        let damp = select(fbm3Z(vec2f((p.x + p.y) * 1.4, pzLin * 0.75), 18.0), 0.5, isRefl);
-        let brickRed = vec3f(0.32, 0.15, 0.088);
-        let brickOchre = vec3f(0.42, 0.26, 0.15);
-        let brickDark = vec3f(0.12, 0.075, 0.055);
-        albedo = mix(brickDark, mix(brickRed, brickOchre, bHash), sat(0.45 + 0.55 * damp));
-        albedo = mix(albedo, vec3f(0.14, 0.12, 0.10), sat(mortar * 0.52));
-        let efflo = smoothstep(0.62, 0.88, damp) * patAmt * 0.35;
-        albedo = mix(albedo, vec3f(0.36, 0.33, 0.28), efflo);
-        let groinCrease = 1.0 - smoothstep(0.02, 0.34, abs(abs(vX) - abs(vZ)));
-        let wallFade = smoothstep(7.5, 13.8, abs(p.x));
-        albedo *= mix(1.0, 0.56, groinCrease * smoothstep(4.2, 5.2, p.y)) * mix(1.0, 0.45, wallFade);
-        if (!isRefl) {
-            n = normalize(nIn + vec3f((bHash - 0.5) * 0.16, -sat(mortar) * 0.14, (damp - 0.5) * 0.16));
-        }
-    } else {
-        albedo = vec3f(0.055, 0.052, 0.050);
-    }
-
-    let aisleFade = 1.0 - smoothstep(4.5, 12.5, abs(p.x));
-    let sideSign = select(1.0, -1.0, p.x >= 0.0);
-    let lampXZ = vec2f(sideSign * 0.48, -0.44);
-    let toLamp = vec3f(lampXZ.x - colX, 0.24 - p.y, lampXZ.y - colZ);
-    let d2 = dot(toLamp, toLamp);
-    let invD = 1.0 / max(0.18, sqrt(d2));
-    let lDir = toLamp * invD;
-    let upCone = smoothstep(-0.18, 0.72, -lDir.y);
-    let ndl = sat(dot(n, lDir));
-    let wrapDiff = sat(dot(n, lDir) * 0.65 + 0.35);
-    let diff = 0.08 + 0.86 * ndl + 0.14 * wrapDiff;
-    let atten = 1.0 / (0.38 + 0.44 * d2);
-
-    let rXZ = length(vec2f(colX, colZ));
-    let capNeckAO = 1.0 - 0.48 * exp(-sq((p.y - 4.02) * 5.2)) * (1.0 - smoothstep(0.28, 0.68, rXZ));
-    let baseJointAO = 1.0 - 0.36 * exp(-sq((p.y - 0.24) * 6.5)) * (1.0 - smoothstep(0.28, 0.56, rXZ));
-    let springerAO = 1.0 - 0.42 * exp(-sq((p.y - 4.30) * 3.8)) * smoothstep(1.35, 2.0, max(abs(vX), abs(vZ)));
-    let ao = capNeckAO * baseJointAO * springerAO;
-
-    let colProximity = exp(-sq(length(vec2f(colX - lampXZ.x, colZ - lampXZ.y)) * 1.65)) * exp(-max(0.0, p.y - 0.16) * 0.85) * (0.25 + 0.75 * ndl);
-    let lampCol = vec3f(2.15, 1.08, 0.32) * upBoost * (0.26 + 0.74 * aisleFade);
-    let directLit = lampCol * (diff * atten * (0.28 + 0.72 * upCone) + colProximity * 0.34);
-
-    let vaultBounce = smoothstep(2.0, 6.2, p.y) * (0.26 + 0.74 * sat(-n.y * 0.5 + 0.5)) * (0.24 + 0.76 * aisleFade);
-    let amb = mix(vec3f(0.016, 0.019, 0.028), vec3f(0.13, 0.072, 0.036) * upBoost, vaultBounce) * ao;
-    let hVec = normalize(lDir - ray);
-    let spec = pow(max(1e-4, sat(dot(n, hVec))), 36.0) * atten * upBoost * select(0.14, 0.32, matId < 1.5);
-
-    return albedo * (amb + directLit * ao) + vec3f(1.15, 0.68, 0.28) * spec;
+fn localColumn(p: vec2f) -> vec2f {
+    return vec2f(wrapMod(p.x,BAY),wrapMod(p.y+2.0,BAY))-vec2f(2.0);
 }
 
-struct WorldHit {
-    col : vec3f,
-    dist : f32,
-};
-
-fn traceCisternWorld(eye : vec3f, ray : vec3f, maxT : f32, zScroll : f32, isRefl : bool) -> WorldHit {
-    var hitDist = maxT;
-    var tm = select(0.22, 0.14, isRefl);
-    let maxSteps = select(74, 36, isRefl);
-    var hit = false;
-    var hp = eye;
-    var matId = 2.0;
-
-    for (var i : i32 = 0; i < 74; i = i + 1) {
-        if (i >= maxSteps || tm >= maxT) { break; }
-        let p = eye + ray * tm;
-        let res = mapCistern(p, zScroll, isRefl);
-        if (res.x < 0.008 + 0.0014 * tm) {
-            hitDist = tm;
-            hp = p;
-            matId = res.y;
-            hit = true;
-            break;
-        }
-        tm += max(0.018, res.x * 0.78);
-    }
-
-    let bgDeep = vec3f(0.032, 0.024, 0.018) * (0.55 + 0.45 * sat(uniforms.uplights));
-    if (!hit) { return WorldHit(bgDeep, hitDist); }
-
-    let e = select(0.014, 0.024, isRefl);
-    let d0 = mapCistern(hp, zScroll, isRefl).x;
-    let n = normalize(vec3f(
-        mapCistern(hp + vec3f(e, 0.0, 0.0), zScroll, isRefl).x - d0,
-        mapCistern(hp + vec3f(0.0, e, 0.0), zScroll, isRefl).x - d0,
-        mapCistern(hp + vec3f(0.0, 0.0, e), zScroll, isRefl).x - d0
-    ) + vec3f(1e-6));
-    let col = shadeCistern(hp, n, matId, ray, zScroll, isRefl);
-
-    let fog = 1.0 - exp(-max(0.0, hitDist - 6.0) * (0.042 + 0.028 * sat(uniforms.mist)));
-    let farFade = smoothstep(select(26.0, 20.0, isRefl), select(36.0, 30.0, isRefl), hitDist);
-    let fogCol = mix(vec3f(0.045, 0.032, 0.022), vec3f(0.14, 0.095, 0.055), sat(uniforms.uplights) * 0.65);
-    return WorldHit(mix(col, fogCol, sat(max(fog * 0.78, farFade))), hitDist);
+fn bay(p: vec2f) -> vec2f {
+    return vec2f(wrapMod(p.x+2.0,BAY),wrapMod(p.y,BAY))-vec2f(2.0);
 }
 
-fn shadeCisternWater(p : vec3f, ray : vec3f, zScroll : f32, t : f32) -> vec3f {
-    let pzLin = p.z + zScroll;
-    let rAmp = 0.010 + 0.038 * sat(uniforms.ripples);
-    let upBoost = 0.38 + 1.05 * sat(uniforms.uplights);
-
-    let colX = wrapMod(p.x, BAY) - 0.5 * BAY;
-    let colZ = wrapMod(pzLin + 0.5 * BAY, BAY) - 0.5 * BAY;
-    let rCol = length(vec2f(colX, colZ));
-
-    let ring = sin(rCol * 16.0 - t * 2.0) * exp(-rCol * 1.05) * 0.72;
-    let wA = noise2Z(vec2f(p.x * 2.6 + 0.18 * sin(t), pzLin * 2.5), 60.0) - 0.5;
-    let wB = noise2Z(vec2f(p.x * 7.2 - 0.22 * cos(t), pzLin * 7.5), 180.0) - 0.5;
-    let wC = noise2Z(vec2f(p.x * 16.0 + 0.14 * sin(2.0 * t), pzLin * 15.0), 360.0) - 0.5;
-    let ringGrad = vec2f(colX, colZ) / max(0.08, rCol) * ring;
-    let wn = normalize(vec3f((ringGrad.x * 0.42 + wA * 0.52 + wB * 0.42 + wC * 0.26) * rAmp, 1.0, (ringGrad.y * 0.42 + wA * 0.48 - wB * 0.42 + wC * 0.26) * rAmp));
-
-    var bounce = reflect(ray, wn);
-    bounce.y = max(0.015, bounce.y);
-    bounce = normalize(bounce);
-
-    let rHit = traceCisternWorld(p + vec3f(0.0, 0.02, 0.0), bounce, 30.0, zScroll, true);
-    let reflCol = rHit.col;
-
-    let deepWater = vec3f(0.008, 0.007, 0.006);
-    let fres = mix(0.28, 0.92, pow(max(1e-4, 1.0 - sat(dot(wn, -ray))), 2.8));
-    var col = mix(deepWater, reflCol * vec3f(0.92, 0.86, 0.78), fres);
-
-    let plinthGlow = exp(-sq(max(0.0, rCol - 0.42) * 1.65)) * (1.0 - smoothstep(4.5, 11.5, abs(p.x)));
-    col += vec3f(0.45, 0.22, 0.065) * plinthGlow * upBoost * 0.52;
-    return col;
+fn sdBox(p: vec3f, b: vec3f) -> f32 {
+    var q: vec3f = abs(p)-b;
+    return length(max(q,vec3f(0.0)))+min(max(q.x,max(q.y,q.z)),0.0);
 }
 
-fn applyCisternAtmosphere(eye : vec3f, ray : vec3f, col : vec3f, depth : f32, zScroll : f32, t : f32) -> vec3f {
-    let mAmt = sat(uniforms.mist);
-    let upBoost = sat(uniforms.uplights);
-    var outCol = col;
+fn torus(p: vec2f, r: f32, y: f32, w: f32) -> f32 {
+    return length(p-vec2f(r,y))-w;
+}
 
-    if (mAmt > 0.02 && ray.z > 0.12) {
-        var mistAcc = vec3f(0.0);
-        let mStep = 4.0;
-        let k0 = floor((eye.z + zScroll) / mStep);
-        for (var k : i32 = 0; k < 6; k = k + 1) {
-            let idx = k0 + f32(k);
-            let mMod = wrapMod(idx, 6.0);
-            let mz = (idx + 0.5) * mStep - zScroll;
-            let mt = (mz - eye.z) / ray.z;
-            if (mt <= 1.8 || mt >= depth || mt > 26.0) { continue; }
-            let mp = eye + ray * mt;
-            if (mp.y < 0.0 || mp.y > 2.2) { continue; }
-            let band = exp(-sq((mp.y - 0.48) * 1.85)) * exp(-sq(mp.x * 0.12));
-            let wisp = noise2(vec2f(mp.x * 0.55 + 0.24 * sin(t + mMod), mp.y * 1.6 + mMod * 2.3))
-                     * noise2(vec2f(mp.x * 1.3 - 0.18 * cos(t), mp.y * 2.8 + mMod * 4.1));
-            let rangeFade = smoothstep(2.2, 6.0, mt) * (1.0 - smoothstep(18.0, 25.5, mt));
-            mistAcc += vec3f(0.36, 0.28, 0.20) * band * smoothstep(0.16, 0.58, wisp) * rangeFade * 0.26;
-        }
-        outCol += mistAcc * mAmt * (0.45 + 0.55 * upBoost);
-    }
+fn bearing(p: vec2f) -> f32 {
+    if (dot(p,p)<0.00000001) { return 0.0; }
+    if (abs(p.x)<0.0000001) { return (2.0*step(0.0,p.y)-1.0)*0.25*TAU; }
+    return atan2(p.y,p.x);
+}
 
-    if (upBoost > 0.02 && ray.z > 0.15) {
-        var glowAcc = vec3f(0.0);
-        let k0 = floor((eye.z + zScroll) / BAY);
-        for (var k : i32 = 0; k < 6; k = k + 1) {
-            let idx = k0 + f32(k);
-            let lz = idx * BAY - zScroll;
-            if (lz <= 1.2 || lz > 24.0) { continue; }
-            for (var s : i32 = 0; s < 2; s = s + 1) {
-                let sx = select(1.62, -1.62, s == 0);
-                let lp = vec3f(sx, 0.22, lz);
-                let toP = lp - eye;
-                let proj = dot(toP, ray);
-                if (proj <= 0.8 || proj >= depth + 0.22) { continue; }
-                let dPerp = length(toP - ray * proj);
-                let rangeFade = smoothstep(1.2, 3.2, proj) * (1.0 - smoothstep(17.0, 24.0, proj));
-                let core = exp(-dPerp * dPerp * 165.0) * 0.62 + exp(-dPerp * dPerp * 18.0) * 0.11;
-                glowAcc += vec3f(1.45, 0.80, 0.28) * core * rangeFade * upBoost;
+// Each tier rolls out from the bell and hooks down past its own lip.
+// The lobes are cut into the blades, leaving the midrib standing.
+fn acanthus(angle: f32, ry: f32, seed: f32) -> f32 {
+    var u: f32 = wrapMod(angle*1.90985932+seed,1.0)-0.5;
+    var v: f32 = sat(ry);
+    var fold: f32 = 0.5+0.5*cos(v*17.0-abs(u)*8.0);
+    var envelope: f32 = 1.0-smoothstep(0.18,0.48,abs(u)+0.11*fold);
+    var spine: f32 = 0.36+0.64*exp(-sq(12.0*u));
+    return (0.058+0.017*fold+spine*0.036)*envelope*sq(v)*smoothstep(0.0,0.16,ry)*(1.0-smoothstep(0.89,1.14,ry));
+}
+
+fn capital(q: vec3f, r: f32, a: f32) -> f32 {
+    var level: f32 = q.y-4.32;
+    var h: f32 = sat(level*1.79);
+    var lip: f32 = acanthus(a,level*3.59,0.0)+acanthus(a,(level-0.17)*3.23,0.5);
+    var bell: f32 = r-0.279-0.151*h*h-lip;
+    var d: f32 = max(bell*0.41,max(-level,level-0.576));
+    // Carved corner scrolls. Fold a pair of axes into the same mould.
+    var corner: vec2f = abs(q.xz);
+    var uv: vec2f = vec2f(min(corner.x,corner.y)-0.329,level-0.491);
+    var curl: f32 = length(uv);
+    var phase: f32 = curl*22.0-bearing(uv)/TAU;
+    var incise: f32 = 0.012*smoothstep(0.13,0.37,abs(fract(phase)-0.5))*smoothstep(0.009,0.044,curl);
+    var scroll: f32 = max(curl-0.113,abs(max(corner.x,corner.y)-0.337)-0.094+incise);
+    d = min(d,scroll);
+    var roll: f32 = torus(vec2f(r,level),0.287,0.01,0.032);
+    var second: f32 = torus(vec2f(r,level),0.279,-0.043,0.014);
+    d = min(d,min(roll,second));
+    var abacus: f32 = sdBox(vec3f(q.x,level-0.604,q.z),vec3f(0.462,0.041,0.462))-0.011;
+    var impost: f32 = sdBox(vec3f(q.x,level-0.741,q.z),vec3f(0.502,0.095,0.502))-0.013;
+    var rail: f32 = sdBox(vec3f(q.x,level-0.839,q.z),vec3f(0.548,0.031,0.548))-0.009;
+    return min(d,min(abacus,min(impost,rail)));
+}
+
+fn column(p: vec3f, wear: f32) -> f32 {
+    var r: f32 = length(p.xz);
+    var y: f32 = p.y;
+    var h: vec2f = vec2f(r,y);
+    var taper: f32 = 0.332-0.062*sat((y-0.38)*0.253);
+    var a: f32 = bearing(p.xz);
+    var flute: f32 = sat(0.5-0.5*cos(20.0*a));
+    var cut: f32 = (0.007+0.017*wear)*smoothstep(0.06,0.99,flute);
+    cut *= smoothstep(0.345,0.433,y)*(1.0-smoothstep(4.16,4.26,y));
+    var d: f32 = max(r-taper+cut,max(0.223-y,y-4.35));
+    if (y<0.96) {
+        var plinth: f32 = sdBox(vec3f(p.x,y-0.013,p.z),vec3f(0.488,0.108,0.488))-0.011;
+        var socle: f32 = sdBox(vec3f(p.x,y-0.165,p.z),vec3f(0.448,0.044,0.448))-0.009;
+        var lower: f32 = torus(h,0.361,0.226,0.058);
+        var upper: f32 = torus(h,0.338,0.325,0.027);
+        d = min(d,min(min(plinth,socle),min(lower,upper)));
+        d = min(d,max(r-0.353,abs(y-0.252)-0.054));
+    } else { d = min(d,y-0.355); }
+    if (y>3.63) { d = min(d,capital(p,r,a)); }
+    else { d = min(d,4.24-y); }
+    return d;
+}
+
+fn stoneVariation(center: vec2f) -> f32 {
+    return hash21(vec2f(floor(center.x*0.25),wrapMod(floor(center.y*0.25+0.25),6.0)));
+}
+
+// Traverse column cells in order. Narrow tall columns get a second
+// cylindrical bound before the carved shaft and capital are evaluated.
+fn columnTrace(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
+    var inv: vec3f = (2.0*step(vec3f(0.0),ray)-vec3f(1.0))/max(abs(ray),vec3f(0.0000001));
+    var delta: vec2f = 2.0*step(vec2f(0.0),ray.xz)-vec2f(1.0);
+    var center: vec2f = floor((eye.xz+vec2f(0.0,2.0))*0.25)*4.0+vec2f(2.0,0.0);
+    var boundary: vec2f = (center+2.0*delta-eye.xz)*inv.xz;
+    for (var i: i32 = 0; i<27; i++) {
+        var rel: vec3f = eye-vec3f(center.x,2.535,center.y);
+        var a: vec3f = -rel*inv;
+        var r: vec3f = vec3f(0.565,2.67,0.565)*abs(inv);
+        var lo: vec3f = a-r;
+        var hi: vec3f = a+r;
+        var t: f32 = max(max(lo.x,lo.z),max(0.002,lo.y));
+        var end: f32 = min(min(hi.x,hi.z),min(limit,hi.y));
+        if (end>t) {
+            var wear: f32 = smoothstep(0.15,0.79,stoneVariation(center));
+            var local: vec3f = vec3f(eye.x-center.x,eye.y,eye.z-center.y);
+            if (eye.y+ray.y*t>0.4 && eye.y+ray.y*end>0.4 && max(eye.y+ray.y*t,eye.y+ray.y*end)<4.23) {
+                var u: f32 = dot(local.xz,ray.xz);
+                var v: f32 = max(0.0000001,dot(ray.xz,ray.xz));
+                var disc: f32 = u*u-v*(dot(local.xz,local.xz)-0.34*0.34);
+                if (disc<0.0) { end = -1.0; }
+                else { t = max(t,(-u-sqrt(disc))/v); }
+            }
+            for (var j: i32 = 0; j<50; j++) {
+                if (t>end) { break; }
+                var q: vec3f = local+ray*t;
+                var d: f32 = column(q,wear);
+                if (d<0.00065+0.000088*t) { return t; }
+                t += max(d*0.63,0.00043);
             }
         }
-        outCol += glowAcc;
+        if (min(boundary.x,boundary.y)>=limit) { break; }
+        if (boundary.x<boundary.y) {
+            center.x += 4.0*delta.x;
+            boundary.x += 4.0*abs(inv.x);
+        } else {
+            center.y += 4.0*delta.y;
+            boundary.y += 4.0*abs(inv.z);
+        }
     }
-    return outCol;
+    return limit;
+}
+
+// Intersecting barrel vaults with a stepped brick band along each bay.
+fn vault(p: vec3f) -> f32 {
+    var uv: vec2f = abs(bay(p.xz));
+    var h: f32 = max(0.0,p.y-SPRING);
+    var cut: f32 = min(uv.x,uv.y);
+    var radius: f32 = length(vec2f(cut,h));
+    var arch: f32 = 2.0-radius;
+    var run: f32 = 2.0-max(uv.x,uv.y);
+    var fascia: f32 = max(1.798-radius,run-0.163);
+    var trim: f32 = max(1.868-radius,run-0.207);
+    var ridge: f32 = max(1.948-radius,abs(uv.x-uv.y)*0.7071-0.066);
+    return max(min(min(arch,ridge),min(fascia,trim)),SPRING-p.y);
+}
+
+// Within a bay each opening is the union of two perpendicular barrels.
+// Project onto each bearing plane and discard the intervals inside the
+// barrels. This also handles rays grazing several crowns in succession.
+fn barrelIntervals(p: vec3f, ray: vec3f, r: f32) -> vec4f {
+    var a: vec2f = ray.xz*ray.xz+vec2f(ray.y*ray.y);
+    var b: vec2f = ray.xz*p.xz+vec2f(ray.y*p.y);
+    var c: vec2f = p.xz*p.xz+vec2f(p.y*p.y-r*r);
+    var det: vec2f = b*b-a*c;
+    var mid: vec2f = -b/a;
+    var w: vec2f = sqrt(max(det,vec2f(0.0)))/a;
+    return vec4f(mid-w,mid+w);
+}
+
+fn outside(cut: vec4f, start: f32) -> f32 {
+    var t: f32 = start;
+    if (t>cut.x && t<cut.z) { t = cut.z; }
+    if (t>cut.y && t<cut.w) { t = cut.w; }
+    if (t>cut.x && t<cut.z) { t = cut.z; }
+    return t;
+}
+
+fn transverse(cut: vec4f, origin: vec2f, rd: vec2f, width: f32, end: f32) -> f32 {
+    var s: vec2f = step(vec2f(0.0),rd)*2.0-vec2f(1.0);
+    var speed: vec2f = max(abs(rd),vec2f(0.0000001));
+    var p: vec2f = s*origin;
+    var a: vec2f = (vec2f(width)-p)/speed;
+    var b: vec2f = (-vec2f(width)-p)/speed;
+    var t: f32 = outside(cut,0.0);
+    if (t<=max(b.x,b.y)) { return min(end,t); }
+    return min(end,outside(cut,max(0.0,min(a.x,a.y))));
+}
+
+fn diagonalRib(cut: vec4f, p: f32, v: f32, end: f32) -> f32 {
+    var inv: f32 = (2.0*step(0.0,v)-1.0)/max(0.0000001,abs(v));
+    var center: f32 = -p*inv;
+    var halfSpan: f32 = 0.09333899*abs(inv);
+    var t: f32 = outside(cut,max(0.0,center-halfSpan));
+    if (t<=center+halfSpan) { return min(t,end); }
+    return end;
+}
+
+fn roofTrace(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
+    if (ray.y<0.0001) { return limit; }
+    var start: f32 = (SPRING-eye.y)/ray.y;
+    if (start>=limit) { return limit; }
+    var direction: vec2f = 2.0*step(vec2f(0.0),ray.xz)-vec2f(1.0);
+    var inv: vec2f = direction/max(abs(ray.xz),vec2f(0.0000001));
+    var center: vec2f = floor((eye.xz+ray.xz*start+vec2f(2.0,0.0))*0.25)*4.0+vec2f(0.0,2.0);
+    var border: vec2f = (center+direction*2.0-eye.xz)*inv;
+    for (var i: i32 = 0; i<25; i++) {
+        var p: vec3f = eye+ray*start-vec3f(center.x,SPRING,center.y);
+        var span: f32 = max(0.0,min(limit,min(border.x,border.y))-start);
+        var t: f32 = outside(barrelIntervals(p,ray,2.0),0.0);
+        var fascia: vec4f = barrelIntervals(p,ray,1.798);
+        if (outside(fascia,0.0)<=span) {
+            t = transverse(fascia,p.xz,ray.xz,1.837,t);
+            t = transverse(barrelIntervals(p,ray,1.868),p.xz,ray.xz,1.793,t);
+            var slab: vec4f = barrelIntervals(p,ray,1.948);
+            t = diagonalRib(slab,p.x-p.z,ray.x-ray.z,t);
+            t = diagonalRib(slab,p.x+p.z,ray.x+ray.z,t);
+        }
+        if (t<=span) { return min(start+t,limit); }
+        start += span;
+        if (start>=limit) { break; }
+        if (border.x<border.y) {
+            center.x += direction.x*4.0;
+            border.x += abs(inv.x)*4.0;
+        } else {
+            center.y += direction.y*4.0;
+            border.y += abs(inv.y)*4.0;
+        }
+    }
+    return limit;
+}
+
+fn braceTrace(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
+    if (ray.y<0.0001) { return limit; }
+    var mid: f32 = (4.992-eye.y)/ray.y;
+    if (mid-0.019/ray.y>limit) { return limit; }
+    var d: vec2f = localColumn(eye.xz+ray.xz*mid);
+    var a: vec2f = ray.xz*ray.xz+vec2f(ray.y*ray.y);
+    var b: vec2f = ray.xz*d;
+    var det: vec2f = b*b-a*(d*d-vec2f(0.018*0.018));
+    var t: f32 = limit;
+    if (det.x>=0.0) { t = min(t,mid-(b.x+sqrt(det.x))/a.x); }
+    if (det.y>=0.0) { t = min(t,mid-(b.y+sqrt(det.y))/a.y); }
+    return t;
+}
+
+fn trace(eye: vec3f, ray: vec3f, limit: f32) -> vec2f {
+    var hit: vec2f = vec2f(limit,0.0);
+    var wall: f32 = (13.78-(2.0*step(0.0,ray.x)-1.0)*eye.x)/max(0.000001,abs(ray.x));
+    if (wall<hit.x) { hit = vec2f(wall,3.0); }
+    var roof: f32 = roofTrace(eye,ray,hit.x);
+    if (roof<hit.x) { hit = vec2f(roof,2.0); }
+    var iron: f32 = braceTrace(eye,ray,hit.x);
+    if (iron<hit.x) { hit = vec2f(iron,4.0); }
+    var stem: f32 = columnTrace(eye,ray,hit.x);
+    if (stem<hit.x) { hit = vec2f(stem,1.0); }
+    return hit;
+}
+
+fn columnNormal(p: vec3f, wear: f32, stepSize: f32) -> vec3f {
+    var e: vec3f = vec3f(stepSize,0.0,0.0);
+    return normalize(vec3f(
+        column(p+e.xyy,wear)-column(p-e.xyy,wear),
+        column(p+e.yxy,wear)-column(p-e.yxy,wear),
+        column(p+e.yyx,wear)-column(p-e.yyx,wear)
+    )+vec3f(0.00000012));
+}
+
+fn vaultNormal(p: vec3f) -> vec3f {
+    var e: vec3f = vec3f(0.002,0.0,0.0);
+    var a: f32 = vault(p);
+    return normalize(vec3f(vault(p+e.xyy),vault(p+e.yxy),vault(p+e.yyx))-vec3f(a-0.00000012));
+}
+
+// Proconnesian marble. Veins, losses on the arrises and granular inclusions
+// share a world-stable chart across the torus and the fluted shaft.
+fn marble(p: vec3f, ray: vec3f, distanceToEye: f32) -> vec3f {
+    var d: vec2f = localColumn(p.xz);
+    var q: vec3f = vec3f(d.x,p.y,d.y);
+    var seed: f32 = stoneVariation(p.xz-d);
+    var wear: f32 = smoothstep(0.15,0.79,seed);
+    var size: f32 = min(0.010,0.0012+0.00023*distanceToEye);
+    var normal: vec3f = columnNormal(q,wear,size);
+    var uv: vec2f = vec2f(q.x+0.57*q.z,q.y+0.69*q.z)+seed*vec2f(5.7,13.1);
+    var v: f32 = fbm4(uv*vec2f(3.7,1.43));
+    var grain: f32 = noise2(uv*38.0);
+    var fine: f32 = noise2(uv*115.0);
+    var stripe: f32 = abs(sin(7.4*uv.x+v*9.2+1.71*uv.y+grain*0.33));
+    var stain: f32 = smoothstep(0.33,0.73,v+0.11*grain-0.08*fine);
+    var stone: vec3f = mix(vec3f(0.43,0.39,0.34),vec3f(0.508,0.507,0.522),seed);
+    stone *= 1.0-uniforms.patina*(0.48*stain+0.38*exp(-10.0*stripe));
+    var erosion: f32 = smoothstep(0.28,0.72,grain*0.74+fine*0.26);
+    var etch: f32 = smoothstep(0.03,0.41,v);
+    var wet: f32 = 1.0-smoothstep(0.05,0.57,p.y);
+    var crag: f32 = sat(0.27+0.66*seed+0.35*uniforms.patina);
+    stone *= (0.96-0.67*wet)*(0.82+0.29*etch+crag*(0.53*(erosion-0.5)+0.56*(fine-0.5)));
+    var chipped: vec3f = vec3f(grain-0.5,fine-0.5,erosion-0.5);
+    var n: vec3f = normalize(normal+chipped*(0.27+0.391*crag)*(1.0-smoothstep(17.0,42.0,distanceToEye)));
+    var up: f32 = 0.23+1.19*sat(uniforms.uplights);
+    var fade: f32 = 1.0-0.81*smoothstep(2.5,13.5,abs(p.x));
+    var lobe: f32 = 0.82+0.18*seed;
+    var side: f32 = 1.0-2.0*step(0.0,p.x);
+    var offset: vec3f = vec3f(side*0.291,0.171,-0.554)-q;
+    var r2: f32 = dot(offset,offset);
+    var light: vec3f = offset/max(0.002,sqrt(r2));
+    var gate: f32 = smoothstep(-0.25,0.61,-light.y);
+    var cosI: f32 = dot(n,light);
+    var face: f32 = sat(0.22+0.78*dot(normal,normalize(vec3f(side*0.3,-0.04,-0.76))));
+    var contact: f32 = sat(column(q+normal*0.068,wear)*16.0);
+    var shadow: f32 = 0.21+0.79*contact;
+    var a: f32 = bearing(q.xz);
+    var trough: f32 = sat(0.5-0.5*cos(20.0*a));
+    var recessed: f32 = smoothstep(0.1,0.96,trough)*smoothstep(0.39,0.47,p.y)*(1.0-smoothstep(4.16,4.26,p.y));
+    shadow *= 1.0-0.59*recessed*(0.28+0.72*wear);
+    var normalLight: f32 = 0.041+0.629*sat(cosI)+0.227*face;
+    var radiant: f32 = up*lobe*gate*normalLight*fade/(0.40+0.897*r2);
+    var lightCol: vec3f = vec3f(2.09,1.158,0.476)*radiant;
+    var bounce: f32 = (0.49+0.51*sat(-n.y))*fade;
+    var ambience: vec3f = vec3f(0.067,0.069,0.085)*(0.47+0.53*fade);
+    ambience += vec3f(0.194,0.143,0.105)*up*bounce*sat(0.5-0.5*dot(ray,n));
+    var glint: f32 = pow(sat(dot(n,normalize(light-ray+vec3f(0.000001)))),22.0);
+    var neck: f32 = 1.0-0.39*exp(-sq((p.y-4.891)*12.4));
+    var carved: f32 = smoothstep(4.17,4.36,p.y)*(1.0-smoothstep(4.91,4.99,p.y));
+    var lamp: f32 = exp(-sq(length(q.xz-vec2f(side*0.25,-0.408))*17.0))*smoothstep(0.066,0.175,p.y)*(1.0-smoothstep(0.176,0.229,p.y));
+    var col: vec3f = stone*(lightCol+ambience*(1.0+0.76*carved*(0.37+sat(-n.y))))*shadow*neck;
+    var overhang: f32 = 0.0;
+    if (carved>0.0) { overhang = sat(column(q+vec3f(0.0,-0.086,0.0)+normal*0.051,wear)*19.5); }
+    var chisel: f32 = contact*(0.24+0.76*overhang);
+    col += carved*stone*vec3f(0.537,0.354,0.217)*chisel*sat(-normal.y+0.17)*up*fade;
+    col += vec3f(0.84,0.63,0.34)*radiant*glint*(0.23+wet);
+    return col+vec3f(1.42,0.89,0.369)*lamp*up;
+}
+
+// The nearer barrel determines the tangent of the intrados. Bond lengths
+// are commensurate with the bay so alternate courses meet at the crown.
+fn brick(p: vec3f, dist: f32, wall: bool) -> vec3f {
+    var cell: vec2f = bay(p.xz);
+    var d: vec2f = abs(cell);
+    var useX: f32 = step(d.x,d.y);
+    var arc: f32 = mix(cell.y,cell.x,useX);
+    var run: f32 = mix(p.x,p.z,useX);
+    var h: f32 = max(0.0,p.y-SPRING);
+    var angle: f32 = bearing(vec2f(arc,h));
+    var row: f32 = angle*15.2788745;
+    var along: f32 = run*3.5;
+    var stitch: f32 = 2.0-max(d.x,d.y);
+    var rib: f32 = 1.0-smoothstep(0.17,0.218,stitch);
+    var ridge: f32 = 1.0-smoothstep(0.02,0.22,abs(d.x-d.y));
+    var n: vec3f = vec3f(1.0-2.0*step(0.0,p.x),0.0,0.0);
+    if (wall) {
+        row = p.y*10.0;
+        along = p.z*3.5;
+        rib = 0.0;
+        ridge = 0.0;
+    } else {
+        n = vaultNormal(p);
+        if (rib>0.5) { row = angle*21.645072; along = wrapMod(run,PERIOD_Z)*2.0+0.5; }
+    }
+    var course: vec2f = vec2f(along+0.5*wrapMod(floor(row),2.0),row);
+    var grout: vec2f = abs(fract(course)-vec2f(0.5));
+    var code: vec2f = vec2f(wrapMod(floor(course.x),84.0),floor(course.y));
+    var hue: f32 = hash21(code);
+    var aa: f32 = clamp(dist*0.006,0.031,0.22);
+    var channel: f32 = max(grout.x-0.462,grout.y-0.408);
+    var mortar: f32 = smoothstep(-aa,aa,channel);
+    var lip: f32 = exp(-sq((channel+0.072)*14.6));
+    var damp: f32 = fbm3Z(vec2f((p.x+p.y)*1.45,p.z*0.75),18.0);
+    var soot: f32 = noise2Z(vec2f(p.x*5.2+p.y*3.8,p.z*3.5),84.0);
+    var pits: f32 = noise2Z(vec2f(p.x*47.0+p.y*50.0,p.z*43.5),1044.0);
+    var base: vec3f = mix(vec3f(0.172,0.075,0.042),vec3f(0.376,0.219,0.145),hue);
+    base *= 0.59+0.33*damp+0.29*soot;
+    base = mix(base,vec3f(0.062,0.044,0.036),mortar*0.93);
+    base += vec3f(0.086,0.048,0.023)*lip*step(0.5,fract(course.y));
+    base = mix(base,vec3f(0.42,0.37,0.321),uniforms.patina*smoothstep(0.54,0.829,damp+0.15*soot)*0.77);
+    base *= 0.76+0.46*pits;
+    var fade: f32 = 1.0-0.73*smoothstep(3.5,13.8,abs(p.x));
+    var shade: f32 = (0.39+0.61*sat(-n.y))*(1.0-0.34*ridge)*(0.78+0.22*rib);
+    shade *= 1.0-0.64*exp(-sq((stitch-0.23)*18.6));
+    if (wall) {
+        var alcove: f32 = length(vec2f(cell.y,max(0.0,p.y-3.59)));
+        shade *= 0.42+0.69*smoothstep(1.29,1.37,alcove);
+        shade += 0.14*exp(-sq((alcove-1.42)*22.0));
+    }
+    if (wall) { shade *= 1.37*(0.67+1.33*smoothstep(0.15,2.44,p.y)); }
+    return base*(vec3f(0.363,0.289,0.209)*shade*fade*(0.44+uniforms.uplights)+vec3f(0.021,0.019,0.021));
+}
+
+fn gallery(eye: vec3f, ray: vec3f, hit: vec2f) -> vec3f {
+    var p: vec3f = eye+ray*hit.x;
+    var color: vec3f = vec3f(0.009,0.006,0.005);
+    if (hit.y==1.0) {
+        color = marble(p,ray,hit.x);
+    } else if (hit.y>=2.0 && hit.y<3.5) {
+        color = brick(p,hit.x,hit.y>2.5);
+    } else if (hit.y>3.5) {
+        var rim: f32 = smoothstep(0.0,0.016,abs(p.y-4.992));
+        color = vec3f(0.011,0.006,0.004)+vec3f(0.043,0.021,0.009)*rim;
+    }
+    var haze: f32 = 1.0-exp(-max(0.0,hit.x-1.5)*(0.015+0.022*uniforms.mist));
+    var air: vec3f = vec3f(0.054,0.039,0.033)*(0.34+0.66*uniforms.uplights);
+    var endMist: f32 = smoothstep(41.0,61.0,hit.x);
+    var breach: vec3f = vec3f(0.055,0.055,0.068)*exp(-0.046*dot(p.xy,p.xy));
+    var farGate: f32 = length(vec2f(p.x,max(0.0,p.y-1.47)));
+    var aperture: f32 = (1.0-smoothstep(0.41,0.62,farGate))*smoothstep(0.0,0.65,p.y);
+    var recess: vec3f = vec3f(0.013,0.008,0.005)+breach+vec3f(0.064,0.091,0.123)*aperture;
+    return mix(mix(color,air,haze*0.76),recess,endMist);
+}
+
+// Intersect the moving surface before launching the reflected ray. Circular
+// wave trains die out before crossing into the next column's domain.
+fn level(p: vec2f, t: f32) -> f32 {
+    var c: vec2f = localColumn(p);
+    var r: f32 = length(c);
+    var wake: f32 = cos(r*21.0-2.0*t)*exp(-0.84*r)*(1.0-smoothstep(1.28,1.98,r));
+    var a: f32 = sin(p.x*3.91+p.y*(TAU/3.0)+t+0.47*sin(4.0*p.x-2.0*t));
+    var b: f32 = sin(-8.65*p.x+p.y*(TAU*23.0/24.0)-3.0*t+0.82*a);
+    var h: f32 = noise2Z(vec2f(p.x*6.0+0.31*sin(t),p.y*7.25-0.32*cos(t)),174.0)-0.5;
+    return (0.14+1.02*sat(uniforms.ripples))*(0.00065*a+0.00039*b+0.000715*h+0.00138*wake);
+}
+
+fn poolTrace(eye: vec3f, ray: vec3f, limit: f32, t: f32) -> f32 {
+    if (ray.y>=-0.0001) { return limit; }
+    var u: f32 = -eye.y/ray.y;
+    if (u>limit+0.44) { return limit; }
+    for (var i: i32 = 0; i<4; i++) {
+        u = (level(eye.xz+ray.xz*u,t)-eye.y)/ray.y;
+    }
+    return min(limit,u);
+}
+
+fn reflectPool(p: vec3f, ray: vec3f, t: f32) -> vec3f {
+    var e: vec2f = vec2f(0.011,0.0);
+    var a: f32 = level(p.xz-e,t)-level(p.xz+e,t);
+    var b: f32 = level(p.xz-e.yx,t)-level(p.xz+e.yx,t);
+    var normal: vec3f = normalize(vec3f(a,2.0*e.x,b));
+    var bounce: vec3f = reflect(ray,normal);
+    bounce.y = max(0.004,bounce.y);
+    bounce = normalize(bounce);
+    var origin: vec3f = p+bounce*0.001;
+    var hit: vec2f = trace(origin,bounce,61.0);
+    var imageColor: vec3f = gallery(origin,bounce,hit);
+    var fresnel: f32 = 0.046+0.794*pow(1.0-sat(dot(normal,-ray)),4.14);
+    return mix(vec3f(0.0052,0.004,0.0032),imageColor*vec3f(0.836,0.81,0.782),fresnel);
+}
+
+// Integrate a low, broken veil of vapor along the visible ray.
+fn airLight(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
+    var sum: vec3f = vec3f(0.0);
+    for (var i: i32 = 0; i<10; i++) {
+        var a: f32 = 2.1*f32(i);
+        var width: f32 = clamp(depth-a,0.0,2.1);
+        if (width<=0.0) { break; }
+        var p: vec3f = eye+ray*(a+width*0.5);
+        if (p.y>2.37) { continue; }
+        var haze: f32 = exp(-sq((p.y-0.59)*1.73));
+        var vapor: f32 = noise2Z(vec2f(p.x*0.52+0.27*sin(t),p.z*0.375+0.16*cos(t)),9.0);
+        var d: vec2f = localColumn(p.xz);
+        var lamp: f32 = 0.095+0.83*exp(-1.44*dot(d,d));
+        sum += vec3f(0.098,0.063,0.042)*haze*width*lamp*sq(vapor)*uniforms.mist*uniforms.uplights;
+    }
+    return sum;
+}
+
+fn draw(uv: vec2f) -> vec4f {
+    var res: vec2f = max(uniforms.resolution,vec2f(1.0));
+    var film: vec2f = (uv-vec2f(0.5))*res/min(res.y,res.x*1.24);
+    var t: f32 = TAU*fract(uniforms.time);
+    var sway: f32 = (sat(uniforms.drift)-0.5)*1.15+0.085*sin(t);
+    var altY: f32 = 1.435+(sat(uniforms.altitude)-0.5)*0.85+0.024*cos(2.0*t);
+    var eye: vec3f = vec3f(sway,altY,fract(uniforms.travel)*PERIOD_Z-1.31);
+    var fwd: vec3f = normalize(vec3f(-sway*0.78,0.354-0.37*(uniforms.altitude-0.5),12.0));
+    var right: vec3f = normalize(cross(vec3f(0.0,1.0,0.0),fwd));
+    var up: vec3f = cross(fwd,right);
+    var ray: vec3f = normalize(fwd*0.659+right*film.x+up*(film.y+0.079));
+    var waterDepth: f32 = poolTrace(eye,ray,61.0,t);
+    var hit: vec2f = trace(eye,ray,waterDepth);
+    var color: vec3f = vec3f(0.0);
+    if (hit.y==0.0 && waterDepth<61.0) { color = reflectPool(eye+ray*waterDepth,ray,t); }
+    else { color = gallery(eye,ray,hit); }
+    color += airLight(eye,ray,hit.x,t);
+    return vec4f(max(color,vec3f(0.0)),1.0);
 }
 
 @fragment
-fn main(@location(0) uvIn : vec2f) -> @location(0) vec4f {
-    let res = max(uniforms.resolution, vec2f(1.0));
-    let uv = (vec2f(uvIn.x, 1.0 - uvIn.y) - vec2f(0.5)) * res / min(res.y, res.x * 1.24);
-    let t = uniforms.time * TAU;
-    let zScroll = fract(uniforms.travel) * PERIOD_Z;
-
-    let swayX = (sat(uniforms.drift) - 0.5) * 1.15 + 0.085 * sin(t);
-    let altY = 1.68 + (sat(uniforms.altitude) - 0.5) * 0.85 + 0.03 * cos(2.0 * t);
-    let eye = vec3f(swayX, altY, 0.0);
-    let lookAt = vec3f(swayX * 0.22, 1.98 + (sat(uniforms.altitude) - 0.5) * 0.28, 12.0);
-    let fwd = normalize(lookAt - eye);
-    let right = normalize(cross(vec3f(0.0, 1.0, 0.0), fwd));
-    let up = cross(fwd, right);
-    let ray = normalize(fwd * 0.76 + right * uv.x + up * uv.y);
-
-    var waterT = 40.0;
-    if (ray.y < -0.001 && eye.y > 0.0) {
-        waterT = -eye.y / ray.y;
-    }
-
-    let maxDist = 36.0;
-    let wHit = traceCisternWorld(eye, ray, min(waterT + 0.05, maxDist), zScroll, false);
-    var col = wHit.col;
-    var depth = wHit.dist;
-
-    if (waterT < depth && waterT < maxDist) {
-        depth = waterT;
-        col = shadeCisternWater(eye + ray * waterT, ray, zScroll, t);
-        let wFog = 1.0 - exp(-max(0.0, waterT - 6.0) * (0.042 + 0.028 * sat(uniforms.mist)));
-        let farFade = smoothstep(26.0, maxDist, waterT);
-        let fogCol = mix(vec3f(0.045, 0.032, 0.022), vec3f(0.14, 0.095, 0.055), sat(uniforms.uplights) * 0.65);
-        col = mix(col, fogCol, sat(max(wFog * 0.78, farFade)));
-    }
-
-    col = applyCisternAtmosphere(eye, ray, col, depth, zScroll, t);
-    return vec4f(max(col, vec3f(0.0)), 1.0);
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }
