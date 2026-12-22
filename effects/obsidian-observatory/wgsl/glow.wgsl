@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
 struct Uniforms {
     resolution: vec2f,
     time: f32,
@@ -9,36 +12,27 @@ struct Uniforms {
     brass: f32,
     polish: f32,
     motes: f32,
-    _pad0: f32,
-};
-
+}
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var worldSampler: sampler;
-@group(0) @binding(2) var worldTex: texture_2d<f32>;
+@group(0) @binding(1) var worldTex: texture_2d<f32>;
 
 fn softThresh(c: vec3f, th: f32) -> vec3f {
-    let l = max(c.r, max(c.g, c.b));
+    var l: f32 = max(c.r, max(c.g, c.b));
     return max(c - vec3f(th * 0.72), vec3f(0.0)) * smoothstep(th, th + 0.55, l);
 }
 
-@fragment
-fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let uv = pos.xy / max(uniforms.resolution * 0.5, vec2f(1.0));
-    let px = 1.0 / max(uniforms.resolution, vec2f(1.0));
-    let th = mix(0.86, 0.72, clamp(uniforms.lamps, 0.0, 1.0));
-    var acc = vec3f(0.0);
-    var wSum = 0.0;
-    for (var j = -2; j <= 2; j++) {
-        for (var i = -2; i <= 2; i++) {
-            let fi = f32(i);
-            let fj = f32(j);
-            let off = vec2f(fi, fj) * px * 3.2;
-            let w = exp(-0.22 * (fi * fi + fj * fj));
-            let s = textureSample(worldTex, worldSampler, clamp(uv + off, vec2f(0.001), vec2f(0.999))).rgb;
-            acc += softThresh(s, th) * w;
-            wSum += w;
-        }
+fn draw(uv: vec2f) -> vec4f {
+    var size: vec2i = vec2i(textureDimensions(worldTex,0));
+    var p: vec2i = vec2i(uv*vec2f(size)-vec2f(0.49));
+    var sum: vec3f = vec3f(0.0);
+    for (var i: i32 = 0; i<4; i++) {
+        var cell: vec2i = clamp(p+vec2i(i%2,i/2),vec2i(0),size-vec2i(1));
+        sum += softThresh(textureLoad(worldTex,cell,0).rgb,0.514);
     }
-    let glow = acc / max(wSum, 0.0001);
-    return vec4f(glow * mix(vec3f(1.04, 0.96, 0.88), vec3f(1.02, 0.98, 1.05), clamp(uniforms.starlight, 0.0, 1.0) * 0.45), 1.0);
+    return vec4f(sum*0.25,1.0);
+}
+
+@fragment
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }

@@ -1,11 +1,21 @@
 #version 300 es
+// SPDX-FileCopyrightText: 2026 Noise Factor LLC
+// SPDX-License-Identifier: MIT
+
 precision highp float;
-
-uniform sampler2D worldTex;
+precision highp int;
 uniform vec2 resolution;
-uniform float lamps;
+uniform float time;
+uniform float orbit;
+uniform float track;
+uniform float altitude;
 uniform float starlight;
-
+uniform float lamps;
+uniform float brass;
+uniform float polish;
+uniform float motes;
+uniform highp sampler2D worldTex;
+in vec2 v_texCoord;
 out vec4 fragColor;
 
 vec3 softThresh(vec3 c, float th) {
@@ -13,21 +23,15 @@ vec3 softThresh(vec3 c, float th) {
     return max(c - vec3(th * 0.72), vec3(0.0)) * smoothstep(th, th + 0.55, l);
 }
 
-void main() {
-    vec2 uv = gl_FragCoord.xy / max(resolution * 0.5, vec2(1.0));
-    vec2 px = 1.0 / max(resolution, vec2(1.0));
-    float th = mix(0.86, 0.72, clamp(lamps, 0.0, 1.0));
-    vec3 acc = vec3(0.0);
-    float wSum = 0.0;
-    for (int j = -2; j <= 2; j++) {
-        for (int i = -2; i <= 2; i++) {
-            vec2 off = vec2(float(i), float(j)) * px * 3.2;
-            float w = exp(-0.22 * float(i * i + j * j));
-            vec3 s = texture(worldTex, clamp(uv + off, vec2(0.001), vec2(0.999))).rgb;
-            acc += softThresh(s, th) * w;
-            wSum += w;
-        }
+vec4 draw(vec2 uv) {
+    ivec2 size = ivec2(textureSize(worldTex,0));
+    ivec2 p = ivec2(uv*vec2(size)-vec2(0.49));
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i<4; i++) {
+        ivec2 cell = clamp(p+ivec2(i%2,i/2),ivec2(0),size-ivec2(1));
+        sum += softThresh(texelFetch(worldTex,cell,0).rgb,0.514);
     }
-    vec3 glow = acc / max(wSum, 0.0001);
-    fragColor = vec4(glow * mix(vec3(1.04, 0.96, 0.88), vec3(1.02, 0.98, 1.05), clamp(starlight, 0.0, 1.0) * 0.45), 1.0);
+    return vec4(sum*0.25,1.0);
 }
+
+void main() { fragColor = draw(v_texCoord); }

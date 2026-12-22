@@ -52,7 +52,7 @@
     },
     "brass": {
       "type": "float",
-      "default": 0.70,
+      "default": 0.7,
       "min": 0,
       "max": 1,
       "step": 0.001,
@@ -77,47 +77,181 @@
   },
   "defaultProgram": "search user, filter, render\n\nlet gallerySweep = osc(type: oscKind.sine, min: 0.16, max: 0.84, speed: 1, offset: 0.0)\nlet domeTrack = osc(type: oscKind.sine, min: 0.24, max: 0.76, speed: 1, offset: 0.25)\nlet lensLift = osc(type: oscKind.sine, min: 0.34, max: 0.66, speed: 2, offset: 0.15)\nlet milkyWay = osc(type: oscKind.sine, min: 0.62, max: 0.84, speed: 1, offset: 0.10)\nlet lampBreath = osc(type: oscKind.sine, min: 0.66, max: 0.84, speed: 2, offset: 0.30)\nlet dustGlow = osc(type: oscKind.sine, min: 0.32, max: 0.56, speed: 1, offset: 0.45)\n\nobsidianObservatory(\n  orbit: gallerySweep,\n  track: domeTrack,\n  altitude: lensLift,\n  starlight: milkyWay,\n  lamps: lampBreath,\n  brass: 0.70,\n  polish: 0.66,\n  motes: dustGlow\n)\n  .subchain(name: \"optics\", id: \"obs\") {\n    .fxaa(strength: 0.54, sharpness: 1.04)\n    .bloom(threshold: 0.72, softKnee: 0.16, radius: 16, intensity: 0.18, taps: 15)\n    .grade(vibrance: 0.09, vignetteAmount: 0.20, vigHiProtect: 0.85)\n  }\n  .write(o0)\n\nrender(o0)\n",
   "uniformLayout": {
-    "resolution": { "slot": 0, "components": "xy" },
-    "time":       { "slot": 0, "components": "z" },
-    "orbit":      { "slot": 0, "components": "w" },
-    "track":      { "slot": 1, "components": "x" },
-    "altitude":   { "slot": 1, "components": "y" },
-    "starlight":  { "slot": 1, "components": "z" },
-    "lamps":      { "slot": 1, "components": "w" },
-    "brass":      { "slot": 2, "components": "x" },
-    "polish":     { "slot": 2, "components": "y" },
-    "motes":      { "slot": 2, "components": "z" }
+    "resolution": {
+      "slot": 0,
+      "components": "xy"
+    },
+    "time": {
+      "slot": 0,
+      "components": "z"
+    },
+    "orbit": {
+      "slot": 0,
+      "components": "w"
+    },
+    "track": {
+      "slot": 1,
+      "components": "x"
+    },
+    "altitude": {
+      "slot": 1,
+      "components": "y"
+    },
+    "starlight": {
+      "slot": 1,
+      "components": "z"
+    },
+    "lamps": {
+      "slot": 1,
+      "components": "w"
+    },
+    "brass": {
+      "slot": 2,
+      "components": "x"
+    },
+    "polish": {
+      "slot": 2,
+      "components": "y"
+    },
+    "motes": {
+      "slot": 2,
+      "components": "z"
+    }
   },
   "textures": {
     "_world": {
-      "width": { "scale": 1.0 },
-      "height": { "scale": 1.0 },
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
       "format": "rgba16f"
     },
     "_glow": {
-      "width": { "scale": 0.5 },
-      "height": { "scale": 0.5 },
+      "width": {
+        "scale": 0.5
+      },
+      "height": {
+        "scale": 0.5
+      },
+      "format": "rgba16f"
+    },
+    "_pose": {
+      "width": 4,
+      "height": 768,
+      "format": "rgba32f"
+    },
+    "_bounds": {
+      "width": 5,
+      "height": 768,
+      "format": "rgba32f"
+    },
+    "_bins": {
+      "width": 640,
+      "height": 144,
+      "format": "rgba32f"
+    },
+    "_hall": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_moon": {
+      "width": 640,
+      "height": 384,
       "format": "rgba16f"
     }
   },
   "passes": [
     {
+      "name": "pose",
+      "program": "pose",
+      "inputs": {},
+      "outputs": {
+        "color": "_pose"
+      }
+    },
+    {
+      "name": "bounds",
+      "program": "bounds",
+      "inputs": {
+        "poseTex": "_pose"
+      },
+      "outputs": {
+        "color": "_bounds"
+      }
+    },
+    {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
+      "name": "moon",
+      "program": "moon",
+      "inputs": {
+        "poseTex": "_pose",
+        "boundsTex": "_bounds",
+        "binsTex": "_bins"
+      },
+      "outputs": {
+        "color": "_moon"
+      }
+    },
+    {
+      "name": "hall",
+      "program": "hall",
+      "inputs": {
+        "poseTex": "_pose",
+        "boundsTex": "_bounds",
+        "binsTex": "_bins",
+        "moonTex": "_moon"
+      },
+      "outputs": {
+        "color": "_hall"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
-      "inputs": {},
-      "outputs": { "color": "_world" }
+      "inputs": {
+        "hallTex": "_hall",
+        "moonTex": "_moon"
+      },
+      "outputs": {
+        "color": "_world"
+      }
     },
     {
       "name": "glow",
       "program": "glow",
-      "inputs": { "worldTex": "_world" },
-      "outputs": { "color": "_glow" }
+      "inputs": {
+        "worldTex": "_world"
+      },
+      "outputs": {
+        "color": "_glow"
+      }
     },
     {
       "name": "finish",
       "program": "finish",
-      "inputs": { "worldTex": "_world", "glowTex": "_glow" },
-      "outputs": { "color": "outputTex" }
+      "inputs": {
+        "worldTex": "_world",
+        "glowTex": "_glow"
+      },
+      "outputs": {
+        "color": "outputTex"
+      }
     }
   ]
 }
