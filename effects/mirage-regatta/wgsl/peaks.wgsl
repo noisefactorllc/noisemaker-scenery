@@ -54,7 +54,10 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 // small wooded shelves between them share the same light and cast shadows.
 fn cone(p: vec2f, w: f32) -> f32 {
     var r: f32 = length(p);
-    return exp(-w*r);
+    var a: f32 = atan2(p.y,p.x+0.000001);
+    var flutes: f32 = 0.079*cos(a*7.0+r*33.1)+0.073*cos(a*13.0-r*11.3)+0.042*cos(a*29.0);
+    var core: f32 = w*r*(1.0+flutes*smoothstep(0.0,0.027,r));
+    return exp(-0.711*core-0.091*core*core);
 }
 fn draw(pixel: vec2f) -> vec4f {
     var p: vec2f = (pixel-vec2f(408.0,201.0))/768.0;
@@ -62,16 +65,18 @@ fn draw(pixel: vec2f) -> vec4f {
     var v: f32 = fbm(p*43.7);
     var jag: f32 = 1.0-abs(v*2.0-1.0);
     var q: vec2f = p+vec2f(0.056*(f-0.5)+0.011*(v-0.5),0.0);
-    var mainRidge: f32 = cone(q,3.713)*0.201;
-    var a: f32 = cone(q-vec2f(0.013,0.03),33.0)*0.187;
-    var b: f32 = cone(q-vec2f(-0.057,-0.026),22.1)*0.096;
+    var mainRidge: f32 = cone(q,3.713)*0.211;
+    var a: f32 = cone(q-vec2f(0.013,0.03),33.0)*0.163;
+    var b: f32 = cone(q-vec2f(-0.057,-0.026),22.1)*0.131;
     var c: f32 = cone(q-vec2f(0.115,0.045),17.1)*0.116;
     var spur: f32 = cone(q-vec2f(-0.129,-0.078),12.4)*0.119;
     var extra: f32 = cone(q-vec2f(-0.231,0.079),8.71)*0.14;
-    var slope: f32 = mainRidge+max(max(a,b),max(c,max(spur,extra)));
+    var tooth: f32 = cone(q-vec2f(0.041,-0.011),57.0)*0.163;
+    var toothB: f32 = cone(q-vec2f(-0.027,0.017),43.1)*0.139;
+    var slope: f32 = mainRidge+max(max(tooth,toothB),max(max(a,b),max(c,max(spur,extra))));
     var spine: f32 = 1.0-abs(2.0*f-1.0);
     var ledge: f32 = noise2(p*341.0);
-    var h: f32 = slope*(0.671+0.54*spine+0.103*sq(jag))+0.006*ledge+0.019*(v-0.5);
+    var h: f32 = slope*(0.801+0.219*spine+0.093*sq(jag))+0.006*ledge+0.019*(v-0.5);
     h -= 0.071+0.166*max(0.0,-p.y);
     return vec4f(h,f,v,ledge);
 }

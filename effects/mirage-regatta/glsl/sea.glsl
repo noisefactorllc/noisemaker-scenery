@@ -18,6 +18,24 @@ uniform float cloudsHigh;
 uniform float focus;
 out vec4 fragColor;
 
+float sq(float x) { return x*x; }
+float bell(float x) { return exp(-x*x); }
+float tau() { return fract(time)*6.28318530718; }
+vec3 camera() {
+    float t = tau();
+    return vec3(1.917*(travel-0.5),0.711+0.517*altitude+0.117*sin(4.0*t),1.717*(approach-0.5));
+}
+
+float comb(vec2 local, float t) {
+    float s = local.x+1.113+0.31*sin(2.0*t);
+    float z = local.y-1.719+0.591*s+0.037*sq(s)-0.137*cos(t);
+    z -= 0.071*sin(6.93*s+3.0*t)+0.031*sin(11.73*s-5.0*t);
+    if (abs(z)>1.37 || abs(s)>5.71) { return 0.0; }
+    float width = 4.31+2.31*smoothstep(-0.071,0.191,z);
+    float lip = bell(z*width)+0.311*bell((z-0.231)*7.73);
+    return lip*bell((s-0.311)*0.689)*breakers;
+}
+
 // Integer spatial frequencies and whole turns of time let the lagoon
 // slide continuously under the boats while its swells move independently.
 vec4 draw(vec2 pixel) {
@@ -58,7 +76,11 @@ vec4 draw(vec2 pixel) {
     float w15 = dot(q,vec2(107.0,65.0))+28.755+f*2.3290-t*7.0;
     h += 0.00073*vec3(sin(w15),vec2(56.02507,51.05088)*cos(w15));
 
-    return vec4(h,0.0);
+    vec2 p = (pixel-vec2(0.5))/64.0-camera().xz-vec2(t*1.909859317,0.0);
+    vec2 origin = vec2(6.0,1.0);
+    vec2 period = vec2(12.0,8.0);
+    vec2 local = fract((p+origin)/period)*period-origin;
+    return vec4(h*(0.56+0.607*wind),comb(local,t));
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }

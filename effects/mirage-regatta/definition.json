@@ -164,6 +164,49 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_cloud": {
+      "width": 864,
+      "height": 224,
+      "format": "rgba16f"
+    },
+    "_field": {
+      "width": 512,
+      "height": 512,
+      "format": "rgba16f"
+    },
+    "_caustic": {
+      "width": 768,
+      "height": 512,
+      "format": "rgba16f"
+    },
+    "_caps": {
+      "width": 96,
+      "height": 64,
+      "format": "rgba32f"
+    },
+    "_depth": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
+    },
+    "_boats": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba16f"
+    },
+    "_shelf": {
+      "width": 864,
+      "height": 576,
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -192,12 +235,87 @@
       }
     },
     {
+      "name": "field",
+      "program": "field",
+      "inputs": {},
+      "outputs": {
+        "color": "_field"
+      }
+    },
+    {
+      "name": "cloud",
+      "program": "cloud",
+      "inputs": {
+        "fieldTex": "_field"
+      },
+      "outputs": {
+        "color": "_cloud"
+      }
+    },
+    {
+      "name": "caustic",
+      "program": "caustic",
+      "inputs": {
+        "seaTex": "_sea"
+      },
+      "outputs": {
+        "color": "_caustic"
+      }
+    },
+    {
+      "name": "bounds",
+      "program": "bounds",
+      "inputs": {
+        "seaTex": "_sea"
+      },
+      "outputs": {
+        "color": "_caps"
+      }
+    },
+    {
+      "name": "depth",
+      "program": "depth",
+      "inputs": {
+        "seaTex": "_sea",
+        "boundTex": "_caps"
+      },
+      "outputs": {
+        "color": "_depth"
+      }
+    },
+    {
+      "name": "boats",
+      "program": "boats",
+      "inputs": {
+        "depthTex": "_depth"
+      },
+      "outputs": {
+        "color": "_boats"
+      }
+    },
+    {
+      "name": "shelf",
+      "program": "shelf",
+      "inputs": {
+        "coralTex": "_coral"
+      },
+      "outputs": {
+        "color": "_shelf"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "seaTex": "_sea",
         "coralTex": "_coral",
-        "peaksTex": "_peaks"
+        "peaksTex": "_peaks",
+        "depthTex": "_depth",
+        "boatTex": "_boats",
+        "fieldTex": "_field",
+        "lightTex": "_caustic",
+        "skyTex": "_cloud",
+        "shelfTex": "_shelf"
       },
       "outputs": {
         "color": "_world"

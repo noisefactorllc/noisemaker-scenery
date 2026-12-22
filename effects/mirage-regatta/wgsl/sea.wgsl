@@ -17,6 +17,24 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 
+fn sq(x: f32) -> f32 { return x*x; }
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn tau() -> f32 { return fract(uniforms.time)*6.28318530718; }
+fn camera() -> vec3f {
+    var t: f32 = tau();
+    return vec3f(1.917*(uniforms.travel-0.5),0.711+0.517*uniforms.altitude+0.117*sin(4.0*t),1.717*(uniforms.approach-0.5));
+}
+
+fn comb(local: vec2f, t: f32) -> f32 {
+    var s: f32 = local.x+1.113+0.31*sin(2.0*t);
+    var z: f32 = local.y-1.719+0.591*s+0.037*sq(s)-0.137*cos(t);
+    z -= 0.071*sin(6.93*s+3.0*t)+0.031*sin(11.73*s-5.0*t);
+    if (abs(z)>1.37 || abs(s)>5.71) { return 0.0; }
+    var width: f32 = 4.31+2.31*smoothstep(-0.071,0.191,z);
+    var lip: f32 = bell(z*width)+0.311*bell((z-0.231)*7.73);
+    return lip*bell((s-0.311)*0.689)*uniforms.breakers;
+}
+
 // Integer spatial frequencies and whole turns of time let the lagoon
 // slide continuously under the boats while its swells move independently.
 fn draw(pixel: vec2f) -> vec4f {
@@ -57,7 +75,11 @@ fn draw(pixel: vec2f) -> vec4f {
     var w15: f32 = dot(q,vec2f(107.0,65.0))+28.755+f*2.3290-t*7.0;
     h += 0.00073*vec3f(sin(w15),vec2f(56.02507,51.05088)*cos(w15));
 
-    return vec4f(h,0.0);
+    var p: vec2f = (pixel-vec2f(0.5))/64.0-camera().xz-vec2f(t*1.909859317,0.0);
+    var origin: vec2f = vec2f(6.0,1.0);
+    var period: vec2f = vec2f(12.0,8.0);
+    var local: vec2f = fract((p+origin)/period)*period-origin;
+    return vec4f(h*(0.56+0.607*uniforms.wind),comb(local,t));
 }
 
 @fragment

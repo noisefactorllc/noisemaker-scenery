@@ -19,6 +19,12 @@ struct Uniforms {
 @group(0) @binding(1) var seaTex: texture_2d<f32>;
 @group(0) @binding(2) var coralTex: texture_2d<f32>;
 @group(0) @binding(3) var peaksTex: texture_2d<f32>;
+@group(0) @binding(4) var depthTex: texture_2d<f32>;
+@group(0) @binding(5) var boatTex: texture_2d<f32>;
+@group(0) @binding(6) var fieldTex: texture_2d<f32>;
+@group(0) @binding(7) var lightTex: texture_2d<f32>;
+@group(0) @binding(8) var skyTex: texture_2d<f32>;
+@group(0) @binding(9) var shelfTex: texture_2d<f32>;
 
 fn hashCell(p: vec2f) -> f32 {
     var h: u32 = (u32(i32(p.x))*1597334677u) ^ (u32(i32(p.y))*3812015801u);
@@ -55,36 +61,44 @@ fn turn(p: vec2f, a: f32) -> vec2f {
 
 fn tau() -> f32 { return fract(uniforms.time)*6.28318530718; }
 fn bell(x: f32) -> f32 { return exp(-x*x); }
+
 fn camera() -> vec3f {
     var t: f32 = tau();
-    return vec3f(2.71*(uniforms.travel-0.5),0.797+0.646*uniforms.altitude+0.117*sin(4.0*t),2.7*(uniforms.approach-0.5));
+    return vec3f(1.917*(uniforms.travel-0.5),0.711+0.517*uniforms.altitude+0.117*sin(4.0*t),1.717*(uniforms.approach-0.5));
 }
 fn viewRay(uv: vec2f) -> vec3f {
     var t: f32 = tau();
     var tall: f32 = 1.0-smoothstep(0.61,1.4,uniforms.resolution.x/uniforms.resolution.y);
     var p: vec2f = (uv-vec2f(0.5))*uniforms.resolution/min(uniforms.resolution.y,uniforms.resolution.x*1.11);
     p = turn(p,0.021*sin(3.0*t)+0.015*sin(t));
-    var yz: vec2f = turn(vec2f(p.y,0.941-0.303*tall),0.031+0.017*sin(t)+0.011*sin(5.0*t)-0.142*tall);
-    var xz: vec2f = turn(vec2f(p.x,yz.y),0.179*(uniforms.travel-0.5)+0.067*sin(t)-0.251*tall);
+    var yz: vec2f = turn(vec2f(p.y,0.917-0.341*tall),0.009+0.013*sin(t)+0.009*sin(5.0*t)-0.142*tall);
+    var xz: vec2f = turn(vec2f(p.x,yz.y),0.111*(uniforms.travel-0.5)+0.039*sin(t)-0.251*tall);
     return normalize(vec3f(xz.x,yz.x,xz.y));
+}
+
+fn polarity(x: f32) -> f32 { return 2.0*step(0.0,x)-1.0; }
+
+fn reciprocal(ray: vec3f) -> vec3f {
+    var direction: vec3f = 2.0*step(vec3f(0.0),ray)-vec3f(1.0);
+    return direction/max(abs(ray),vec3f(0.0000001));
 }
 
 fn vessel(i: i32, t: f32) -> vec4f {
     var f: f32 = f32(i);
     var a: f32 = hashCell(vec2f(3.0,f));
     var b: f32 = hashCell(vec2f(7.0,f));
-    var z: f32 = 47.0+12.71*(f-2.0)+23.0*a;
+    var z: f32 = 39.7+10.71*(f-2.0)+16.0*a;
     var x: f32 = z*(0.537+0.081*(f-2.0))+5.1*sin(t*2.0+f);
     var yaw: f32 = 0.33+0.151*b;
     if (i == 0) {
-        x = 1.69+0.419*sin(t)+0.314*sin(2.0*t);
-        z = 8.071+0.361*sin(2.0*t)+0.441*cos(t);
-        yaw = -0.224+0.116*sin(t+0.21);
+        x = 1.691+0.337*sin(t)+0.314*sin(2.0*t);
+        z = 8.031+0.311*sin(2.0*t)+0.261*cos(t);
+        yaw = -0.233+0.053*sin(t+0.21);
     }
     if (i == 1) {
-        x = -12.31+1.671*sin(t+0.39);
-        z = 23.61+2.35*sin(t*2.0+1.7);
-        yaw = 0.51+0.28*cos(t);
+        x = -12.117+0.531*sin(t+0.39);
+        z = 19.73+1.87*sin(t*2.0+1.7);
+        yaw = -0.171+0.231*cos(t);
     }
     return vec4f(x,0.039*sin(4.0*t+f)+0.021*cos(7.0*t+3.0*f),z,yaw);
 }
@@ -92,92 +106,134 @@ fn boatRay(p: vec3f, boat: vec4f, a: f32) -> vec3f {
     var q: vec2f = turn(p.xz,-boat.w);
     return vec3f(turn(vec2f(q.x,p.y),a),q.y);
 }
+
+// The luff and leech meet at a swept tip. The concave foot tightens in a gust.
 fn edges(v: f32) -> vec2f {
-    return vec2f(-2.34+4.951*v+0.294*v*(1.0-v),0.919+0.481*v+1.211*v*v*v+0.201*v*(1.0-v));
+    var curl: f32 = sq(sq(v));
+    return vec2f(-2.717+4.717*v+0.973*curl,1.179+0.181*v+0.297*v*v+1.316*curl);
 }
 fn tension(u: f32, v: f32) -> f32 {
-    return 0.481+((0.246+0.117*v)*(1.0-v))*4.0*u*(1.0-u);
+    return 0.443+0.874*(1.0-v)*u*(1.0-u);
 }
 fn panel(u: f32, v: f32, t: f32) -> f32 {
-    var s: f32 = sin(3.142*u)*(1.0-v);
-    return -s*(0.277+0.264*uniforms.wind+0.037*sin(t*4.0+v*7.419))-0.21*v;
+    var s: f32 = sin(3.14159265*u)*(1.0-v);
+    return -s*(0.351+0.217*uniforms.wind+0.057*sin(t*4.0+v*7.419))-0.19*v;
 }
-// Invert the billowing surface in boat space. The seams, batten ends,
-// rope trim and woven band follow the sail as it fills and goes slack.
-fn cloth(o: vec3f, d: vec3f, h: vec4f, i: i32, t: f32) -> vec4f {
-    if (abs(d.z) < 0.012) { return h; }
-    var dist: f32 = -o.z/d.z;
-    var p: vec2f = o.xy+d.xy*dist;
-    if (p.y < -0.187 || p.y > 5.13 || abs(p.x) > 3.74 || dist > h.a+1.84 || dist < 0.0) { return h; }
-    var v: f32 = sat((p.y-0.59)*0.2695);
+fn cloth(o: vec3f, d: vec3f, h: vec4f, i: i32, t: f32, mirror: bool) -> vec4f {
+    if (d.z < 0.051) { return h; }
+    var dist: f32 = -o.z / d.z;
+    var p: vec2f = o.xy + d.xy * dist;
+    if (p.y < -0.187 || p.y > 5.13 || abs(p.x) > 3.74 || dist > h.a + 1.84 || dist < 0.0) { return h; }
+    var v: f32 = sat((p.y - 0.51) * 0.26041667);
     var u: f32 = 0.5;
-    for (var k: i32 = 0; k < 4; k++) {
+    for (var k: i32 = 0; k < 5; k++) {
         var ab: vec2f = edges(v);
-        u = sat((p.x-ab.x)/max(0.001,ab.y-ab.x));
-        dist = (panel(u,v,t)-o.z)/d.z;
-        p = o.xy+d.xy*dist;
-        v = sat((p.y-tension(u,v))*0.2695);
+        u = sat((p.x - ab.x) / max(0.001, ab.y - ab.x));
+        dist = (panel(u, v, t) - o.z) / d.z;
+        p = o.xy + d.xy * dist;
+        v = sat((p.y - tension(u, v)) * 0.26041667);
     }
     var edge: vec2f = edges(v);
-    var y: f32 = p.y-tension(u,v)-3.71*v;
-    var margin: f32 = min(p.x-edge.x,edge.y-p.x);
-    var trim: f32 = min(margin,3.71*v);
+    var y: f32 = p.y - tension(u, v) - 3.84 * v;
+    var margin: f32 = min(p.x - edge.x, edge.y - p.x);
+    var trim: f32 = min(margin, 3.84 * v);
     if (y > 0.012 || y < -0.012 || margin < -0.013 || dist < 0.01 || dist >= h.a) { return h; }
-    var a: f32 = v+0.032*sin(v*6.28+0.73*u);
-    var band: f32 = abs(a-0.261);
 
-    var base: vec3f = vec3f(3.371,0.151,0.008);
-    if (i == 1) { base = vec3f(3.271,1.113,0.019); }
-    if (i > 1) { base = mix(vec3f(1.41,0.011,0.013),vec3f(2.41,0.971,0.089),hashCell(vec2f(f32(i),9.0))); }
-    var pearl: vec3f = vec3f(3.18,2.176,1.06);
-    if ((u > 0.891 || abs(v-0.841) < 0.034 || v > 0.941) && i != 1) { base = pearl; }
-    var seam: f32 = abs(fract(12.0*u)-0.5);
-    var batten: f32 = abs(fract(6.0*v+0.5)-0.5);
-    var weave: f32 = noise2(vec2f(457.0*u,331.0*v));
-    var fold: f32 = noise2(vec2f(u*58.0+v*0.631,5.81*v));
-    var light: f32 = 0.613+0.41*sin(u*3.1415)+0.31*fold+0.193*(weave-0.5);
-    light *= 0.83+0.27*smoothstep(0.0,0.437,seam);
-    light *= 0.59+0.41*(1.0-smoothstep(0.437,0.497,seam));
-    var paint: vec3f = base;
-    if (band < 0.108 && u < 0.891) {
-        var tile: vec2f = vec2f(8.0*u,(a-0.261)*7.41);
-        if (band > 0.079) { tile *= 3.0; }
-        var q: vec2f = abs(fract(tile+vec2f(0.0,0.5))-vec2f(0.5));
-        var diamond: f32 = q.x+q.y;
-        var petal: f32 = abs(length(vec2f(min(q.x,q.y)*2.71,max(q.x,q.y)-0.26))-0.163);
-        var gold: f32 = 1.0-smoothstep(0.022,0.043,min(abs(diamond-0.51),min(petal,abs(q.x-q.y)*3.1)));
-        if (band > 0.101 || abs(band-0.08) < 0.006) { gold = 1.0; }
-        paint = mix(vec3f(0.286,0.026,0.008),pearl*0.88,gold);
+    var a: f32 = v + 0.028 * sin(v * 6.283185 + 0.78 * u);
+    var band: f32 = abs(a - 0.275);
+
+    // Rich sunlit vermilion-tangerine hero sail, warm saffron-gold left canoe sail
+    var base: vec3f = vec3f(4.31, 0.211, 0.007);
+    if (i == 1) { base = vec3f(3.18, 1.32, 0.065); }
+    if (i > 1) {
+        base = mix(vec3f(2.25, 0.14, 0.025), vec3f(2.85, 1.18, 0.12), hashCell(vec2f(f32(i), 9.0)));
     }
-    var shirr: f32 = noise2(vec2f(211.0*u,6.41*v+fold*0.591));
-    paint *= light*(0.736+0.47*shirr+0.13*weave);
-    paint += vec3f(1.047,0.316,0.031)*sq(sq(1.0-u))*sat(1.71-2.0*v);
-    paint *= 1.0-0.411*bell(19.17*(batten-0.013));
-    if (batten < 0.024 || trim < 0.028) {
-        var m: f32 = min(trim*31.0,batten*33.0);
-        paint = vec3f(0.221,0.043,0.014)*(0.41+0.72*weave)+vec3f(1.0,0.63,0.31)*bell(4.0*(m-0.316));
-        if (seam > 0.377) { paint = mix(paint,pearl,0.574); }
+    var creamStripe: vec3f = vec3f(3.893, 3.011, 1.947);
+    if ((u > 0.885 || abs(v - 0.845) < 0.032 || v > 0.942) && i != 1) {
+        base = creamStripe;
     }
-    return vec4f(paint,dist);
+
+    if (mirror) {
+        var folded: f32 = 0.77+0.17*sin(28.11*u+v*5.31)+0.11*cos(v*21.11);
+        var tapa: f32 = 1.0-smoothstep(0.081,0.113,band);
+        base = mix(base,vec3f(0.827,0.293,0.074),tapa*(1.0-smoothstep(0.83,0.93,u)));
+        return vec4f(base*folded,dist);
+    }
+    var seam: f32 = abs(fract(12.0 * u) - 0.5);
+    var batten: f32 = abs(fract(6.0 * v + 0.5) - 0.5);
+    var weave: f32 = noise2(vec2f(480.0 * u, 340.0 * v));
+    // Diagonal billow creases radiating from clew and tack
+    var crease: f32 = 0.5 + 0.5 * sin(24.0 * (u * 0.65 - v * 0.85) + 2.4 * noise2(vec2f(u * 11.0, v * 9.0)));
+    var fold: f32 = noise2(vec2f(u * 42.0 + v * 1.1, 6.2 * v));
+
+    var translucency: f32 = 0.62 + 0.42 * sin(u * 3.14159) + 0.24 * fold + 0.16 * crease;
+    translucency *= 0.84 + 0.24 * smoothstep(0.0, 0.43, seam);
+    translucency *= 0.64 + 0.36 * (1.0 - smoothstep(0.435, 0.496, seam));
+
+    var hem: f32 = bell((u-0.881)*137.0)+bell((v-0.812)*187.0);
+    var seamLight: f32 = bell((seam-0.421)*53.1)+0.717*bell((seam-0.451)*87.3);
+    var foldDark: f32 = cos(4.0*t+v*11.7+u*5.311);
+    translucency *= 0.791+0.179*foldDark+0.313*seamLight+0.213*sin(u*75.39+0.619*fold);
+    var paint: vec3f = base*(1.0-0.671*hem);
+    if (band < 0.112 && u < 0.885) {
+        // Intricate Polynesian bark-cloth (tapa) rosette & chevron geometric motif
+        var tile: vec2f = vec2f(6.331*u-1.917*(a-0.275),(a-0.275)*6.13);
+        if (band > 0.082) { tile *= 2.0; }
+        var q: vec2f = abs(fract(tile + vec2f(0.0, 0.5)) - vec2f(0.5));
+        var diamond: f32 = abs(q.x + q.y - 0.50);
+        var rosette: f32 = abs(length(vec2f(min(q.x, q.y) * 2.55, max(q.x, q.y) - 0.24)) - 0.152);
+        var chevron: f32 = abs(abs(q.x - q.y) - 0.163);
+        var theta: f32 = atan2(q.y,q.x+0.000001);
+        var ray: f32 = 0.5+0.5*cos(8.0*theta);
+        var flower: f32 = abs(length(q)-0.081-0.291*ray);
+        if (band<0.082) { chevron = min(flower,abs(q.x-q.y)*1.379); }
+        var leaf: f32 = abs(q.x*q.x+q.y*q.y-0.071);
+        var motif: f32 = 1.0 - smoothstep(0.011, 0.041, min(diamond, min(rosette, chevron)));
+        motif = max(motif,(1.0-smoothstep(0.013,0.027,leaf))*sat(1.7-12.0*abs(q.x-q.y)));
+        if (band > 0.103 || abs(band - 0.082) < 0.0065) { motif = 1.0; }
+        var darkBark: vec3f = vec3f(0.183, 0.047, 0.011);
+        var warmTapa: vec3f = vec3f(2.45, 1.56, 0.64);
+        paint = mix(darkBark, warmTapa, motif);
+    }
+
+    var shirr: f32 = noise2(vec2f(215.0 * u, 6.5 * v + fold * 0.55));
+    paint *= translucency * (0.72 + 0.38 * shirr + 0.14 * weave);
+    // Warm sunlit subsurface orange glow near billowing center-lower belly
+    paint += vec3f(1.18, 0.351, 0.041) * sq(1.0 - u) * sat(1.65 - 1.85 * v) * uniforms.daylight;
+    paint *= 1.0 - 0.38 * bell(20.0 * (batten - 0.012));
+
+    if (batten < 0.022 || trim < 0.026) {
+        var m: f32 = min(trim * 32.0, batten * 34.0);
+        paint = vec3f(0.24, 0.078, 0.022) * (0.45 + 0.65 * weave) + vec3f(1.15, 0.74, 0.36) * bell(4.2 * (m - 0.31));
+        if (seam > 0.38) { paint = mix(paint, creamStripe, 0.52); }
+    }
+    return vec4f(paint, dist);
 }
+
 fn timber(p: vec3f, n: vec3f, ray: vec3f) -> vec3f {
-    var grain: f32 = noise2(vec2f(p.x*6.37,(p.y+p.z)*167.91));
-    var light: f32 = sat(dot(n,vec3f(0.71,0.63,-0.286)));
-    var dark: vec3f = vec3f(0.044,0.014,0.009);
-    var varnish: vec3f = vec3f(0.621,0.113,0.021);
-    var wood: vec3f = mix(dark,varnish,sq(sq(grain)))*(0.14+1.6*light);
-    var r: vec3f = reflect(ray,n);
-    return wood+vec3f(0.017,0.071,0.117)*(0.11+0.72*sat(r.y))+vec3f(2.73,2.31,1.73)*pow(sat(dot(r,normalize(vec3f(0.84,0.59,0.11)))),73.0);
+    var seam: f32 = p.y+0.11*p.z-0.017*p.x*p.x;
+    var grain: f32 = noise2(vec2f(3.71*p.x,331.73*seam));
+    var rib: f32 = noise2(vec2f(11.31*p.x,97.11*seam+0.61*grain));
+    var v: vec3f = normalize(n+vec3f(0.037*(grain-0.5),0.071*(rib-0.5),0.01));
+    var r: vec3f = reflect(ray,v);
+    var sky: f32 = smoothstep(-0.19,0.71,r.y);
+    var fres: f32 = 0.037+0.791*pow(sat(1.0+dot(v,ray)),4.0);
+    var sun: f32 = pow(sat(dot(r,normalize(vec3f(0.791,0.511,0.317)))),83.31);
+    var top: f32 = sat(dot(v,vec3f(0.71,0.63,-0.286)));
+    var varnish: vec3f = vec3f(0.071,0.023,0.009)*(0.17+0.63*sq(grain)+0.591*sq(rib));
+    var glint: vec3f = mix(vec3f(0.019,0.147,0.173),vec3f(0.617,1.071,1.511),sky);
+    return varnish*(0.137+top)+glint*(fres+0.027*grain)+vec3f(8.71,6.11,3.171)*sun;
 }
 fn hull(eye: vec3f, d: vec3f, h: vec4f, i: i32) -> vec4f {
     var o: vec3f = eye;
-    var scale: vec3f = vec3f(3.68,0.304,0.44);
+    var scale: vec3f = vec3f(3.891,0.327,0.461);
     if (i == 1) {
-        o += vec3f(1.48,0.071,2.018);
-        scale = vec3f(1.617,0.189,0.161);
+        o += vec3f(1.319,0.071,2.107);
+        scale = vec3f(1.89,0.211,0.181);
     }
-    var ta: vec3f = (-scale*vec3f(1.0,2.46,1.0)-o)/d;
-    var tb: vec3f = (scale*vec3f(1.0,2.46,1.0)-o)/d;
+    var inv: vec3f = reciprocal(d);
+    var ta: vec3f = (-scale*vec3f(1.0,2.46,1.0)-o)*inv;
+    var tb: vec3f = (scale*vec3f(1.0,2.46,1.0)-o)*inv;
     var front: vec3f = min(ta,tb);
     var back: vec3f = max(ta,tb);
     var z: f32 = max(0.001,max(front.x,max(front.y,front.z)));
@@ -185,8 +241,8 @@ fn hull(eye: vec3f, d: vec3f, h: vec4f, i: i32) -> vec4f {
     for (var k: i32 = 0; k < 18; k++) {
         if (z > end) { break; }
         var p: vec3f = o+z*d;
-        var f: f32 = p.x/scale.x;
-        var up: f32 = 0.584*f*f+0.783*sq(f*f);
+        var f: f32 = clamp(p.x/scale.x,-1.0,1.0);
+        var up: f32 = 0.377*f*f+0.967*sq(f*f);
         var y: f32 = p.y/scale.y-up;
         var taper: f32 = 1.0-0.903*sq(f);
         var q: vec2f = vec2f(y,p.z/scale.z/taper);
@@ -194,10 +250,16 @@ fn hull(eye: vec3f, d: vec3f, h: vec4f, i: i32) -> vec4f {
         var tip: f32 = 1.0-smoothstep(0.803,1.0,abs(f));
         var gap: f32 = max(r-1.0,max(y-0.85,0.81-y-1.93*tip));
         if (gap < 0.012) {
-            var n: vec3f = normalize(vec3f(-f*q.x*0.22,q.x,q.y/taper));
+            var du: f32 = (0.754+3.868*f*f)*f;
+            var dx: f32 = (-q.x*du+1.806*f*sq(q.y)/taper)/scale.x;
+            var n: vec3f = normalize(vec3f(dx,q.x/scale.y,q.y/(taper*scale.z)));
             if (y > 0.831) { n = normalize(vec3f(-0.29*f,1.0,0.0)); }
             var c: vec3f = timber(p,n,d);
-            if (y > 0.595) { c = c*2.041+vec3f(0.534,0.157,0.036)*(0.17+1.26*sat(n.y)); }
+            var rail: f32 = bell((y-0.661)*17.3)+0.591*bell((y-0.79)*43.71);
+            var carve: f32 = bell((y-0.417-0.031*cos(51.17*p.x))*41.71);
+            var gild: f32 = 0.37+0.611*noise2(vec2f(p.x*10.73,y*47.9));
+            c += vec3f(0.791,0.281,0.053)*gild*(rail+0.31*carve);
+            c += vec3f(1.131,0.391,0.071)*smoothstep(0.71,0.85,y)*(0.11+1.39*sat(n.y));
             if (y > 0.819) { c = mix(c,vec3f(0.051,0.023,0.011),1.0-smoothstep(0.267,0.419,abs(q.y))); }
             return vec4f(c,z);
         }
@@ -205,70 +267,41 @@ fn hull(eye: vec3f, d: vec3f, h: vec4f, i: i32) -> vec4f {
     }
     return h;
 }
-fn spar(o: vec3f, d: vec3f, h: vec4f, a: vec3f, b: vec3f, r: f32) -> vec4f {
-    var axis: vec3f = b-a;
-    var p: vec3f = a-o;
-    var proj: vec3f = axis-d*dot(d,axis);
-    var u: f32 = sat(-dot(p,proj)/max(dot(proj,proj),0.00001));
-    var v: vec3f = p+axis*u;
-    var z: f32 = dot(v,d);
-    var delta: vec3f = z*d-v;
-    var gap: f32 = r*r-dot(delta,delta);
-    if (gap < 0.0 || z > h.a+r) { return h; }
-    var dist: f32 = z-sqrt(gap);
-    var n: vec3f = normalize(dist*d-v);
-    var c: vec3f = timber(o+dist*d,n,d)*1.71;
-    if (u < 0.14 || u > 0.86) { c = vec3f(0.96,0.569,0.183)*(0.317+0.341*sin(u*199.7)+0.616*sat(n.y)); }
-    if (dist > h.a || dist <= 0.0) { return h; }
-    return vec4f(c,dist);
-}
-fn regatta(eye: vec3f, ray: vec3f, scene: vec4f, t: f32, count: i32) -> vec4f {
-    var hit: vec4f = scene;
-    for (var i: i32 = 0; i < 9; i++) {
-        if (i >= count) { break; }
+
+// The reflection keeps the curved sail, hull and float. The high
+// frequency fabric pattern is integrated into its mean dye color.
+fn reflectedBoat(origin: vec3f, ray: vec3f, prior: vec4f, t: f32) -> vec4f {
+    var hit: vec4f = prior;
+    for (var i: i32 = 0; i<2; i++) {
         var boat: vec4f = vessel(i,t);
-        var w: vec3f = boat.xyz-eye;
+        var w: vec3f = boat.xyz-origin;
         var mid: f32 = dot(w,ray);
-        var delta: vec3f = w-mid*ray;
-        if (mid > hit.a+5.81 || dot(delta,delta) > 32.1) { continue; }
+        if (mid< -3.911 || dot(w,w)-mid*mid>29.11) { continue; }
         var rock: f32 = 0.026*sin(t*4.0+f32(i)*2.311)+0.019*sin(2.0*t);
         var o: vec3f = boatRay(-w,boat,rock);
         var d: vec3f = boatRay(ray,boat,rock);
-        var obj: vec4f = vec4f(vec3f(0.0),hit.a);
-        obj = cloth(o,d,obj,i,t);
-        obj = hull(o,d,obj,0);
-        if (i < 2) {
-            obj = hull(o,d,obj,1);
-            for (var k: i32 = 0; k < 2; k++) {
-                var x: f32 = f32(k)*1.99-2.361;
-                var a: vec3f = vec3f(x,0.237,0.03);
-                var b: vec3f = vec3f(x-0.139,0.41,-1.431);
-                var c: vec3f = vec3f(x-0.048,0.047,-2.018);
-                obj = spar(o,d,obj,a,b,0.06);
-                obj = spar(o,d,obj,b,c,0.059);
-            }
-            obj = spar(o,d,obj,vec3f(0.873,0.14,0.0),vec3f(0.871,0.56,0.0),0.043);
-            obj = spar(o,d,obj,vec3f(-2.32,0.19,0.0),vec3f(-2.34,0.58,0.0),0.034);
-            obj = spar(o,d,obj,vec3f(1.521,0.214,-0.184),vec3f(1.563,2.721,-0.131),0.0117);
-            obj = spar(o,d,obj,vec3f(-3.19,0.443,0.0),vec3f(2.611,4.191,-0.21),0.0091);
-        }
-        if (obj.a < hit.a) {
-            hit = vec4f(mix(obj.rgb,vec3f(0.247,0.627,1.06),1.0-exp(-max(0.0,obj.a-11.1)*0.0064)),obj.a);
+        hit = cloth(o,d,hit,i,t,true);
+        if (o.y<1.11) {
+            hit = hull(o,d,hit,0);
+            hit = hull(o,d,hit,1);
         }
     }
     return hit;
 }
-
+fn seaDepth(uv: vec2f) -> f32 {
+    var cell: vec2i = vec2i(uv*vec2f(textureDimensions(depthTex,0)));
+    return textureLoad(depthTex,cell,0).x;
+}
 // A flight of white terns, each banking on a different beat above the lagoon.
 fn terns(p: vec2f, skyColor: vec3f, t: f32) -> vec3f {
     var col: vec3f = skyColor;
     if (p.y < 0.133 || p.x < 0.249) { return col; }
-    for (var i: i32 = 0; i < 6; i++) {
+    for (var i: i32 = 0; i < 4; i++) {
         var f: f32 = f32(i);
         var a: f32 = hashCell(vec2f(f,6.0));
         var b: f32 = hashCell(vec2f(f,14.0));
         var phase: f32 = t+f*0.57;
-        var center: vec2f = vec2f(0.597+0.247*sin(phase)+0.126*b,0.211+0.051*cos(phase)+0.131*a);
+        var center: vec2f = vec2f(0.597+0.247*sin(phase)+0.126*b,0.269+0.051*cos(phase)+0.131*a);
         var q: vec2f = turn(p-center,0.411*cos(phase)+0.31*sin(phase*2.0));
         var size: f32 = 0.014+0.009*b;
         q /= size;
@@ -284,21 +317,31 @@ fn terns(p: vec2f, skyColor: vec3f, t: f32) -> vec3f {
     return col;
 }
 
-fn sky(p: vec2f, t: f32) -> vec3f {
-    var h: f32 = max(p.y,0.0);
-    var c: vec3f = mix(vec3f(0.286,0.811,1.527),vec3f(0.006,0.151,0.514),1.0-exp(-5.73*h));
-    var q: vec2f = p+vec2f(0.039+0.024*sin(t),0.0);
-    var f: f32 = fbm(q*8.91+vec2f(0.171*sin(t),0.193*cos(t)));
-    var g: f32 = fbm(q*36.1+vec2f(1.61*f));
-    var density: f32 = (0.159+0.151*uniforms.cloudsHigh)*bell(4.08*q.x)+0.071+0.141*(f-0.487)+0.091*(g-0.5)+0.041*bell((p.x-0.66)*8.31)-abs(q.y-0.117);
-    var tone: f32 = sat(0.561+1.281*(q.y-0.201)-density*0.936+1.031*(g-0.417)+0.084*sin(14.3*p.x)+0.177*f);
-    var clouds: vec3f = mix(vec3f(0.209,0.376,0.566),vec3f(2.031,1.819,1.641),sq(tone));
-    var edge: f32 = smoothstep(-0.003,0.006,density);
-    var light: f32 = 0.481*bell((density-0.009)*24.1)*sat(g+q.x)*smoothstep(0.073,0.344,q.y);
-    clouds += light*vec3f(2.29,1.831,1.47);
-    return mix(c,clouds,edge*smoothstep(0.014,0.086,p.y));
+fn weather(p: vec2f) -> vec4f {
+    var uv: vec2f = fract(p/512.0)*512.0;
+    var a: vec2i = vec2i(floor(uv))%vec2i(512);
+    var b: vec2i = (a+vec2i(1))%vec2i(512);
+    var f: vec2f = fract(uv);
+    var r: vec4f = mix(textureLoad(fieldTex,a,0),textureLoad(fieldTex,vec2i(b.x,a.y),0),f.x);
+    var s: vec4f = mix(textureLoad(fieldTex,vec2i(a.x,b.y),0),textureLoad(fieldTex,b,0),f.x);
+    return mix(r,s,f.y);
 }
 
+fn sky(p: vec2f, t: f32) -> vec3f {
+    var wing: f32 = max(0.0,abs(p.x)-0.811);
+    var offset: f32 = wing-wing/(1.0+2.861*wing);
+    var domain: vec2f = p+vec2f(1.125-polarity(p.x)*offset,0.0);
+    var q: vec2f = clamp(domain*384.0-vec2f(0.5),vec2f(0.0),vec2f(862.997,222.997));
+    var b: vec2i = vec2i(q);
+    var uv: vec2f = fract(q);
+    var x: vec3f = mix(textureLoad(skyTex,b,0).xyz,textureLoad(skyTex,b+vec2i(1,0),0).xyz,uv.x);
+    var y: vec3f = mix(textureLoad(skyTex,b+vec2i(0,1),0).xyz,textureLoad(skyTex,b+vec2i(1),0).xyz,uv.x);
+    var c: vec3f = mix(x,y,uv.y);
+    var fine: f32 = weather(p*1191.0+vec2f(17.1*sin(t),13.1*cos(t))).w;
+    c *= 1.0+0.231*(fine-0.5)*smoothstep(0.111,0.819,c.x);
+    var clear: vec3f = vec3f(0.031,0.277,0.839)+vec3f(0.287,0.711,0.917)*exp(-max(0.0,p.y)*5.9);
+    return mix(c,clear,max(smoothstep(0.509,0.577,p.y),smoothstep(2.13,3.49,abs(p.x))));
+}
 fn relief(p: vec2f) -> vec4f {
     var a: vec2f = p*768.0+vec2f(407.5,200.5);
     var b: vec2i = vec2i(floor(a));
@@ -308,9 +351,10 @@ fn relief(p: vec2f) -> vec4f {
     var hi: vec4f = mix(textureLoad(peaksTex,b+vec2i(0,1),0),textureLoad(peaksTex,b+vec2i(1),0),f.x);
     return mix(lo,hi,f.y);
 }
+
 fn jungle(eye: vec3f, p: vec2f, c: vec3f, t: f32) -> vec3f {
     if (p.y > 0.391 || p.x > 0.33 || p.x < -0.901) { return c; }
-    var origin: vec3f = eye*0.0021+vec3f(0.171,0.0,-1.0);
+    var origin: vec3f = eye*0.0021+vec3f(0.161,0.0,-1.0);
     var d: vec3f = vec3f(p,1.0);
     var z: f32 = 0.741;
     for (var i: i32 = 0; i < 79; i++) {
@@ -330,7 +374,7 @@ fn jungle(eye: vec3f, p: vec2f, c: vec3f, t: f32) -> vec3f {
             var e: vec2f = vec2f(0.0027,0.0);
             var slope: vec2f = vec2f(relief(v.xz-e).x-relief(v.xz+e).x,relief(v.xz-e.yx).x-relief(v.xz+e.yx).x);
             var n: vec3f = normalize(vec3f(slope.x,0.0063,slope.y));
-            var lit: f32 = sat(dot(n,vec3f(0.811,0.56,-0.167)));
+            var lit: f32 = sat(dot(n,vec3f(0.771,0.63,-0.069)));
             var shadow: f32 = 1.0;
             var radius: f32 = 0.0031;
             for (var j: i32 = 0; j < 8; j++) {
@@ -339,62 +383,120 @@ fn jungle(eye: vec3f, p: vec2f, c: vec3f, t: f32) -> vec3f {
                 radius *= 1.649;
             }
             var foliage: f32 = noise2(943.0*vec2f(v.x+0.19*v.z,v.y-0.53*v.z));
-            var forest: vec3f = mix(vec3f(0.013,0.091,0.011),vec3f(0.341,0.386,0.013),sat(a.z+foliage*0.661-0.48));
-            var rock: vec3f = vec3f(0.497,0.271,0.136)*(0.38+a.w);
-            var land: vec3f = mix(forest,rock,smoothstep(0.124,0.201,v.y-0.109*n.y+0.069*(foliage-0.5)));
-            land *= (0.119+2.079*lit*(0.071+0.887*shadow))*(0.57+0.651*foliage);
-            land += vec3f(0.011,0.079,0.154)*(0.49+1.72*(z-0.73)+0.71*a.z);
-            var belt: f32 = fbm((p+vec2f(0.029*sin(t),0.0))*vec2f(16.3,83.0));
-            var fog: f32 = smoothstep(0.509,0.904,belt)*bell((p.y-0.126)*21.1)*smoothstep(0.79,1.0,z);
+            var forest: vec3f = mix(vec3f(0.009,0.113,0.037),vec3f(0.277,0.481,0.037),sat(a.z+foliage*0.661-0.48));
+            var rock: vec3f = vec3f(0.173,0.151,0.133)*(0.38+a.w);
+            var land: vec3f = mix(forest,rock,smoothstep(0.131,0.211,v.y-0.096*n.y+0.069*(foliage-0.5)));
+            land *= (0.147+2.397*lit*(0.071+0.887*shadow))*(0.57+0.651*foliage);
+            land += vec3f(0.017,0.093,0.181)*(0.49+1.72*(z-0.73)+0.71*a.z);
+            var reliefEdge: f32 = 0.093+0.051*bell((p.x+0.161)*5.71)+0.139*(p.x+0.31);
+            var moisture: f32 = weather(p*vec2f(469.0,717.0)+vec2f(17.37*cos(t),14.71*sin(t))).z;
+            var roll: f32 = p.y-reliefEdge+0.071*(z-0.83)+0.051*(moisture-0.5);
+            var stream: vec2f = vec2f(p.x+0.029*sin(t),roll+0.007*cos(t));
+            var belt: f32 = fbm(stream*vec2f(17.7,64.7));
+            var flank: f32 = bell((p.x+0.267)*6.13);
+            var bank: f32 = 0.239+0.761*flank;
+            var fog: f32 = smoothstep(0.377,0.811,belt+0.271*(moisture-0.5))*bell(roll*(29.1-11.1*flank))*smoothstep(0.69,0.91,z);
+            fog *= bank*(1.0-smoothstep(-0.311,-0.071,p.x));
             return mix(land,vec3f(1.36,1.913,2.171),fog);
         }
         z += clamp(delta*0.156,0.0037,0.0171);
     }
     return c;
 }
+
+// Each frond occupies its own tilted plane through the crown.
+// Opposed ranks of individual folded leaflets droop away from the midrib.
+fn palm(eye: vec3f, d: vec3f, prior: vec4f, base: vec3f, height: f32, lean: f32, key: f32, t: f32) -> vec4f {
+    var hit: vec4f = prior;
+    var crown: vec3f = base+vec3f(lean,height,0.0);
+    var dist: f32 = (crown.z-eye.z)/max(0.011,d.z);
+    if (dist>prior.w+height) { return hit; }
+    var delta: vec2f = eye.xy+d.xy*dist-base.xy;
+    var u: f32 = delta.y/height;
+    if (u>0.0 && u<=1.031) {
+        var bend: f32 = lean*u*(1.673-0.673*u);
+        var width: f32 = height*(0.029-0.016*u+0.011*bell(u*17.1));
+        var x: f32 = (delta.x-bend)/width;
+        if (abs(x)<1.0) {
+            var bark: f32 = delta.y*6.71+0.19*x+0.17*sq(x);
+            var lip: f32 = bell((fract(bark)-0.17)*9.317);
+            var rings: f32 = 0.391+0.931*fract(bark)+0.173*noise2(vec2f(47.1*x,bark));
+            var light: f32 = sq(sat(0.391+0.67*x));
+            var trunk: vec3f = mix(vec3f(0.079,0.047,0.029),vec3f(2.031,1.371,0.761),light);
+            hit = vec4f(trunk*rings*(1.0-0.69*lip),dist-width*sqrt(1.0-x*x));
+        }
+    }
+    var off: vec2f = delta-vec2f(lean,height);
+    if (dot(off,off)>sq(height*0.917)) { return hit; }
+    for (var j: i32 = 0; j<17; j++) {
+        var k: f32 = f32(j);
+        var seed: f32 = hashCell(vec2f(k,key));
+        var az: f32 = k*2.39996+1.713*key+0.21*seed;
+        var swing: f32 = 0.071*uniforms.wind*sin(2.0*t+az+key);
+        var axis: vec3f = vec3f(cos(az+swing),0.0,sin(az+swing));
+        var side: vec3f = vec3f(-axis.z,0.0,axis.x);
+        var bank: f32 = 0.51+0.69*seed;
+        var lengthF: f32 = height*(0.309+0.171*seed);
+        var rise: f32 = 1.341-0.097*k+0.21*seed;
+        var curve: f32 = 0.911+0.211*seed+swing;
+        var offset: vec3f = vec3f(off,0.0)/lengthF;
+        var s0: f32 = dot(offset,axis);
+        var ds: f32 = dot(d,axis);
+        var rise0: f32 = offset.y+dot(offset,side)/bank;
+        var dr: f32 = d.y+dot(d,side)/bank;
+        var aa: f32 = curve*ds*ds;
+        var bb: f32 = dr+(2.0*curve*s0-rise)*ds;
+        var cc: f32 = rise0+(curve*s0-rise)*s0;
+        var disc: f32 = bb*bb-4.0*aa*cc;
+        if (disc<0.0) { continue; }
+        var root: f32 = -0.5*(bb+polarity(bb)*sqrt(disc));
+        var x1: f32 = root/max(aa,0.000001);
+        var x2: f32 = cc*polarity(root)/max(0.000001,abs(root));
+        for (var choice: i32 = 0; choice<2; choice++) {
+            var w: f32 = x2;
+            if (choice==1) { w = x1; }
+            var s: f32 = s0+w*ds;
+            var depth: f32 = dist+w*lengthF;
+            if (s<0.0 || s>=1.0 || depth>hit.a || depth<0.0) { continue; }
+            var y: f32 = -dot(offset+d*w,side)/bank;
+            if (abs(y)>0.31) { continue; }
+            var signY: f32 = polarity(y);
+            var arc: f32 = s-abs(y)*(0.331+0.91*s)-1.17*y*y;
+            var rank: f32 = arc*(29.0+11.0*seed)+0.311*signY+0.131*sin(37.7*s+4.11*y);
+            var id: f32 = hashCell(vec2f(floor(rank)+key*41.0,k+37.0*signY));
+            var sub: f32 = abs(fract(rank)-0.51);
+            var width: f32 = (0.171+0.109*id)*sqrt(4.0*s*(1.0-s));
+            if (y>0.0) { width *= 0.639; }
+            var blade: f32 = abs(y)/max(0.00001,width);
+            var fold: f32 = 0.501-0.277*sq(blade);
+            var midrib: f32 = 0.013*(1.0-0.861*s);
+            if ((blade>1.0 || sub>fold) && abs(y)>midrib) { continue; }
+            var sun: f32 = sat(0.311+0.371*axis.x-0.191*axis.z+0.231*signY+0.317*id);
+            var ribs: f32 = 0.47+0.873*bell((sub-0.171)*7.1)+0.417*bell((sub-fold)*17.3);
+            var bright: f32 = sat(0.31+0.71*seed+0.31*id+0.141*signY);
+            var leaf: vec3f = mix(vec3f(0.011,0.057,0.009),vec3f(0.251,0.361,0.019),bright*bright);
+            leaf *= (0.237+1.97*sq(sun))*ribs*(0.37+0.63*smoothstep(0.0,0.417,s));
+            leaf += vec3f(1.391,0.879,0.119)*sq(sq(sun))*bell((sub-fold)*14.1);
+            if (abs(y)<midrib) { leaf = vec3f(1.413,0.791,0.097)*(0.317+sun); }
+            hit = vec4f(leaf,depth);
+        }
+    }
+    return hit;
+}
 fn coast(eye: vec3f, d: vec3f, back: vec4f, t: f32) -> vec4f {
     var hit: vec4f = back;
-    for (var i: i32 = 0; i < 14; i++) {
-        var f: f32 = f32(i);
-        var a: f32 = hashCell(vec2f(f,5.0));
-        var b: f32 = hashCell(vec2f(f,42.0));
-        var z: f32 = 22.1+f*3.04;
-        var x: f32 = -22.91-0.137*z+1.91*a;
-        var height: f32 = 5.81+7.31*b;
-        var dist: f32 = (z-eye.z)/d.z;
-        if (dist >= hit.a) { break; }
-        var q: vec2f = eye.xy+dist*d.xy-vec2f(x,0.23);
-        var u: f32 = q.y/height;
-        var lean: f32 = 1.71+6.071*a+0.89*sin(f*3.19);
-        if (abs(q.x-lean) > 6.81 || u < 0.0) { continue; }
-        var p: vec2f = q-vec2f(lean,height);
-        if (length(p) < 6.31) {
-            for (var j: i32 = 0; j < 12; j++) {
-                var k: f32 = f32(j);
-                var c: f32 = hashCell(vec2f(k,f));
-                var dir: f32 = 4.0*fract(0.5*k)-1.0;
-                var run: f32 = 1.31+4.01*c;
-                var s: f32 = dir*p.x/run;
-                if (s < 0.0 || s > 1.0) { continue; }
-                var rise: f32 = 2.97-0.971*floor(k*0.5)+0.61*c+0.27*uniforms.wind*sin(t*2.0+k);
-                var y: f32 = p.y-s*(rise+1.73*(1.0-s));
-                var width: f32 = (0.423+0.273*c)*sqrt(4.0*s*(1.0-s));
-                var pinna: f32 = 61.0*s+y*(1.7+1.331*s)+noise2(vec2f(s*17.0,f))*1.64;
-                var tooth: f32 = fract(pinna);
-                width *= 0.19+0.91*noise2(vec2f(floor(pinna),k+f));
-                if (y < -width || y > width*0.29 || (tooth < 0.136 && abs(y) > 0.041)) { continue; }
-                var leaf: vec3f = mix(vec3f(0.004,0.029,0.006),vec3f(0.877,0.831,0.057),sq(tooth)*(0.249+1.13*c)*sat(s+0.37+0.331*dir));
-                if (abs(y) < 0.039) { leaf = vec3f(0.56,0.316,0.071); }
-                hit = vec4f(leaf,dist);
-                break;
-            }
-        }
-        var trunk: f32 = q.x-lean*u*(1.561-0.561*u);
-        var w: f32 = 0.254-0.147*u;
-        if (abs(trunk) < w && u < 1.01) {
-            var lit: f32 = sat(0.37+0.71*trunk/w);
-            hit = vec4f(vec3f(0.871,0.461,0.196)*lit*(0.47+0.29*sin(q.y*33.17)),dist);
-        }
+    for (var i: i32 = 0; i<13; i++) {
+        var k: f32 = f32(i);
+        var a: f32 = hashCell(vec2f(k,5.0));
+        var b: f32 = hashCell(vec2f(k,42.0));
+        var z: f32 = 22.1+k*3.37;
+        var x: f32 = -25.91-0.079*z+4.21*a;
+        var height: f32 = 2.51+4.37*b-0.11*k;
+        var lean: f32 = 1.33+3.97*a;
+        if (i==0) { z = 15.71; x = -17.471; height = 7.691; lean = 8.071; }
+        if (i==1) { z = 16.731; x = -19.13; height = 7.371; lean = 4.871; }
+        if (i==2) { x = -24.71; height = 6.471; lean = 3.441; }
+        hit = palm(eye,d,hit,vec3f(x,0.003,z),height,lean,k,t);
     }
     return hit;
 }
@@ -404,56 +506,46 @@ fn island(eye: vec3f, d: vec3f, t: f32) -> vec4f {
     if (p.y > -0.004) { c = jungle(eye,p,terns(p,sky(p,t),t),t); }
     var hit: vec4f = vec4f(c,500.0);
     if (p.x < -0.216 && p.y < 0.176) {
-        var h: f32 = -0.079*sat(-p.x-0.241);
+        var h: f32 = -0.081*sat(-p.x-0.329)-0.011*noise2(vec2f(19.13*p.x,1.73));
         if (p.y > h && p.y < 0.047+0.236*(-p.x-0.26)) {
             var a: f32 = fbm(p*91.7);
+            var depth: f32 = smoothstep(-0.819,-0.371,p.x);
 
-            if (p.y < h+0.026*sat(-p.x-0.341)+0.001*sin(p.x*23.73)) { hit = vec4f(vec3f(3.741,2.311,1.09)*(0.267+1.177*a+0.261*noise2(p*397.7)),27.0); }
-            else if (p.y < h+smoothstep(0.216,0.604,-p.x)*(0.061+0.041*noise2(vec2f(p.x*27.61,1.0))+0.019*noise2(vec2f(p.x*93.71,1.0))+0.014*noise2(vec2f(p.x*281.7,2.0)))) { hit = vec4f(mix(vec3f(0.016,0.057,0.011),vec3f(0.371,0.471,0.009),sq(sat(2.37*a+0.516*noise2(p*597.0)-0.81))),39.0); }
+            if (p.y < h+0.039*sat(-p.x-0.341)+0.001*sin(p.x*23.73)) { hit = vec4f(vec3f(3.741,2.311,1.09)*(0.593+1.711*a+0.261*noise2(p*397.7)),27.0); }
+            else if (p.y < h+smoothstep(0.311,0.791,-p.x)*(0.093+0.051*noise2(vec2f(p.x*27.61,1.0))+0.019*noise2(vec2f(p.x*93.71,1.0))+0.014*noise2(vec2f(p.x*281.7,2.0)))) { hit = vec4f(mix(vec3f(0.021,0.113,0.007),vec3f(0.391,0.641,0.019),sq(sat(2.37*a+0.516*noise2(p*597.0)-0.81)))*(0.63+0.97*noise2(p*329.7)),39.0); }
+            if (hit.a<45.0) {
+                var bank: f32 = smoothstep(0.0,0.021,p.y-h);
+                hit = vec4f(hit.rgb*(0.817+0.681*bank)+vec3f(0.013,0.091,0.157)*depth,hit.a);
+            }
         }
     }
-    if (p.x < -0.061) { hit = coast(eye,d,hit,t); }
+    if (p.x < -0.117) { hit = coast(eye,d,hit,t); }
     return hit;
 }
 
-fn swell(p: vec2f) -> vec3f {
+fn wave(p: vec2f) -> vec4f {
     var g: vec2f = fract(p/vec2f(12.0,8.0))*vec2f(768.0,512.0);
-    var a: vec2i = vec2i(floor(g));
+    var a: vec2i = vec2i(floor(g))%vec2i(768,512);
     var b: vec2i = (a+vec2i(1))%vec2i(768,512);
     var f: vec2f = fract(g);
-    var u: vec3f = mix(textureLoad(seaTex,a,0),textureLoad(seaTex,vec2i(b.x,a.y),0),f.x).xyz;
-    var v: vec3f = mix(textureLoad(seaTex,vec2i(a.x,b.y),0),textureLoad(seaTex,b,0),f.x).xyz;
-    return mix(u,v,f.y)*(0.56+0.607*uniforms.wind);
+    var u: vec4f = mix(textureLoad(seaTex,a,0),textureLoad(seaTex,vec2i(b.x,a.y),0),f.x);
+    var v: vec4f = mix(textureLoad(seaTex,vec2i(a.x,b.y),0),textureLoad(seaTex,b,0),f.x);
+    return mix(u,v,f.y);
 }
 
+fn swell(p: vec2f) -> vec3f { return wave(p).xyz; }
+
 fn roller(p: vec2f, t: f32) -> f32 {
-    var across: f32 = p.x+1.721+0.21*sin(t*2.0);
-    var ridge: f32 = p.y-2.071-0.601*sq(across)-0.411*cos(t)-0.079*sin(5.0*across+t*3.0);
-    return bell(ridge*4.6)*bell(across*0.81)*uniforms.breakers;
+    var local: vec2f = p-camera().xz;
+    var s: f32 = local.x+1.113+0.31*sin(2.0*t);
+    var z: f32 = local.y-1.719+0.591*s+0.037*sq(s)-0.137*cos(t);
+    z -= 0.071*sin(6.93*s+3.0*t)+0.031*sin(11.73*s-5.0*t);
+    if (abs(z)>1.37 || abs(s)>5.71) { return 0.0; }
+    var width: f32 = 4.31+2.31*smoothstep(-0.071,0.191,z);
+    var lip: f32 = bell(z*width)+0.311*bell((z-0.231)*7.73);
+    return lip*bell((s-0.311)*0.689)*uniforms.breakers;
 }
-fn waveY(p: vec2f, stepX: f32) -> f32 {
-    return swell(p+vec2f(stepX,0.0)).x+0.146*roller(p,tau());
-}
-fn surface(eye: vec3f, ray: vec3f, stepX: f32) -> f32 {
-    if (ray.y >= -0.0013) { return 501.0; }
-    var z: f32 = (eye.y-0.321)/(-ray.y);
-    var last: f32 = z;
-    for (var i: i32 = 0; i < 19; i++) {
-        var p: vec3f = eye+ray*z;
-        var y: f32 = p.y-waveY(p.xz,stepX);
-        if (y < 0.002) {
-            for (var k: i32 = 0; k < 4; k++) {
-                var m: f32 = 0.5*(z+last);
-                var pm: vec3f = eye+ray*m;
-                if (pm.y > waveY(pm.xz,stepX)) { last = m; } else { z = m; }
-            }
-            return z;
-        }
-        last = z;
-        z += max(0.016+0.00051*z,y/(0.136-ray.y));
-    }
-    return z;
-}
+
 fn periodic(p: vec2f, n: f32) -> f32 {
     var q: vec2f = p*n/12.0;
     var x: f32 = fract(q.x/n);
@@ -464,40 +556,83 @@ fn periodic(p: vec2f, n: f32) -> f32 {
 
 fn outcrop(p: vec2f) -> vec4f {
     var g: vec2f = fract(p/vec2f(12.0,8.0))*vec2f(864.0,576.0);
-    var a: vec2i = vec2i(floor(g));
+    var a: vec2i = vec2i(floor(g))%vec2i(864,576);
     var b: vec2i = (a+vec2i(1))%vec2i(864,576);
     var f: vec2f = fract(g);
     var u: vec4f = mix(textureLoad(coralTex,a,0),textureLoad(coralTex,vec2i(b.x,a.y),0),f.x);
     var v: vec4f = mix(textureLoad(coralTex,vec2i(a.x,b.y),0),textureLoad(coralTex,b,0),f.x);
     return mix(u,v,f.y);
 }
-fn shallows(start: vec3f, bent: vec3f, t: f32) -> vec3f {
-    var d: vec3f = bent/(-min(-0.3,bent.y));
-    var z: f32 = start.y+0.281;
-    var p: vec3f = start;
-    var reef: vec4f = vec4f(0.0);
-    for (var k: i32 = 0; k < 17; k++) {
-        p = start+z*d;
-        reef = outcrop(p.xz);
-        var gap: f32 = p.y-reef.x;
-        if (gap < 0.002) { break; }
-        z += clamp(gap*0.501,0.003,0.094);
-    }
-    var e: f32 = 0.0139;
-    var n: vec3f = normalize(vec3f(reef.x-outcrop(p.xz+vec2f(e,0.0)).x,e,reef.x-outcrop(p.xz+vec2f(0.0,e)).x));
-    var sun: f32 = sat(dot(n,vec3f(0.63,0.73,0.241)));
-    var shade: f32 = smoothstep(-0.137,0.037,p.y-outcrop(p.xz+vec2f(0.09,0.03)).x);
-    var grain: f32 = periodic(p.xz,473.0);
-    var sand: vec3f = vec3f(0.047,0.941,0.817)*(0.611+0.419*reef.z+0.261*grain);
-    var coral: vec3f = mix(vec3f(0.014,0.146,0.061),vec3f(0.597,0.377,0.039),smoothstep(0.5,0.84,reef.w));
-    coral *= sq(0.317+0.861*reef.z+0.537*grain);
-    var web: f32 = periodic(p.xz+vec2f(0.607*swell(p.xz+vec2f(0.1,0.2)).x),26.0);
-    var net: f32 = periodic(p.xz+vec2f(0.087*web),42.0);
-    var filigree: f32 = bell((0.671*web+0.511*net-0.583)*33.7);
-    var light: vec3f = vec3f(1.491,1.417,0.811)*filigree*sat(net*2.871)*sun;
-    var base: vec3f = mix(sand,coral,smoothstep(0.041,0.41,reef.y));
-    return base*(0.197+shade*sun*(0.86+uniforms.caustics*2.17*light))+vec3f(0.004,0.141,0.151);
+
+fn bed(p: vec2f) -> f32 {
+    var g: vec2f = fract(p/vec2f(12.0,8.0))*vec2f(864.0,576.0);
+    var h: vec4f = textureLoad(shelfTex,vec2i(g)%vec2i(864,576),0);
+    var f: vec2f = fract(g);
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
 }
+
+fn lace(p: vec2f) -> vec2f {
+    var g: vec2f = fract(p/vec2f(12.0,8.0))*vec2f(768.0,512.0);
+    var a: vec2i = vec2i(floor(g))%vec2i(768,512);
+    var b: vec2i = (a+vec2i(1))%vec2i(768,512);
+    var f: vec2f = fract(g);
+    var u: vec2f = mix(textureLoad(lightTex,a,0),textureLoad(lightTex,vec2i(b.x,a.y),0),f.x).xy;
+    var v: vec2f = mix(textureLoad(lightTex,vec2i(a.x,b.y),0),textureLoad(lightTex,b,0),f.x).xy;
+    return mix(u,v,f.y);
+}
+
+fn shallows(start: vec3f, bent: vec3f, t: f32) -> vec3f {
+    var d: vec3f = bent / (-min(-0.30, bent.y));
+    var z: f32 = start.y + 0.271;
+    var p: vec3f = start;
+    for (var k: i32 = 0; k < 17; k++) {
+        p = start + z * d;
+        var gap: f32 = p.y - bed(p.xz);
+        if (gap < 0.002) { break; }
+        z += clamp(gap * 0.501, 0.003, 0.094);
+    }
+    var reef: vec4f = outcrop(p.xz);
+    var e: f32 = 0.014;
+    var n: vec3f = normalize(vec3f(
+        reef.x - bed(p.xz + vec2f(e, 0.0)),
+        e,
+        reef.x - bed(p.xz + vec2f(0.0, e))
+    ));
+    var sun: f32 = sat(dot(n, vec3f(0.62, 0.74, 0.25)));
+    var shade: f32 = smoothstep(-0.14, 0.04, p.y - bed(p.xz + vec2f(0.09, 0.03)));
+    var grain: f32 = periodic(p.xz, 473.0);
+    var polyp: f32 = periodic(p.xz + vec2f(0.05 * grain), 211.0);
+
+    // Bright tropical sunlit turquoise-aqua coral sand
+    var sand: vec3f = vec3f(0.017, 0.651, 0.517) * (0.64 + 0.38 * reef.z + 0.22 * grain);
+
+    // Sculpted brain/staghorn coral heads: deep emerald-teal, warm golden-ochre & subtle mauve-coral tips
+    var coralEmerald: vec3f = vec3f(0.037, 0.253, 0.109);
+    var coralGold: vec3f = vec3f(1.63, 0.991, 0.191);
+    var coralMauve: vec3f = vec3f(1.271, 0.417, 0.831);
+    var coral: vec3f = mix(coralEmerald, coralGold, smoothstep(0.46, 0.80, reef.w));
+    coral = mix(coral, coralMauve, smoothstep(0.64, 0.821, reef.w+0.17*(polyp-0.5))*0.91);
+    coral *= sq(0.42 + 0.72 * reef.z + 0.42 * polyp);
+
+    // Vivid double-layer dancing sunlight caustic filigree across sand and coral tops
+    var lens: vec2f = lace(p.xz+vec2f(0.311,0.077)*p.y);
+    var density: f32 = mix(lens.x,lens.y,smoothstep(0.49,1.07,-p.y));
+    var web: f32 = pow(max(0.0,density-0.79),1.481);
+    var flow: vec2f = p.xz+vec2f(0.037*sin(t),0.033*cos(t));
+    var net: f32 = periodic(flow*vec2f(1.0,1.311)+vec2f(0.017*reef.z),41.0);
+    web += 1.037*bell((net-0.511)*17.3)*smoothstep(0.491,1.391,density);
+    var cap: f32 = smoothstep(0.151,0.511,reef.y);
+    var rim: f32 = smoothstep(0.311,0.821,reef.z)*bell((polyp-0.719)*5.1);
+    coral += vec3f(1.741,0.931,0.147)*rim*cap*(0.47+0.531*reef.w);
+    var caustCol: vec3f = vec3f(1.931,1.371,0.451)*web*(0.17+0.83*sun);
+
+    var base: vec3f = mix(sand, coral, smoothstep(0.045, 0.38, reef.y));
+    var lit: vec3f = base*(0.371+shade*sun*(1.147+uniforms.caustics*2.93*caustCol));
+    lit += vec3f(1.471,1.231,0.239)*web*shade*sun*uniforms.caustics;
+    // Subtle sunlit aquamarine water absorption glow
+    return lit + vec3f(0.007, 0.079, 0.093);
+}
+
 fn wake(p: vec3f, t: f32, g: f32) -> f32 {
     var s: f32 = 0.0;
     for (var i: i32 = 0; i < 2; i++) {
@@ -507,7 +642,7 @@ fn wake(p: vec3f, t: f32, g: f32) -> f32 {
             var q: vec2f = k;
             var w: f32 = 0.41;
             var l: f32 = 3.431;
-            if (j == 1) { q += vec2f(1.36,1.836); w = 0.19; l = 1.691; }
+            if (j == 1) { q += vec2f(1.319,2.107); w = 0.19; l = 1.89; }
             var d: f32 = l-q.x;
             var ridge: f32 = abs(q.y)-w*sat(d*1.07)-0.289*d;
             var f: f32 = 0.941*bell((ridge+g*0.13)/(0.106+0.109*abs(d)))*exp(-abs(d)*0.107);
@@ -518,56 +653,78 @@ fn wake(p: vec3f, t: f32, g: f32) -> f32 {
     }
     return s;
 }
-fn lagoon(eye: vec3f, ray: vec3f, dist: f32, t: f32) -> vec3f {
-    var p: vec3f = eye+ray*dist;
-    var q: vec2f = p.xz+vec2f(t*1.909859317,0.0);
-    var h: vec3f = swell(q);
-    var slope: vec2f = 0.671*h.yz+0.121*swell(q*3.0).yz;
-    var channel: f32 = roller(p.xz,t);
-    if (channel > 0.0001) {
-        var e: vec2f = vec2f(0.009,0.0);
-        slope += 12.71*(vec2f(roller(p.xz+e,t),roller(p.xz+e.yx,t))-vec2f(channel));
-    }
-    var n: vec3f = normalize(vec3f(-slope.x,1.0,-slope.y));
-    var r: vec3f = reflect(ray,n);
-    var col: vec3f = vec3f(0.006,0.263,0.376);
-    if (dist < 33.0) {
-        var bent: vec3f = refract(ray,n,0.751);
 
-        col = mix(shallows(vec3f(q.x,p.y,q.y),bent,t),col,smoothstep(3.0,17.0,dist));
+fn lagoon(eye: vec3f, ray: vec3f, dist: f32, t: f32) -> vec3f {
+    var p: vec3f = eye + ray * dist;
+    var q: vec2f = p.xz + vec2f(t * 1.909859317, 0.0);
+    var h: vec3f = swell(q);
+    var slope: vec2f = 0.419 * h.yz + 0.093 * swell(q * 3.0).yz;
+    var channel: f32 = roller(p.xz, t);
+    if (channel > 0.0001) {
+        var e: vec2f = vec2f(0.009, 0.0);
+        slope += 29.7 * (vec2f(roller(p.xz + e, t), roller(p.xz + e.yx, t)) - vec2f(channel));
     }
-    var fres: f32 = 0.041+0.729*pow(1.0-sat(-dot(n,ray)),4.0);
-    var reflectance: vec3f = mix(vec3f(0.069,0.301,0.743),vec3f(0.931,1.341,1.741),sat(0.57-r.y+0.54*r.x));
-    if (dist < 12.61 && r.y > 0.0 && r.z > 0.13) {
-        var reflection: vec4f = regatta(p,r,vec4f(reflectance,200.0),t,2);
-        if (reflection.a > 0.0 && reflection.a < 199.0) { reflectance = reflection.rgb; fres = 0.647+0.236*fres; }
+    var n: vec3f = normalize(vec3f(-slope.x, 1.0, -slope.y));
+    var r: vec3f = reflect(ray, n);
+
+    var deepWater: vec3f = vec3f(0.017, 0.597, 0.691);
+    var col: vec3f = deepWater;
+    if (dist < 18.5) {
+        var bent: vec3f = refract(ray, n, 0.751);
+        col = mix(shallows(vec3f(q.x, p.y, q.y), bent, t), deepWater, smoothstep(3.4, 18.5, dist));
     }
-    var b: vec4f = vessel(0,t);
-    var shadow: vec2f = turn(p.xz-b.xz,-b.w);
-    col *= 1.0-0.54*bell((shadow.x+0.77)*0.389)*bell((shadow.y+0.531)*1.07);
-    col = mix(col,reflectance,fres);
-    var m: f32 = periodic(q,61.0);
-    var g: f32 = periodic(q+vec2f(0.117*h.x),183.0);
-    var w: f32 = wake(p,t,m);
-    var tissue: f32 = abs(g+0.14*m-0.571);
-    var foam: f32 = smoothstep(0.584,0.691,0.361*w+0.26*m+0.31*g+1.134*h.x+(0.163+0.41*channel)*bell(tissue*27.1)+0.391*channel);
-    col = mix(col,vec3f(2.731,3.017,3.11)*(0.496+0.711*g),sat(uniforms.spray*foam*(0.317+0.97*g)));
-    var glint: f32 = pow(sat(dot(r,normalize(vec3f(0.71,0.294,0.71)))),389.0);
-    col += vec3f(7.71,6.631,4.734)*glint;
-    col += vec3f(0.131,0.54,0.613)*sat(w)*sq(m)*uniforms.spray;
-    return mix(col,vec3f(0.011,0.116,0.321),smoothstep(19.1,71.3,dist));
+
+    var fres: f32 = 0.038 + 0.68 * pow(1.0 - sat(-dot(n, ray)), 4.0);
+    var skyRefl: vec3f = mix(vec3f(0.08, 0.36, 0.82), vec3f(0.717, 1.131, 1.573), sat(0.55 - r.y + 0.48 * r.x));
+    var reflectance: vec3f = skyRefl;
+
+    // A lower frequency normal preserves the reflected sail across capillary waves.
+    if (dist < 13.5 && r.y > 0.0 && r.z > 0.12) {
+        var smoothN: vec3f = normalize(vec3f(-slope.x * 0.48, 1.0, -slope.y * 0.48));
+        var smoothR: vec3f = reflect(ray, smoothN);
+        var reflection: vec4f = reflectedBoat(p, smoothR, vec4f(skyRefl, 200.0), t);
+        if (reflection.a > 0.0 && reflection.a < 199.0) {
+            var refFade: f32 = 1.0 - smoothstep(4.0, 13.5, dist);
+            reflectance = mix(skyRefl, reflection.rgb * vec3f(1.32,0.72,0.28), 0.673 * refFade);
+            fres = mix(fres, 0.643 + 0.239 * fres, refFade);
+        }
+    }
+
+    var b: vec4f = vessel(0, t);
+    var shadow: vec2f = turn(p.xz - b.xz, -b.w);
+    col *= 1.0 - 0.48 * bell((shadow.x + 0.75) * 0.40) * bell((shadow.y + 0.52) * 1.08);
+    col = mix(col, reflectance, fres);
+    col += vec3f(0.011,0.091,0.093)*bell((dist-10.31)*0.181);
+
+    // Translucent emerald-aquamarine sunlight scattering inside curling foreground breaker crest
+    col *= vec3f(0.711,0.831,0.879)*(0.719+0.431*smoothstep(-0.103,0.071,h.x));
+    col += vec3f(0.009, 0.293, 0.237) * channel * (0.45 + 0.55 * sat(-dot(n, ray))) * uniforms.daylight;
+
+    var m: f32 = periodic(q, 61.0);
+    var g: f32 = periodic(q + vec2f(0.117 * h.x), 183.0);
+    var w: f32 = wake(p, t, m);
+    var churn: vec4f = weather((q+vec2f(0.0131*m,0.071*h.x))*vec2f(512.0*14.0/12.0,1671.0));
+    var tissue: f32 = abs(g+0.14*m-0.571+0.167*(churn.z-0.5));
+    var crestFoam: f32 = smoothstep(0.54, 0.68, 0.40 * w + 0.24 * m + 0.30 * g + 1.08 * h.x + (0.14 + 0.61 * channel) * bell(tissue * 24.0) + 0.233 * channel+channel*(0.819*(churn.z-0.43)+0.711*(churn.w-0.43)));
+    col = mix(col, vec3f(2.95, 3.18, 3.28) * (0.54 + 0.62 * g), sat(uniforms.spray*crestFoam*(0.079+1.113*churn.w+0.271*g)));
+
+    var glint: f32 = pow(sat(dot(r, normalize(vec3f(0.71, 0.294, 0.71)))), 360.0);
+    col += vec3f(3.7, 3.3, 3.1) * glint;
+    col += vec3f(0.17, 0.83, 0.81) * sat(w) * sq(m) * uniforms.spray;
+    return mix(col, vec3f(0.018, 0.165, 0.42), smoothstep(20.0, 74.0, dist));
 }
 
 // Droplet trajectories start at the bow and the back of each float.
 // The cell index is the emitter, not the position of the droplet.
 fn spindrift(eye: vec3f, ray: vec3f, hit: vec4f, t: f32) -> vec3f {
     var glow: vec3f = vec3f(0.0);
+    if (ray.y>0.1 || ray.y< -0.44) { return glow; }
     var b: vec4f = vessel(0,t);
     for (var i: i32 = 0; i < 3; i++) {
         var f: f32 = f32(i);
-        var source: vec2f = vec2f(2.691,-0.311);
+        var source: vec2f = vec2f(3.071,-0.391);
         if (i == 1) { source = vec2f(-3.27,-0.143); }
-        if (i == 2) { source = vec2f(-2.821,-2.031); }
+        if (i == 2) { source = vec2f(-2.921,-2.107); }
         var base: vec2f = b.xz+turn(source,b.w);
         var nearT: f32 = (base.y-eye.z)/ray.z;
         var proj: vec2f = eye.xy+nearT*ray.xy;
@@ -579,36 +736,81 @@ fn spindrift(eye: vec3f, ray: vec3f, hit: vec4f, t: f32) -> vec3f {
             if (depth > hit.a+0.014) { continue; }
             var p: vec2f = eye.xy+ray.xy*depth-vec2f(base.x,0.0);
             var x: f32 = p.x+0.124+0.133*m;
-            var s: f32 = 0.097+0.093*sin(4.0*t+f+2.31*x)+0.047*m;
+            var s: f32 = 0.131+0.117*sin(4.0*t+f+2.31*x)+0.067*m;
             var crest: f32 = s*bell((x-0.137)*1.416);
             var q: vec2f = vec2f(x,p.y-crest);
-            var weight: f32 = bell(q.y*7.831)*bell(x*1.831)*smoothstep(-0.079,0.069,p.y);
+            var weight: f32 = bell(q.y*6.711)*bell(x*1.371)*smoothstep(-0.079,0.069,p.y);
             var uv: vec2f = q*vec2f(38.0,47.0)+vec2f(43.0*f+72.0*m+3.31*sin(3.0*t+m),11.27*m-1.91*cos(t*4.0+f));
             uv += vec2f(noise2(q*6.913),noise2(7.17*q))*1.71;
             var cell: vec2f = floor(uv);
             var a: f32 = hashCell(cell);
             var delta: vec2f = fract(uv)-vec2f(0.5)-(vec2f(a,hashCell(cell+vec2f(4.0)))-vec2f(0.5))*0.841;
             var flicker: f32 = 0.201+0.811*sin(t*5.0+a*31.3+f);
-            var gleam: f32 = exp(-dot(delta,delta)*(14.31+36.0*a))*sat(flicker);
-            glow += vec3f(7.09,8.11,9.136)*gleam*weight;
+            var gleam: f32 = exp(-dot(delta,delta)*(10.31+29.0*a))*sat(flicker);
+            var mist: f32 = noise2(uv*0.127+vec2f(0.137*m));
+            var jet: f32 = smoothstep(0.391,0.871,mist+0.171*a-0.791*p.y);
+            glow += vec3f(1.071,1.531,1.711)*weight*(jet+0.117*mist);
+            glow += vec3f(8.39,9.71,11.136)*gleam*weight;
         }
     }
     return glow;
 }
 
+// Follow a rising sheet of spray just ahead of the moving lip.
+// Project each layer against the water depth before adding defocused glints.
+fn droplets(eye: vec3f, ray: vec3f, depth: f32, t: f32) -> vec3f {
+    var angle: f32 = ray.z+0.591*ray.x;
+    if (angle<0.107 || ray.y> -0.031 || ray.x>0.311) { return vec3f(0.0); }
+    var base: f32 = 1.113+0.31*sin(2.0*t);
+    var z: f32 = (1.719-0.591*base+0.137*cos(t))/angle;
+    if (z<0.37 || z>5.51) { return vec3f(0.0); }
+    var s: f32 = z*ray.x+base;
+    z += (-0.037*s*s+0.071*sin(6.93*s+3.0*t)+0.031*sin(11.73*s-5.0*t))/angle;
+    var foot: vec3f = eye+z*ray;
+    var along: f32 = exp(-sq((s-0.311)*0.841));
+    var sea: f32 = swell(foot.xz+vec2f(t*1.909859317,0.0)).x;
+    var level: f32 = sea+0.277*along*uniforms.breakers;
+    if (abs(foot.y-level)>0.461 || z>depth+0.617) { return vec3f(0.0); }
+    var light: vec3f = vec3f(0.0);
+    for (var j: i32 = 0; j<5; j++) {
+        var k: f32 = f32(j);
+        var dist: f32 = z-0.031-0.047*k;
+        var fade: f32 = smoothstep(0.0,0.071,depth-dist);
+        var p: vec3f = eye+dist*ray;
+        var x: f32 = p.x-eye.x;
+        var y: f32 = p.y-level;
+        var lift: f32 = 0.063+0.071*sin(17.71*x+t*5.0+k);
+        var density: f32 = bell((y-lift)*14.71)*along;
+        var uv: vec2f = vec2f(x,y)*vec2f(43.1+5.17*k,39.13+4.37*k)+vec2f(13.11*k+1.39*sin(t*3.0+k),k*19.11);
+        uv += vec2f(0.83*noise2(uv*0.231),1.17*noise2(uv*0.173));
+        var bounce: f32 = 0.5+0.5*sin(5.0*t+hashCell(vec2f(floor(uv.x),k))*43.41);
+        uv.y -= 7.11*bounce;
+        var cell: vec2f = floor(uv);
+        var a: f32 = hashCell(cell);
+        var b: f32 = hashCell(cell+vec2f(51.0));
+        var delta: vec2f = fract(uv)-vec2f(0.5)-0.711*(vec2f(a,b)-vec2f(0.5));
+        var radius: f32 = 0.031+0.061*b+0.297*uniforms.focus*sq(sq(a));
+        var q: f32 = dot(delta,delta)/sq(radius);
+        var disk: f32 = 0.911*exp(-q)+0.261*bell((q-1.0)*2.091);
+        var glow: f32 = disk*(0.131+sq(sq(a))*3.41)*(0.29+1.31*bounce);
+        light += vec3f(3.73,4.31,4.79)*fade*density*glow;
+    }
+    return light*uniforms.breakers*smoothstep(0.107,0.371,angle);
+}
 fn draw(uv: vec2f) -> vec4f {
     var eye: vec3f = camera();
     var ray: vec3f = viewRay(uv);
     var t: f32 = tau();
-    var z: f32 = surface(eye,ray,t*1.909859317);
+    var z: f32 = seaDepth(uv);
+    var boat: vec4f = textureLoad(boatTex,vec2i(uv*vec2f(textureDimensions(boatTex,0))),0);
     var hit: vec4f = vec4f(0.0,0.0,0.0,z);
-    if (ray.y > -0.091) {
+    if (ray.y > -0.091 && (boat.a<=0.0 || boat.a>=10.31)) {
         var shore: vec4f = island(eye,ray,t);
         if (shore.a < hit.a) { hit = shore; }
     }
-    hit = regatta(eye,ray,hit,t,9);
-    if (hit.a == z) { hit = vec4f(lagoon(eye,ray,z,t),z); }
-    return vec4f(hit.rgb+uniforms.spray*spindrift(eye,ray,hit,t),hit.a);
+    if (boat.a>0.0 && (hit.a==z || boat.a<hit.a)) { hit = boat; }
+    else if (hit.a == z) { hit = vec4f(lagoon(eye,ray,z,t),z); }
+    return vec4f(hit.rgb+uniforms.spray*(spindrift(eye,ray,hit,t)+droplets(eye,ray,hit.a,t)),hit.a);
 }
 
 @fragment

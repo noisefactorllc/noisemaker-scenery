@@ -55,7 +55,10 @@ vec2 turn(vec2 p, float a) {
 // small wooded shelves between them share the same light and cast shadows.
 float cone(vec2 p, float w) {
     float r = length(p);
-    return exp(-w*r);
+    float a = atan(p.y,p.x+0.000001);
+    float flutes = 0.079*cos(a*7.0+r*33.1)+0.073*cos(a*13.0-r*11.3)+0.042*cos(a*29.0);
+    float core = w*r*(1.0+flutes*smoothstep(0.0,0.027,r));
+    return exp(-0.711*core-0.091*core*core);
 }
 vec4 draw(vec2 pixel) {
     vec2 p = (pixel-vec2(408.0,201.0))/768.0;
@@ -63,16 +66,18 @@ vec4 draw(vec2 pixel) {
     float v = fbm(p*43.7);
     float jag = 1.0-abs(v*2.0-1.0);
     vec2 q = p+vec2(0.056*(f-0.5)+0.011*(v-0.5),0.0);
-    float mainRidge = cone(q,3.713)*0.201;
-    float a = cone(q-vec2(0.013,0.03),33.0)*0.187;
-    float b = cone(q-vec2(-0.057,-0.026),22.1)*0.096;
+    float mainRidge = cone(q,3.713)*0.211;
+    float a = cone(q-vec2(0.013,0.03),33.0)*0.163;
+    float b = cone(q-vec2(-0.057,-0.026),22.1)*0.131;
     float c = cone(q-vec2(0.115,0.045),17.1)*0.116;
     float spur = cone(q-vec2(-0.129,-0.078),12.4)*0.119;
     float extra = cone(q-vec2(-0.231,0.079),8.71)*0.14;
-    float slope = mainRidge+max(max(a,b),max(c,max(spur,extra)));
+    float tooth = cone(q-vec2(0.041,-0.011),57.0)*0.163;
+    float toothB = cone(q-vec2(-0.027,0.017),43.1)*0.139;
+    float slope = mainRidge+max(max(tooth,toothB),max(max(a,b),max(c,max(spur,extra))));
     float spine = 1.0-abs(2.0*f-1.0);
     float ledge = noise2(p*341.0);
-    float h = slope*(0.671+0.54*spine+0.103*sq(jag))+0.006*ledge+0.019*(v-0.5);
+    float h = slope*(0.801+0.219*spine+0.093*sq(jag))+0.006*ledge+0.019*(v-0.5);
     h -= 0.071+0.166*max(0.0,-p.y);
     return vec4(h,f,v,ledge);
 }

@@ -46,10 +46,26 @@ vec4 draw(vec2 pixel) {
     float b = periodic(p,47.0);
     float g = periodic(p+vec2(0.07*b),121.0);
     float sand = periodic(p,281.0);
-    float coral = smoothstep(0.637,0.796,s*0.58+0.34*rock+0.194*b+0.119*g);
+    float coral = smoothstep(0.663,0.861,s*0.58+0.34*rock+0.194*b+0.119*g);
     float h = -1.047+0.114*s+0.019*b+0.006*g+0.001*sand;
-    h += coral*(0.37+0.079*g+0.077*b+0.047*sand);
-    return vec4(h,coral,b,g);
+    // Tiled colonies. Large heads set the envelope for narrow stalks.
+    vec2 uv = p*3.0;
+    vec2 id = floor(uv+vec2(0.5));
+    vec2 q = uv-id;
+    vec2 tag = id-vec2(36.0,24.0)*floor(id/vec2(36.0,24.0));
+    float a = hashCell(tag);
+    float bulb = length(q+0.073*vec2(g,b)-vec2(0.031));
+    float head = sqrt(max(0.0,0.211-bulb*bulb));
+    float ridge = 0.5+0.5*cos(41.7*bulb+5.41*g);
+    float k = atan(q.y,q.x+0.00001);
+    float branch = cos(11.0*k+3.711*g)+0.67*cos(23.0*k);
+    float finger = smoothstep(0.591,1.397,branch)*smoothstep(0.013,0.151,bulb)*smoothstep(0.0,0.121,head);
+    float species = periodic(p,7.0);
+    float rise = mix(head*(0.317+0.091*ridge),0.151*finger+head*0.13,smoothstep(0.43,0.69,species));
+    vec2 limb = fract(uv*4.0+0.211*vec2(g,b))-vec2(0.5);
+    float tips = sqrt(max(0.0,0.137-dot(limb,limb)));
+    h += coral*(0.213+0.067*g+0.097*b+0.047*sand+rise+0.157*tips);
+    return vec4(h,coral,0.417*b+0.391*g+0.311*ridge,0.817*species+0.183*a);
 }
 
 void main() { fragColor = draw(gl_FragCoord.xy); }
