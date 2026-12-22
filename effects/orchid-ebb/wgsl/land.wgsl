@@ -22,50 +22,41 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
+fn sq(a: f32) -> f32 { return a*a; }
+
+fn wrapMod(x: f32, m: f32) -> f32 { return x-m*floor(x/m); }
+
+fn noise2Z(p: vec2f, repY: f32) -> f32 {
     var i: vec2f = floor(p);
     var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
+    var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
+    var y0: f32 = wrapMod(i.y, repY);
+    var y1: f32 = wrapMod(i.y + 1.0, repY);
+    return mix(
+        mix(hashCell(vec2f(i.x, y0)), hashCell(vec2f(i.x + 1.0, y0)), u.x),
+        mix(hashCell(vec2f(i.x, y1)), hashCell(vec2f(i.x + 1.0, y1)), u.x),
+        u.y
+    );
 }
 
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
-fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
-
-fn heightAt(p: vec2f, t: f32) -> f32 {
-    var slope: f32 = fbm(p*0.32);
-    var cut: f32 = abs(p.x-1.37*sin(0.31*p.y+0.4));
-    var bank: f32 = smoothstep(0.67,4.6,cut+0.67*(slope-0.5));
-    var field: f32 = fbm(p*1.07+vec2f(3.79));
-
-    var bed: f32 = 0.53*bank*(0.21+1.49*sq(slope))+0.21*(field-0.51);
-
-    return bed;
-
-}
-
+// Swell entering the reef steepens at the shoal. Store both surfaces for the same ray.
 fn draw(pixel: vec2f) -> vec4f {
-    // Share the elevation field between tracing, shading and contact tests.
-    var p: vec2f = (pixel-vec2f(320.0,86.0))*0.084;
-    var t: f32 = fract(uniforms.time)*6.28318530718;
-    var h: f32 = heightAt(p,t);
-    return vec4f(h,0.0,0.0,1.0);
+    var xz: vec2f = (pixel-vec2f(0.5))/12.0-vec2f(18.0,0.0);
+    var t: f32 = 6.28318530718*fract(uniforms.time);
+    var s: f32 = xz.y*0.130899694;
+    var n: f32 = noise2Z(xz*vec2f(0.891,0.75),36.0)-0.5;
+    var grit: f32 = noise2Z(xz*vec2f(2.41,2.0),96.0)-0.5;
+    var low: f32 = noise2Z(xz*vec2f(0.311,0.375),18.0)-0.5;
+    var mask: f32 = xz.x+1.317+0.117*xz.y+1.611*low;
+    var shoal: f32 = smoothstep(0.11,3.713,mask);
+    var sand: f32 = -0.011-0.069*shoal+0.057*n+0.019*grit+0.074*low;
+    var wave: f32 = 27.0*s+0.553*xz.x+5.0*t+0.33*n+0.716*sin(3.0*s+t+0.73*xz.x);
+    var second: f32 = 13.0*s+0.797*xz.x+3.0*t+1.359*low;
+    var cap: f32 = 0.5+0.5*sin(wave+0.473*sin(wave));
+    var tide: f32 = 0.019+0.016*cos(t)+0.021*shoal*(0.439*sin(second)+2.237*sq(sq(cap)));
+    tide += 0.0053*sin(44.0*s-1.71*xz.x+7.0*t+0.83*n);
+    tide += 0.005*grit+0.006*n+0.0091*low;
+    return vec4f(tide,sand,0.0,1.0);
 }
 
 @fragment

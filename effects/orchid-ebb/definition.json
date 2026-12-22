@@ -118,13 +118,13 @@
   },
   "textures": {
     "_pose": {
-      "width": 4,
-      "height": 252,
+      "width": 5,
+      "height": 768,
       "format": "rgba32f"
     },
     "_bounds": {
       "width": 2,
-      "height": 14,
+      "height": 768,
       "format": "rgba32f"
     },
     "_solar": {
@@ -133,8 +133,8 @@
       "format": "rgba32f"
     },
     "_land": {
-      "width": 640,
-      "height": 512,
+      "width": 513,
+      "height": 576,
       "format": "rgba32f"
     },
     "_world": {
@@ -144,6 +144,31 @@
       "height": {
         "scale": 1.0
       },
+      "format": "rgba16f"
+    },
+    "_bins": {
+      "width": 768,
+      "height": 160,
+      "format": "rgba32f"
+    },
+    "_crest": {
+      "width": 512,
+      "height": 1152,
+      "format": "rgba32f"
+    },
+    "_peak": {
+      "width": 64,
+      "height": 72,
+      "format": "rgba32f"
+    },
+    "_vapor": {
+      "width": 520,
+      "height": 520,
+      "format": "rgba16f"
+    },
+    "_cloud": {
+      "width": 816,
+      "height": 336,
       "format": "rgba16f"
     }
   },
@@ -167,11 +192,22 @@
       }
     },
     {
+      "name": "bins",
+      "program": "bins",
+      "inputs": {
+        "boundsTex": "_bounds"
+      },
+      "outputs": {
+        "color": "_bins"
+      }
+    },
+    {
       "name": "solar",
       "program": "solar",
       "inputs": {
         "poseTex": "_pose",
-        "boundsTex": "_bounds"
+        "boundsTex": "_bounds",
+        "binsTex": "_bins"
       },
       "outputs": {
         "color": "_solar"
@@ -186,16 +222,64 @@
       }
     },
     {
+      "name": "crest",
+      "program": "crest",
+      "inputs": {
+        "tideTex": "_land"
+      },
+      "outputs": {
+        "color": "_crest"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "tideTex": "_land"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
+      "name": "vapor",
+      "program": "vapor",
+      "inputs": {},
+      "outputs": {
+        "color": "_vapor"
+      }
+    },
+    {
+      "name": "cloud",
+      "program": "cloud",
+      "inputs": {
+        "vaporTex": "_vapor"
+      },
+      "outputs": {
+        "color": "_cloud"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
         "poseTex": "_pose",
         "boundsTex": "_bounds",
         "solarTex": "_solar",
-        "landTex": "_land"
+        "binsTex": "_bins",
+        "peakTex": "_peak",
+        "crestTex": "_crest",
+        "cloudTex": "_cloud",
+        "vaporTex": "_vapor"
       },
       "outputs": {
         "color": "_world"
+      },
+      "samplerTypes": {
+        "fieldSampler": "default"
       }
     },
     {

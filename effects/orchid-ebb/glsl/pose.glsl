@@ -23,79 +23,189 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
+
+vec4 rootAt(float g) {
+    float z = 4.21+g*1.726;
+    float seed = hashCell(vec2(g,17.0));
+    float scale = 0.346+0.361*seed;
+    vec3 foot = vec3(-2.71-0.193*z+1.517*sin(z*0.691),-0.039,z);
+    if (g==0.0) { foot = vec3(-2.531,0.039,3.261); scale = 1.087; }
+    if (g==1.0) { foot = vec3(-3.497,0.011,5.153); scale = 0.68; }
+    if (g==2.0) { foot = vec3(-2.847,-0.041,7.113); scale = 0.69; }
+    if (g==3.0) { foot = vec3(-1.121,-0.061,9.731); scale = 0.581; }
+    if (g==4.0) { foot = vec3(-2.459,-0.053,11.371); scale = 0.537; }
+    if (g>=5.0) { foot.x -= 3.219*fract(g*0.5); }
+    return vec4(foot,scale);
 }
 
-// Store the local frame and the surface key once per solid.
+// Follow the same bending spine from the holdfast to the last anther.
+vec3 filament(vec3 origin, vec3 axis, vec3 spread, float k, float scale) {
+    return origin+scale*(axis*k+spread*k*(-0.791+1.791*k)+vec3(0.0,-0.153*sin(3.14159265*k),0.0));
+}
+
 vec4 draw(vec2 pixel) {
     float t = 6.28318530718*fract(time);
-    float g = floor(pixel.y/18.0);
-    float j = floor(pixel.y)-g*18.0;
+    float g = floor(pixel.y/48.0);
+    float j = floor(pixel.y)-g*48.0;
     float seed = hashCell(vec2(g,17.0));
     float a = hashCell(vec2(g,j));
     float b = hashCell(vec2(g,j+23.0));
     float c = hashCell(vec2(g,j+45.0));
-    float side = 1.0-4.0*fract(g*0.5);
-    float key = a;
-
-    float z = 5.17+g*1.93;
-    float scale = 0.54+seed*0.76;
-    vec3 foot = vec3(-1.74-0.21*z+2.61*sin(0.58*z),-0.23,z);
-    if (g == 0.0) { foot.x = -2.11; scale = 0.87; }
-    if (fract(0.5*g) > 0.0) { foot.x = 0.68*z; }
-    float yaw = 0.0;
-    vec3 axisY = normalize(vec3(sway*0.46*cos(t+z),1.0,-0.23));
-    vec3 tip = foot+axisY*1.68*scale;
-    vec3 direction = axisY;
-    vec3 center = foot+axisY*0.89*scale;
-    vec3 extent = vec3(0.061,1.17*scale,0.052);
-    key = 2.0;
-    if (j > 0.0) {
-        float angle = j*2.39996+seed;
-        vec3 spoke = vec3(cos(angle),0.0,sin(angle));
-        float flare = 0.43+aperture*1.34+0.21*sin(t*2.0+angle);
-        direction = normalize(spoke*flare+axisY+vec3(0.0,0.0,-0.43));
-        yaw = 1.570796-angle;
-        extent = vec3(0.41+0.24*c,0.91+0.53*a,0.074)*scale;
-        center = tip+direction*extent.y*0.84;
-        key = b;
-        if (j >= 10.0) {
-            direction = normalize(axisY+spoke*0.36+vec3(0.0,0.0,-0.36));
-            float d = scale*(0.96+0.16*sin(angle*7.0));
-            extent = vec3(0.014,d*1.12,0.014);
-            center = tip+direction*d;
-            key = 3.0;
+    vec4 basePlant = rootAt(g);
+    vec3 foot = basePlant.xyz;
+    float scale = basePlant.w;
+    float swayX = sway*sin(t+g*2.711);
+    float swayZ = sway*cos(t*2.0+g*1.881);
+    vec3 knee = foot+vec3(0.051+0.093*swayX,0.553,0.043*swayZ)*scale;
+    vec3 neck = knee+vec3(0.212+0.111*swayX,0.427,0.081*swayZ-0.052)*scale;
+    float angle = 1.719+1.987*(seed-0.5)+0.17*swayZ;
+    float rise = 0.251+0.981*seed+0.17*swayX;
+    if (g==0.0) { angle = 1.457+0.081*swayZ; rise = 0.621+0.147*swayX; }
+    vec3 spine = normalize(vec3(sin(angle),rise,cos(angle)));
+    vec3 tangent = normalize(cross(spine,vec3(0.0,1.0,0.0)));
+    vec3 up = cross(tangent,spine);
+    vec3 axis = normalize(knee-foot);
+    vec3 right = normalize(cross(axis,vec3(0.0,0.0,1.0)));
+    vec3 front = cross(right,axis);
+    vec3 center = 0.5*(knee+foot);
+    vec3 extent = vec3(0.061*scale,0.571*length(knee-foot),0.059*scale);
+    float key = 2.12;
+    vec2 bend = vec2(-0.024*scale,0.011*swayZ*scale);
+    float halfSpan = 0.5*length(knee-foot);
+    float radius0 = 0.071*scale;
+    if (j==1.0) {
+        axis = normalize(neck-knee);
+        right = normalize(cross(axis,vec3(0.0,0.0,1.0)));
+        front = cross(right,axis);
+        center = 0.5*(knee+neck);
+        extent = vec3(0.059*scale,0.579*length(neck-knee),0.062*scale);
+        key = 2.63;
+        bend = vec2(-0.026*scale,0.013*scale);
+        halfSpan = 0.5*length(neck-knee);
+        radius0 = 0.071*scale;
+    }
+    // Radial sheets meet at the throat and flare into a scalloped bell.
+    if (j>=2.0 && j<10.0) {
+        float roll = (j-2.0)*0.78539816+0.811*seed+0.081*swayZ;
+        front = up*cos(roll)+tangent*sin(roll);
+        axis = spine;
+        right = cross(axis,front);
+        float len = (0.731+0.311*a)*scale;
+        float radius = (0.397+0.219*aperture+0.117*c)*scale;
+        float curl = smoothstep(-0.41,0.77,front.y);
+        radius *= 1.0+0.891*curl;
+        len *= 1.0-0.211*curl;
+        float lip = smoothstep(-0.17,0.971,-front.y);
+        radius *= 1.0+0.127*lip;
+        len *= 1.0-0.179*lip;
+        extent = vec3(radius*1.419,len,radius);
+        center = neck+spine*(len*0.969)+front*(radius*0.84+0.063*scale);
+        key = 0.091+0.881*b;
+    }
+    if (j>=10.0 && j<46.0) {
+        float index = floor((j-10.0)*0.25);
+        float section = j-10.0-index*4.0;
+        float theta = index*2.39996+0.081*swayX;
+        float salt = hashCell(vec2(index+6.0,313.0+g));
+        float reach = 2.599+0.591*salt;
+        vec3 spoke = up*cos(theta)+tangent*sin(theta);
+        vec3 spread = spoke*(0.309+0.461*aperture)+up*(0.391+0.197*salt);
+        vec3 origin = neck+spine*0.351*scale;
+        vec3 path = normalize(spine-0.281*up);
+        if (g==0.0) { path = normalize(vec3(1.0,0.193,0.137)); }
+        float v = section/3.0;
+        vec3 p = filament(origin,path*reach,spread,v,scale*0.819);
+        vec3 q = filament(origin,path*reach,spread,v+0.3333333,scale*0.819);
+        axis = normalize(q-p);
+        right = normalize(cross(axis,up));
+        front = cross(right,axis);
+        center = 0.5*(p+q);
+        float r = (0.0051-0.0021*v+0.0031*salt)*scale;
+        extent = vec3(r,0.5*length(q-p)+r,r);
+        key = 3.0+salt*0.911;
+        vec3 arc = filament(origin,path*reach,spread,v+0.16666667,scale*0.819)-center;
+        bend = vec2(dot(arc,right),dot(arc,front));
+        halfSpan = 0.5*length(q-p);
+        radius0 = r;
+        if (section>=3.0) {
+            center = p;
+            extent = vec3(0.011+0.0161*salt)*scale;
+            key = 4.0+0.77*salt;
         }
     }
-    vec3 axis = normalize(direction);
-    vec3 right = normalize(cross(axis,vec3(sin(yaw),0.0,cos(yaw))));
-    vec3 front = cross(right,axis);
-    if (pixel.x < 1.0) { return vec4(center,key); }
-    if (pixel.x < 2.0) { return vec4(right,extent.x); }
-    if (pixel.x < 3.0) { return vec4(axis,extent.y); }
+    if (j==46.0) {
+        axis = normalize(neck-knee+0.59*scale*spine);
+        right = normalize(cross(axis,tangent));
+        front = cross(right,axis);
+        center = neck+0.027*scale*axis;
+        extent = vec3(0.116,0.193,0.119)*scale;
+        key = 1.0+0.97*seed;
+    }
+    if (j==47.0) {
+        float tilt = 3.14159*(j-46.0)+2.31*seed+0.771*c+0.171*swayZ;
+        float slope = -0.179+0.127*b;
+        axis = normalize(vec3(sin(tilt),slope,cos(tilt)));
+        right = vec3(cos(tilt),0.0,-sin(tilt));
+        front = cross(axis,right);
+        extent = vec3(0.039+0.031*a,0.281+0.193*c,0.168+0.123*b)*scale;
+        center = foot+axis*extent.y+vec3(0.0,0.177*scale,0.0);
+        key = 5.01+0.79*b;
+    }
+    if (g>=10.0) {
+        // Low stacks of brittle lava, rounded tidal rubble and mussels.
+        float reef = floor(j/12.0)+4.0*(g-10.0);
+        float part = j-12.0*floor(j/12.0);
+        float f = hashCell(vec2(reef,99.0));
+        float salt = hashCell(vec2(reef,77.0));
+        float depth = 0.921+reef*0.47;
+        float x = -0.739*depth+1.321*sin(reef*0.733)+0.791*f;
+        float r = 0.163+0.479*salt;
+        if (reef==0.0) { x = -1.179; depth = 1.241; r = 0.411; }
+        if (reef==1.0) { x = -2.611; depth = 2.931; r = 0.613; }
+        if (reef==2.0) { x = -0.297; depth = 1.393; r = 0.113; }
+        if (reef==3.0) { x = -0.076; depth = 2.741; r = 0.229; }
+        if (reef==4.0) { x = -2.957; depth = 5.113; r = 0.621; }
+        if (reef>=6.0 && reef<13.0) { x += 3.721*f; r *= 0.599; }
+        if (reef>=13.0 && reef<23.0) {
+            vec4 plant = rootAt(reef-13.0);
+            x = plant.x;
+            depth = plant.z;
+            r = plant.w*(0.471+0.213*salt);
+        }
+        if (reef==11.0) { x = -1.429; depth = 2.271; r = 0.477; }
+        if (reef==12.0) { x = -1.771; depth = 2.771; r = 0.281; }
+        if (reef==23.0) { x = -0.819; depth = 1.671; r = 0.196; }
+        vec3 base = vec3(x,0.007,depth);
+        float size = r*(0.211+0.531*sq(c));
+        if (part<1.0) { size = 0.559*r; }
+        center = base+vec3((a-0.5)*2.18*r,min(0.157*size,0.317*r*sq(b)-0.131*size),(b-0.5)*1.531*r);
+        if (part<1.0) { center = base; }
+        axis = normalize(vec3(0.837*(a-0.5),1.0,0.739*(c-0.5)));
+        right = normalize(cross(axis,vec3(0.0,0.0,1.0)));
+        front = cross(right,axis);
+        extent = vec3(0.971,0.657+0.557*f,0.816+0.24*a)*size;
+        key = 6.0+0.951*a;
+        if (part>=8.0 || (part==7.0 && reef>=13.0 && reef<23.0)) {
+            vec3 root = base+vec3(r*(a-0.393)*1.271,-0.061*r,r*(c-0.48)*1.411);
+            float curl = 5.711*b+0.227*swayX;
+            axis = normalize(vec3(sin(curl),-0.139+0.37*c,cos(curl)));
+            right = vec3(cos(curl),0.0,-sin(curl));
+            front = cross(axis,right);
+            extent = vec3(0.051+0.071*a,0.361+0.253*c,0.397+0.173*b)*r;
+            center = root+axis*extent.y*0.617+vec3(0.0,0.217*r,0.0);
+            key = 7.0+0.781*a;
+        }
+    }
+    if (key>=2.0 && key<4.0) {
+        float thick = radius0;
+        if (key>2.5 && key<3.0) { thick *= 1.961; }
+        extent = vec3(abs(bend.x)+thick,halfSpan+radius0,abs(bend.y)+thick);
+    }
+    if (pixel.x>4.0) { return vec4(bend,halfSpan,radius0); }
+    if (pixel.x<1.0) { return vec4(center,key); }
+    if (pixel.x<2.0) { return vec4(right,extent.x); }
+    if (pixel.x<3.0) { return vec4(axis,extent.y); }
     return vec4(front,extent.z);
 }
 
