@@ -24,31 +24,7 @@ fn hashCell(p: vec2f) -> f32 {
     return f32(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-fn noise2(p: vec2f) -> f32 {
-    var i: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f*f*(vec2f(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2f(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2f(0.0,1.0)),hashCell(i+vec2f(1.0)),f.x),f.y);
-}
-
-fn fbm(q: vec2f) -> f32 {
-    var p: vec2f = q;
-    var a: f32 = 0.51;
-    var v: f32 = 0.0;
-    for (var i: i32 = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2f(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2f(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-fn sat(a: f32) -> f32 { return clamp(a,0.0,1.0); }
 fn sq(a: f32) -> f32 { return a*a; }
-fn turn(p: vec2f, a: f32) -> vec2f {
-    return p*cos(a)+vec2f(-p.y,p.x)*sin(a);
-}
 
 fn saw(p: f32, size: f32) -> f32 { return p-floor(p/size)*size; }
 fn ridge(p: f32, width: f32) -> f32 { return exp(-sq(p/width)); }
@@ -75,9 +51,17 @@ fn draw(pixel: vec2f) -> vec4f {
     var talus: f32 = abs(2.0*stone-1.0);
     var grit: f32 = periodic(vec2f(x*16.3,z),430.0);
     var bed: f32 = 0.031*(grit-0.5)+0.013*(stone-0.43);
-    var right: f32 = smoothstep(1.29,2.12,x+0.318*(lip-0.52));
-    var rise: f32 = 0.281+(x-1.58)*1.131+0.794*(slope-0.413);
-    rise += (0.291*talus+0.397*lip+0.094*grit-0.214);
+    var right: f32 = smoothstep(1.23,2.21,x+0.318*(lip-0.52));
+    // Displace the cut itself along two intersecting families of joints.
+    // The exposed edge is broken, with a shallower talus apron below.
+    var rake: f32 = 0.98*x+0.25*z+0.34*slope+0.096*lip;
+    var rift: f32 = -0.41*x+0.625*z+0.31*slope+0.071*stone;
+    var layer: f32 = fract(rake);
+    var joint: f32 = min(abs(fract(rift)-0.5),min(1.0-layer,layer));
+    var shelf: f32 = smoothstep(0.006,0.14,layer)-layer;
+    var rise: f32 = 0.14+(x-1.76)*1.063+1.27*(slope-0.413);
+    rise += (0.19*talus+0.62*lip+0.06*grit-0.27);
+    rise += (0.67*shelf-0.231*ridge(joint,0.057))*smoothstep(1.58,2.71,x);
     var shoulder: f32 = 0.081+0.247*lip+0.112*talus;
     var bank: f32 = -0.056-1.269*max(0.0,-x-1.38)+shoulder;
     var h: f32 = mix(bed,rise,right);

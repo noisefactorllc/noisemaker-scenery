@@ -25,31 +25,7 @@ float hashCell(vec2 p) {
     return float(h ^ (h >> 16u)) * 2.32830643654e-10;
 }
 
-float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f*f*(vec2(3.0)-2.0*f);
-    return mix(mix(hashCell(i),hashCell(i+vec2(1.0,0.0)),f.x),
-               mix(hashCell(i+vec2(0.0,1.0)),hashCell(i+vec2(1.0)),f.x),f.y);
-}
-
-float fbm(vec2 q) {
-    vec2 p = q;
-    float a = 0.51;
-    float v = 0.0;
-    for (int i = 0; i < 6; i++) {
-        v += a*noise2(p);
-        p = vec2(1.63*p.x-1.25*p.y,1.25*p.x+1.63*p.y)+vec2(8.31,3.17);
-        a *= 0.5;
-    }
-    return v;
-}
-
-float sat(float a) { return clamp(a,0.0,1.0); }
 float sq(float a) { return a*a; }
-vec2 turn(vec2 p, float a) {
-    return p*cos(a)+vec2(-p.y,p.x)*sin(a);
-}
 
 float saw(float p, float size) { return p-floor(p/size)*size; }
 float ridge(float p, float width) { return exp(-sq(p/width)); }
@@ -76,9 +52,17 @@ vec4 draw(vec2 pixel) {
     float talus = abs(2.0*stone-1.0);
     float grit = periodic(vec2(x*16.3,z),430.0);
     float bed = 0.031*(grit-0.5)+0.013*(stone-0.43);
-    float right = smoothstep(1.29,2.12,x+0.318*(lip-0.52));
-    float rise = 0.281+(x-1.58)*1.131+0.794*(slope-0.413);
-    rise += (0.291*talus+0.397*lip+0.094*grit-0.214);
+    float right = smoothstep(1.23,2.21,x+0.318*(lip-0.52));
+    // Displace the cut itself along two intersecting families of joints.
+    // The exposed edge is broken, with a shallower talus apron below.
+    float rake = 0.98*x+0.25*z+0.34*slope+0.096*lip;
+    float rift = -0.41*x+0.625*z+0.31*slope+0.071*stone;
+    float layer = fract(rake);
+    float joint = min(abs(fract(rift)-0.5),min(1.0-layer,layer));
+    float shelf = smoothstep(0.006,0.14,layer)-layer;
+    float rise = 0.14+(x-1.76)*1.063+1.27*(slope-0.413);
+    rise += (0.19*talus+0.62*lip+0.06*grit-0.27);
+    rise += (0.67*shelf-0.231*ridge(joint,0.057))*smoothstep(1.58,2.71,x);
     float shoulder = 0.081+0.247*lip+0.112*talus;
     float bank = -0.056-1.269*max(0.0,-x-1.38)+shoulder;
     float h = mix(bed,rise,right);

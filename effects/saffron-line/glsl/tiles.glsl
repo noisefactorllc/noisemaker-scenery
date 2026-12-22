@@ -21,9 +21,7 @@ out vec4 fragColor;
 
 float clockPhase() { return 6.28318530718*fract(time); }
 float lineZ() { return 48.0*fract(travel); }
-float curveX(float z) {
-    return 0.0043*z*z*(0.58+0.89*curve);
-}
+
 vec3 camera() {
     float t = clockPhase();
     float sway = sin(6.0*t+0.61)*0.025+sin(t*4.0)*0.037;
@@ -39,13 +37,17 @@ vec4 draw(vec2 pixel) {
     if (hi.y > 1.249) { hi.y = 99.0; }
     vec3 eye = camera();
     vec4 mask = vec4(0.0);
+    // Interleave the banks in camera order. Begin in the cell at
+    // the wrap, so every candidate at the near end is visited.
+    int start = (int(floor((lineZ()+45.74)*0.5)))%24;
     for (int k = 0; k < 4; k++) {
         uint bits = 0u;
         for (int j = 0; j < 24; j++) {
-            int i = k*24+j;
+            int rank = k*6+j/4;
+            int i = (j%4)*24+(start+rank)%24;
             vec4 tree = texelFetch(rootsTex,ivec2(0,i),0);
             vec3 rel = tree.xyz-eye;
-            float span = 0.212*tree.w;
+            float span = 0.229*tree.w;
             float nearD = max(0.001,rel.z-span);
             float farD = rel.z+span;
             if (farD < 0.03 || rel.z > 44.0) { continue; }

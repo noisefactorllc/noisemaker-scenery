@@ -164,6 +164,25 @@
         "scale": 1.0
       },
       "format": "rgba16f"
+    },
+    "_ledge": {
+      "width": 160,
+      "height": 192,
+      "format": "rgba32f"
+    },
+    "_peak": {
+      "width": 40,
+      "height": 48,
+      "format": "rgba32f"
+    },
+    "_route": {
+      "width": {
+        "scale": 1.0
+      },
+      "height": {
+        "scale": 1.0
+      },
+      "format": "rgba32f"
     }
   },
   "passes": [
@@ -196,12 +215,44 @@
       }
     },
     {
+      "name": "ledge",
+      "program": "ledge",
+      "inputs": {
+        "cutTex": "_cut"
+      },
+      "outputs": {
+        "color": "_ledge"
+      }
+    },
+    {
+      "name": "peak",
+      "program": "peak",
+      "inputs": {
+        "ledgeTex": "_ledge"
+      },
+      "outputs": {
+        "color": "_peak"
+      }
+    },
+    {
+      "name": "route",
+      "program": "route",
+      "inputs": {
+        "cutTex": "_cut",
+        "peakTex": "_peak",
+        "ledgeTex": "_ledge"
+      },
+      "outputs": {
+        "color": "_route"
+      }
+    },
+    {
       "name": "world",
       "program": "world",
       "inputs": {
-        "cutTex": "_cut",
+        "tilesTex": "_tiles",
         "rootsTex": "_roots",
-        "tilesTex": "_tiles"
+        "routeTex": "_route"
       },
       "outputs": {
         "color": "_world"
