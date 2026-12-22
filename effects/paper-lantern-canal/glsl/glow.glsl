@@ -3,34 +3,37 @@
 // SPDX-License-Identifier: MIT
 
 precision highp float;
-uniform sampler2D worldTex;
+precision highp int;
 uniform vec2 resolution;
+uniform float time;
+uniform float travel;
+uniform float sway;
+uniform float altitude;
 uniform float lanterns;
 uniform float twilight;
+uniform float ripples;
+uniform float mist;
+uniform float windows;
+uniform highp sampler2D worldTex;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-vec3 softThresh(vec3 c, float th) {
-    float l = max(c.r, max(c.g, c.b));
-    return max(c - vec3(th * 0.72), vec3(0.0)) * smoothstep(th, th + 0.55, l);
-}
-
-void main() {
-    vec2 uv = v_texCoord;
-    vec2 px = 1.0 / max(resolution, vec2(1.0));
-    float th = mix(0.88, 0.70, clamp(lanterns, 0.0, 1.0));
-    vec3 acc = vec3(0.0);
-    float wSum = 0.0;
-    for (int j = -2; j <= 2; j++) {
-        for (int i = -2; i <= 2; i++) {
-            vec2 off = vec2(float(i), float(j)) * px * 3.2;
-            float w = exp(-0.22 * float(i * i + j * j));
-            vec3 s = texture(worldTex, clamp(uv + off, vec2(0.001), vec2(0.999))).rgb;
-            acc += softThresh(s, th) * w;
-            wSum += w;
+vec4 draw(vec2 uv) {
+    ivec2 size = ivec2(textureSize(worldTex,0));
+    vec2 p = uv*vec2(size);
+    vec3 light = vec3(0.0);
+    float weight = 0.0;
+    for (int i = -2; i<=2; i++) {
+        for (int j = -2; j<=2; j++) {
+            vec2 d = vec2(float(i),float(j));
+            ivec2 coord = clamp(ivec2(p+3.19*d),ivec2(0),size-ivec2(1));
+            vec3 rgb = texelFetch(worldTex,coord,0).rgb;
+            float w = exp(-0.221*dot(d,d));
+            light += max(rgb-vec3(0.49),vec3(0.0))*w;
+            weight += w;
         }
     }
-    vec3 glow = acc / max(wSum, 0.0001);
-    vec3 tint = mix(vec3(1.12, 0.88, 0.76), vec3(1.06, 0.92, 0.88), clamp(twilight, 0.0, 1.0) * 0.40);
-    fragColor = vec4(glow * tint, 1.0);
+    return vec4(light/weight,1.0);
 }
+
+void main() { fragColor = draw(v_texCoord); }

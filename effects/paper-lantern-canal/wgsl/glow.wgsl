@@ -12,37 +12,29 @@ struct Uniforms {
     ripples: f32,
     mist: f32,
     windows: f32,
-    _pad0: f32,
-};
-
+}
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var worldSampler: sampler;
-@group(0) @binding(2) var worldTex: texture_2d<f32>;
+@group(0) @binding(1) var worldTex: texture_2d<f32>;
 
-fn softThresh(c: vec3f, th: f32) -> vec3f {
-    let l = max(c.r, max(c.g, c.b));
-    return max(c - vec3f(th * 0.72), vec3f(0.0)) * smoothstep(th, th + 0.55, l);
+fn draw(uv: vec2f) -> vec4f {
+    var size: vec2i = vec2i(textureDimensions(worldTex,0));
+    var p: vec2f = uv*vec2f(size);
+    var light: vec3f = vec3f(0.0);
+    var weight: f32 = 0.0;
+    for (var i: i32 = -2; i<=2; i++) {
+        for (var j: i32 = -2; j<=2; j++) {
+            var d: vec2f = vec2f(f32(i),f32(j));
+            var coord: vec2i = clamp(vec2i(p+3.19*d),vec2i(0),size-vec2i(1));
+            var rgb: vec3f = textureLoad(worldTex,coord,0).rgb;
+            var w: f32 = exp(-0.221*dot(d,d));
+            light += max(rgb-vec3f(0.49),vec3f(0.0))*w;
+            weight += w;
+        }
+    }
+    return vec4f(light/weight,1.0);
 }
 
 @fragment
-fn main(@location(0) uvIn: vec2f) -> @location(0) vec4f {
-    let uv = vec2f(uvIn.x, 1.0 - uvIn.y);
-    let px = 1.0 / max(uniforms.resolution, vec2f(1.0));
-    let th = mix(0.88, 0.70, clamp(uniforms.lanterns, 0.0, 1.0));
-    var acc = vec3f(0.0);
-    var wSum = 0.0;
-    for (var j: i32 = -2; j <= 2; j = j + 1) {
-        for (var i: i32 = -2; i <= 2; i = i + 1) {
-            let fi = f32(i);
-            let fj = f32(j);
-            let off = vec2f(fi, fj) * px * 3.2;
-            let w = exp(-0.22 * (fi * fi + fj * fj));
-            let s = textureSample(worldTex, worldSampler, clamp(uv + off, vec2f(0.001), vec2f(0.999))).rgb;
-            acc += softThresh(s, th) * w;
-            wSum += w;
-        }
-    }
-    let glow = acc / max(wSum, 0.0001);
-    let tint = mix(vec3f(1.12, 0.88, 0.76), vec3f(1.06, 0.92, 0.88), clamp(uniforms.twilight, 0.0, 1.0) * 0.40);
-    return vec4f(glow * tint, 1.0);
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return draw(vec2f(uv.x,1.0-uv.y));
 }
